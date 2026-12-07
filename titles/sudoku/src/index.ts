@@ -14,7 +14,7 @@ import {
 } from '@vevit-games/engine';
 import {
   createSudoku, SIZE, CELLS, rowOf, colOf, boxOf,
-  type Difficulty,
+  type SudokuMode,
 } from '@vevit-games/rules/sudoku';
 import { manifest } from './manifest.js';
 
@@ -97,7 +97,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   });
   const { input } = ctx;
 
-  const difficulty = (ctx.mode === 'denni' ? 'stredni' : ctx.mode) as Difficulty;
+  const difficulty = (ctx.mode === 'denni' ? 'stredni' : ctx.mode) as SudokuMode;
   let game = createSudoku(ctx.seed, difficulty);
   let finished = false;
   /** Buňka zvýrazněná nápovědou. */
@@ -273,6 +273,47 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       c.stroke();
     }
 
+    // Klece součtového sudoku: čárkovaný obrys uvnitř buněk a součet v rohu.
+    const cages = game.state.cages;
+    if (cages.length) {
+      const owner = game.state.cageOf;
+      const inset = 4;
+      const same = (r: number, k: number, index: number): boolean =>
+        r >= 0 && k >= 0 && r < SIZE && k < SIZE && owner[r * SIZE + k] === owner[index];
+      c.strokeStyle = withAlpha(ctx.theme.text, 0.55);
+      c.lineWidth = 1.2;
+      c.setLineDash([4, 3]);
+      c.beginPath();
+      for (let index = 0; index < CELLS; index++) {
+        const r = rowOf(index), k = colOf(index);
+        const x = BOARD_X + k * CELL, y = BOARD_Y + r * CELL;
+        const span = (base: number, before: boolean, beforeDiag: boolean, after: boolean, afterDiag: boolean): [number, number] => [
+          before ? (beforeDiag ? base - inset : base) : base + inset,
+          after ? (afterDiag ? base + CELL + inset : base + CELL) : base + CELL - inset,
+        ];
+        if (!same(r - 1, k, index)) { const [a, b] = span(x, same(r, k - 1, index), same(r - 1, k - 1, index), same(r, k + 1, index), same(r - 1, k + 1, index)); c.moveTo(a, y + inset); c.lineTo(b, y + inset); }
+        if (!same(r + 1, k, index)) { const [a, b] = span(x, same(r, k - 1, index), same(r + 1, k - 1, index), same(r, k + 1, index), same(r + 1, k + 1, index)); c.moveTo(a, y + CELL - inset); c.lineTo(b, y + CELL - inset); }
+        if (!same(r, k - 1, index)) { const [a, b] = span(y, same(r - 1, k, index), same(r - 1, k - 1, index), same(r + 1, k, index), same(r + 1, k - 1, index)); c.moveTo(x + inset, a); c.lineTo(x + inset, b); }
+        if (!same(r, k + 1, index)) { const [a, b] = span(y, same(r - 1, k, index), same(r - 1, k + 1, index), same(r + 1, k, index), same(r + 1, k + 1, index)); c.moveTo(x + CELL - inset, a); c.lineTo(x + CELL - inset, b); }
+      }
+      c.stroke();
+      c.setLineDash([]);
+      c.font = '700 11px system-ui, sans-serif';
+      c.textAlign = 'left';
+      c.textBaseline = 'top';
+      for (const cage of cages) {
+        const first = cage.cells[0]!;
+        const x = BOARD_X + colOf(first) * CELL, y = BOARD_Y + rowOf(first) * CELL;
+        const label = String(cage.sum);
+        const w = c.measureText(label).width;
+        c.fillStyle = ctx.theme.surface;
+        c.fillRect(x + 2, y + 2, w + 4, 13);
+        c.fillStyle = ctx.theme.text;
+        c.fillText(label, x + 4, y + 3);
+      }
+      c.textBaseline = 'middle';
+    }
+
     // Čísla a poznámky
     for (let index = 0; index < CELLS; index++) {
       const x = BOARD_X + colOf(index) * CELL;
@@ -295,7 +336,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       for (let n = 1; n <= 9; n++) {
         if ((notes & (1 << (n - 1))) === 0) continue;
         const nx = x + ((n - 1) % 3 + 0.5) * (CELL / 3);
-        const ny = y + (Math.floor((n - 1) / 3) + 0.5) * (CELL / 3);
+        const ny = y + (cages.length ? 5 : 0) + (Math.floor((n - 1) / 3) + 0.5) * ((CELL - (cages.length ? 8 : 0)) / 3);
         // Poznámka musí být na první pohled něco jiného než zapsané číslo.
         // Červená se nehodí — tou hra označuje chybný zápis —, takže
         // poznámky nesou sekundární barvu značky.

@@ -10,6 +10,12 @@ import {
   generatePuzzle, nextStep, peersOf, isValidPlacement,
   SIZE, CELLS, type Grid, type Difficulty, type Puzzle,
 } from './solver.js';
+import { generateKiller, cageIndex, type Cage } from './killer.js';
+
+/** Součtové sudoku: lehčí (s pár čísly navíc) a plné. */
+export type KillerMode = 'soucty-lehke' | 'soucty';
+export type SudokuMode = Difficulty | KillerMode;
+export const isKillerMode = (mode: string): mode is KillerMode => mode === 'soucty' || mode === 'soucty-lehke';
 
 export const SUDOKU_RULES_VERSION = 1;
 
@@ -28,7 +34,10 @@ export interface SudokuState {
   ticks: number;
   moves: number;
   solved: boolean;
-  difficulty: Difficulty;
+  difficulty: SudokuMode;
+  /** Klece součtového sudoku; u klasického prázdné. */
+  cages: Cage[];
+  cageOf: Int16Array;
 }
 
 export interface SudokuGame {
@@ -61,9 +70,12 @@ interface HistoryEntry {
   notes: number;
 }
 
-export function createSudoku(seed: string, difficulty: Difficulty = 'stredni'): SudokuGame {
+export function createSudoku(seed: string, difficulty: SudokuMode = 'stredni'): SudokuGame {
   const rng: Rng = createRng(seed);
-  const generated: Puzzle = generatePuzzle(rng, difficulty);
+  const generated: { puzzle: Grid; solution: Grid; cages?: Cage[] } = isKillerMode(difficulty)
+    ? generateKiller(rng, difficulty === 'soucty-lehke' ? 14 : 0)
+    : generatePuzzle(rng, difficulty);
+  const cages = generated.cages ?? [];
 
   const state: SudokuState = {
     puzzle: generated.puzzle,
@@ -78,7 +90,11 @@ export function createSudoku(seed: string, difficulty: Difficulty = 'stredni'): 
     moves: 0,
     solved: false,
     difficulty,
+    cages,
+    cageOf: cageIndex(cages),
   };
+  /** Ostatní buňky téže klece. */
+  const cageMates = (index: number): number[] => cages.length ? cages[state.cageOf[index]!]!.cells.filter((c) => c !== index) : [];
 
   const history: HistoryEntry[] = [];
   let historyIndex = 0;
@@ -150,7 +166,7 @@ export function createSudoku(seed: string, difficulty: Difficulty = 'stredni'): 
         // Zapsané číslo zmizí z poznámek sousedů; ruční mazání by zdržovalo.
         if (nextValue !== 0) {
           const bit = 1 << (nextValue - 1);
-          for (const peer of peersOf(index)) {
+          for (const peer of [...peersOf(index), ...cageMates(index)]) {
             if (state.notes[peer]! & bit) state.notes[peer]! &= ~bit;
           }
         }
@@ -182,7 +198,7 @@ export function createSudoku(seed: string, difficulty: Difficulty = 'stredni'): 
         if (isGiven(index) || state.entries[index] !== 0) continue;
         let mask = 0;
         for (let value = 1; value <= SIZE; value++) {
-          if (isValidPlacement(grid, index, value)) mask |= 1 << (value - 1);
+          if (isValidPlacement(grid, index, value) && !cageMates(index).some((c) => grid[c] === value)) mask |= 1 << (value - 1);
         }
         state.notes[index] = mask;
       }
@@ -225,10 +241,22 @@ export function createSudoku(seed: string, difficulty: Difficulty = 'stredni'): 
         }
       }
 
-      const step = nextStep(grid);
-      if (!step) return null;
+      const step = cages.length ? null : nextStep(grid);
+      if (step) {
+        state.hintsUsed++;
+        return { index: step.index, value: step.value, reason: step.reason };
+      }
+      // Součtové sudoku (nebo když logika nestačí): prozradíme vybranou
+      // prázdnou buňku, případně první prázdnou.
+      const empty = (i: number): boolean => !isGiven(i) && state.entries[i] === 0;
+      const index = empty(state.selected) ? state.selected : Array.from({ length: CELLS }, (_, i) => i).find(empty);
+      if (index === undefined) return null;
       state.hintsUsed++;
-      return { index: step.index, value: step.value, reason: step.reason };
+      const cage = cages.length ? cages[state.cageOf[index]!] : undefined;
+      return {
+        index, value: state.solution[index]!,
+        reason: cage ? `Klec se součtem ${cage.sum}: tady patří ${state.solution[index]}.` : `Tady patří ${state.solution[index]}.`,
+      };
     },
 
     conflicts() {
@@ -238,12 +266,18 @@ export function createSudoku(seed: string, difficulty: Difficulty = 'stredni'): 
       for (let index = 0; index < CELLS; index++) {
         const value = valueAt(index);
         if (value === 0) continue;
-        for (const peer of peersOf(index)) {
+        for (const peer of [...peersOf(index), ...cageMates(index)]) {
           if (valueAt(peer) === value) {
             out.add(index);
             out.add(peer);
           }
         }
+      }
+      // Plná klec se špatným součtem, nebo klec, která už součet přetáhla.
+      for (const cage of cages) {
+        const values = cage.cells.map(valueAt);
+        const sum = values.reduce((a, b) => a + b, 0);
+        if (sum > cage.sum || (values.every((v) => v > 0) && sum !== cage.sum)) for (const c of cage.cells) out.add(c);
       }
       return out;
     },
