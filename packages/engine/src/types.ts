@@ -68,6 +68,8 @@ export interface LevelsSpec {
   names?: string[];
   /** Kolik úrovní je odemčených hned od začátku. */
   unlocked?: number;
+  /** Úrovně patří jen k tomuto režimu (ostatní režimy panel úrovní nemají). */
+  mode?: string;
 }
 
 export interface ThemeContext {

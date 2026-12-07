@@ -7,6 +7,9 @@ import { LEVELS as najezdnik } from '@vevit-games/rules/najezdnik';
 import { LEVELS as ohen } from '@vevit-games/rules/ohen-a-voda';
 import { SCENES as opice } from '@vevit-games/rules/stastna-opice';
 import { LEVELS as naklon } from '@vevit-games/rules/naklon';
+import { MOTIFS } from '@vevit-games/rules/malovane-krizovky';
+import { LEVELS as skladnik } from '@vevit-games/rules/skladnik';
+import { PAPRSEK_LEVELS } from '@vevit-games/rules/paprsek';
 import { CIHLOBIJEC_LEVEL_COUNT } from '@vevit-games/rules/cihlobijec';
 
 /**
@@ -22,6 +25,9 @@ const ACTUAL: Record<string, number> = {
   'stastna-opice': opice.length,
   cihlobijec: CIHLOBIJEC_LEVEL_COUNT,
   naklon: naklon.length,
+  'malovane-krizovky': MOTIFS.length,
+  skladnik: skladnik.length,
+  paprsek: PAPRSEK_LEVELS,
 };
 
 describe('manifest.levels', () => {

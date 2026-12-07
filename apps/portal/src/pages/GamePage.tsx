@@ -306,7 +306,7 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
       },
       mode,
       seed: handle.seed,
-      ...(levelProgress ? { startLevel: levelRef.current } : {}),
+      ...(levelProgress && (!entry.manifest.levels?.mode || entry.manifest.levels.mode === mode) ? { startLevel: levelRef.current } : {}),
       emit: onEvent,
     });
 
@@ -525,7 +525,7 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
             </div>
           </section>
 
-          {manifest.levels && levelData && (
+          {manifest.levels && levelData && (!manifest.levels.mode || manifest.levels.mode === mode) && (
             <section>
               <h2>Úrovně <span className="urovne__hvezdy">★ {Object.values(levelData.stars).reduce((a, b) => a + b, 0)}/{manifest.levels.count * 3}</span></h2>
               <div className="urovne">
