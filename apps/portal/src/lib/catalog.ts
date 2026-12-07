@@ -50,6 +50,9 @@ import { manifest as okoBere } from '@titles/oko-bere/src/manifest.js';
 import { manifest as reversi } from '@titles/reversi/src/manifest.js';
 import { manifest as dama } from '@titles/dama/src/manifest.js';
 import { manifest as mlyn } from '@titles/mlyn/src/manifest.js';
+import { manifest as lode } from '@titles/lode/src/manifest.js';
+import { manifest as clovece } from '@titles/clovece/src/manifest.js';
+import { manifest as zoliky } from '@titles/zoliky/src/manifest.js';
 
 export interface CatalogEntry {
   manifest: GameManifest;
@@ -100,6 +103,9 @@ export const catalog: CatalogEntry[] = [
   { manifest: reversi, load: () => import('@titles/reversi/src/index.js') as Promise<GameModule> },
   { manifest: dama, load: () => import('@titles/dama/src/index.js') as Promise<GameModule> },
   { manifest: mlyn, load: () => import('@titles/mlyn/src/index.js') as Promise<GameModule> },
+  { manifest: lode, load: () => import('@titles/lode/src/index.js') as Promise<GameModule> },
+  { manifest: clovece, load: () => import('@titles/clovece/src/index.js') as Promise<GameModule> },
+  { manifest: zoliky, load: () => import('@titles/zoliky/src/index.js') as Promise<GameModule> },
 ];
 
 export const bySlug = (slug: string): CatalogEntry | undefined =>
