@@ -71,7 +71,10 @@ const NORMAL: Record<Side, { x: number; y: number }> = {
   right: { x: 1, y: 0 },
 };
 
-export function createPruchody(seed: string, startLevel = 0): PruchodyGame {
+/**
+ * `levels` jde přepsat vlastní sadou — tudy hraje editor a sdílené odkazy.
+ */
+export function createPruchody(seed: string, startLevel = 0, levels: LevelSpec[] = LEVELS): PruchodyGame {
   void seed; // hra nemá náhodu
 
   const state: PruchodyState = {
@@ -105,7 +108,7 @@ export function createPruchody(seed: string, startLevel = 0): PruchodyGame {
   const takesPortal = (tx: number, ty: number): boolean => charAt(tx, ty) === '#';
 
   const loadLevel = (index: number): void => {
-    const spec = LEVELS[index];
+    const spec = levels[index];
     if (!spec) return;
     state.level = index;
     state.rows = [...spec.rows];
@@ -251,7 +254,7 @@ export function createPruchody(seed: string, startLevel = 0): PruchodyGame {
   return {
     state,
     rulesVersion: PRUCHODY_RULES_VERSION,
-    levels: LEVELS,
+    levels,
     place,
     release,
     reset,
@@ -264,7 +267,7 @@ export function createPruchody(seed: string, startLevel = 0): PruchodyGame {
 
       if (state.levelDone) {
         if (state.ticks % 90 === 0) {
-          if (state.level + 1 >= LEVELS.length) state.won = true;
+          if (state.level + 1 >= levels.length) state.won = true;
           else loadLevel(state.level + 1);
         }
         return;

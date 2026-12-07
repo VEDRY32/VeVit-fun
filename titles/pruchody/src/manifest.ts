@@ -11,6 +11,7 @@ export const manifest: GameManifest = {
   tags: ['fyzika', 'hlavolam', 'hybnost', 'myš'],
   modes: [
     { id: 'klasik', name: { cs: 'Klasik', en: 'Classic' }, ranked: true, scoring: 'high', unit: 'points' },
+    { id: 'editor', name: { cs: 'Vlastní úroveň', en: 'Level editor' }, ranked: false, scoring: 'high', unit: 'points' },
   ],
   players: { min: 1, max: 1, local: false, online: false },
   controls: { keyboard: true, touch: true, gamepad: false, mouse: true },
@@ -19,5 +20,5 @@ export const manifest: GameManifest = {
   avgSessionMin: 6,
   difficulty: 3,
   rulesVersion: 1,
-  levels: { count: 10 },
+  levels: { count: 10, mode: 'klasik' },
 };

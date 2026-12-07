@@ -20,7 +20,7 @@ Katalog má **64 her** — všech 36 nových je hotových a v portálu.
 | S1 hudba, S2 šťáva, S3 postup a hvězdičky | hotovo |
 | S4 duch nejlepšího běhu | hotovo: `engine/ghost.ts` ukládá stopu polohy; duch v Super skokanovi a Náklonu (po úrovních), praporek REKORD v Běžci a zlatý sloup v Mávníkovi |
 | S5 ověřování úrovní | hotovo po hrách: Kostka (řešič), Průchody (všechny dvojice ústí), Oheň a Voda (robot), Šťastná opice, Čára (nalezená řešení), Ozvěna, Hladovec |
-| S6 editor úrovní | zbývá |
+| S6 editor úrovní | Průchody: režim „Vlastní úroveň" — kreslení, zkouška, ověření řešičem a sdílení odkazem `?rezim=editor&uroven=…`; ostatní dlaždicové hry zbývají |
 | Obsah | Kostka 30, Super skokan 12, Nájezdník 10, Cihlobijec 20, Hladovec 6, Průchody 10, Šťastná opice 8, Oheň a Voda 6, Pětipísmenka 735 slov |
 | Režimy | denní výzva u Kostky, Útěku, Běžce, Lovce území, Hledače min a Pasiánsů; Zdvojka 3×3–6×6; Had pro dva; Sudoku se součtovou (killer) variantou |
 | Kuličkodráha | vlastní generátor (D-019 uzavřené) a 3D vykreslení |
