@@ -5,7 +5,7 @@ import {
   createLoop, createSurface, createReplayRecorder, withAlpha, centerText,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
-import { createHad, type HadMode, type Dir, type BonusKind } from '@vevit-games/rules/had';
+import { createHad, createHadDuel, DUEL_SIZE, ROUNDS_TO_WIN, type HadMode, type Dir, type BonusKind } from '@vevit-games/rules/had';
 import { manifest } from './manifest.js';
 
 const VIEW = 600;
@@ -153,7 +153,125 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
+/** Dva hráči u jedné klávesnice: WASD proti šipkám, na dotyku půlky plochy. */
+function mountDuel(el: HTMLElement, ctx: GameContext): GameInstance {
+  const surface = createSurface(el, { logicalWidth: VIEW, logicalHeight: VIEW, letterbox: ctx.theme.background });
+  const game = createHadDuel(ctx.seed);
+  const cell = VIEW / DUEL_SIZE;
+  const COLORS = [paleta.zelena, herniPaleta.oranzova] as const;
+  const NAMES = ['Zelený', 'Oranžový'];
+  let pause = 0;
+  let finished = false;
+  let lastFood = 8;
+
+  const KEYS: Record<string, [0 | 1, Dir]> = {
+    KeyW: [0, 'up'], KeyS: [0, 'down'], KeyA: [0, 'left'], KeyD: [0, 'right'],
+    ArrowUp: [1, 'up'], ArrowDown: [1, 'down'], ArrowLeft: [1, 'left'], ArrowRight: [1, 'right'],
+  };
+  const onKey = (e: KeyboardEvent): void => {
+    const hit = KEYS[e.code];
+    if (!hit) return;
+    e.preventDefault();
+    game.turn(hit[0], hit[1]);
+  };
+  window.addEventListener('keydown', onKey);
+
+  let swipe: { x: number; y: number; player: 0 | 1 } | null = null;
+  const onDown = (e: PointerEvent): void => {
+    const local = surface.toLogical(e.clientX, e.clientY);
+    swipe = { x: e.clientX, y: e.clientY, player: local.x < VIEW / 2 ? 0 : 1 };
+  };
+  const onUp = (e: PointerEvent): void => {
+    if (!swipe) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    const player = swipe.player;
+    swipe = null;
+    if (Math.hypot(dx, dy) < 24) return;
+    game.turn(player, Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+  };
+  surface.canvas.addEventListener('pointerdown', onDown);
+  window.addEventListener('pointerup', onUp);
+
+  const draw = (): void => {
+    const c = surface.ctx;
+    const s = game.state;
+    c.fillStyle = ctx.theme.background;
+    c.fillRect(0, 0, VIEW, VIEW);
+    // Půlky plochy jemně odlišené — na dotyku každý hráč švihá na své straně.
+    c.fillStyle = withAlpha(COLORS[0], 0.03);
+    c.fillRect(0, 0, VIEW / 2, VIEW);
+    c.fillStyle = withAlpha(COLORS[1], 0.03);
+    c.fillRect(VIEW / 2, 0, VIEW / 2, VIEW);
+    c.strokeStyle = withAlpha(ctx.theme.text, 0.04);
+    c.lineWidth = 1;
+    c.beginPath();
+    for (let i = 1; i < DUEL_SIZE; i++) { c.moveTo(i * cell, 0); c.lineTo(i * cell, VIEW); c.moveTo(0, i * cell); c.lineTo(VIEW, i * cell); }
+    c.stroke();
+    c.fillStyle = herniPaleta.zluta;
+    for (const f of s.food) { c.beginPath(); c.arc((f.x + 0.5) * cell, (f.y + 0.5) * cell, cell * 0.28, 0, Math.PI * 2); c.fill(); }
+    s.snakes.forEach((snake, i) => drawSnakeBody(c, snake.body, snake.alive ? COLORS[i]! : withAlpha(COLORS[i]!, 0.35), cell));
+    centerText(c, `${s.wins[0]}`, VIEW / 2 - 40, 26, '700 24px system-ui, sans-serif', COLORS[0]);
+    centerText(c, ':', VIEW / 2, 26, '600 22px system-ui, sans-serif', withAlpha(ctx.theme.text, 0.6));
+    centerText(c, `${s.wins[1]}`, VIEW / 2 + 40, 26, '700 24px system-ui, sans-serif', COLORS[1]);
+    if (s.tick < 120 && s.round === 1) {
+      centerText(c, 'Zelený: W A S D   ·   Oranžový: šipky', VIEW / 2, VIEW - 30, '500 15px system-ui, sans-serif', withAlpha(ctx.theme.text, 0.75));
+    }
+    if (s.roundResult !== null) {
+      c.fillStyle = withAlpha(ctx.theme.background, 0.7);
+      c.fillRect(0, VIEW / 2 - 50, VIEW, 100);
+      const text = s.matchWinner !== null ? `${NAMES[s.matchWinner]} vyhrává zápas!` : s.roundResult === -1 ? 'Čelní srážka — remíza' : `Kolo pro: ${NAMES[s.roundResult]}`;
+      centerText(c, text, VIEW / 2, VIEW / 2 - 8, '700 28px system-ui, sans-serif', s.roundResult >= 0 ? COLORS[s.roundResult]! : ctx.theme.text);
+      centerText(c, s.matchWinner !== null ? '' : `Hraje se na ${ROUNDS_TO_WIN} vítězná kola`, VIEW / 2, VIEW / 2 + 26, '500 14px system-ui, sans-serif', ctx.theme.textMuted);
+    }
+  };
+
+  const loop = createLoop(
+    {
+      update() {
+        if (finished) return;
+        ctx.input.sample();
+        const s = game.state;
+        if (s.roundResult !== null) {
+          if (pause === 0) { pause = 110; ctx.audio.play(s.matchWinner !== null ? 'win' : 'hit'); }
+          if (--pause === 0) {
+            if (s.matchWinner !== null) {
+              finished = true;
+              const durationMs = Math.round((s.tick * 1000) / 60);
+              ctx.emit({ type: 'win', score: s.wins[s.matchWinner]! * 100, durationMs, stats: { zeleny: s.wins[0], oranzovy: s.wins[1] } });
+              return;
+            }
+            game.nextRound();
+            ctx.audio.play('click');
+          }
+          return;
+        }
+        game.step();
+        // Každé sežrané jídlo hru o kousek zrychlí — podle toho poznáme sousto.
+        if (s.interval < lastFood) ctx.audio.play('pickup');
+        lastFood = s.interval;
+      },
+      render() { surface.begin(); draw(); },
+    },
+    { onAutoPause: () => ctx.emit({ type: 'paused' }) },
+  );
+  loop.start();
+  ctx.emit({ type: 'ready' });
+  ctx.emit({ type: 'started' });
+  return {
+    pause: () => loop.pause(),
+    resume: () => loop.resume(),
+    destroy() {
+      loop.stop();
+      window.removeEventListener('keydown', onKey);
+      surface.canvas.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
+      surface.destroy();
+    },
+  };
+}
+
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
+  if (ctx.mode === 'dva-hraci') return mountDuel(el, ctx);
   const surface = createSurface(el, {
     logicalWidth: VIEW, logicalHeight: VIEW, letterbox: ctx.theme.background,
   });

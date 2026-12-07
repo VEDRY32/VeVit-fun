@@ -13,6 +13,7 @@ export const manifest: GameManifest = {
     { id: 'klasik', name: { cs: 'Klasik', en: 'Classic' }, ranked: true, scoring: 'high', unit: 'points' },
     { id: 'bez-zdi', name: { cs: 'Bez zdí', en: 'No walls' }, ranked: true, scoring: 'high', unit: 'points' },
     { id: 'bludiste', name: { cs: 'Bludiště', en: 'Maze' }, ranked: true, scoring: 'high', unit: 'points' },
+    { id: 'dva-hraci', name: { cs: 'Dva hráči', en: 'Two players' }, ranked: false, scoring: 'high', unit: 'points' },
   ],
   players: { min: 1, max: 2, local: true, online: false },
   controls: { keyboard: true, touch: true, gamepad: true, mouse: false },
