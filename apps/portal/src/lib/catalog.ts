@@ -45,6 +45,11 @@ import { manifest as malovaneKrizovky } from '@titles/malovane-krizovky/src/mani
 import { manifest as skladnik } from '@titles/skladnik/src/manifest.js';
 import { manifest as paprsek } from '@titles/paprsek/src/manifest.js';
 import { manifest as mahjongPaskovani } from '@titles/mahjong-paskovani/src/manifest.js';
+import { manifest as prsi } from '@titles/prsi/src/manifest.js';
+import { manifest as okoBere } from '@titles/oko-bere/src/manifest.js';
+import { manifest as reversi } from '@titles/reversi/src/manifest.js';
+import { manifest as dama } from '@titles/dama/src/manifest.js';
+import { manifest as mlyn } from '@titles/mlyn/src/manifest.js';
 
 export interface CatalogEntry {
   manifest: GameManifest;
@@ -90,6 +95,11 @@ export const catalog: CatalogEntry[] = [
   { manifest: skladnik, load: () => import('@titles/skladnik/src/index.js') as Promise<GameModule> },
   { manifest: paprsek, load: () => import('@titles/paprsek/src/index.js') as Promise<GameModule> },
   { manifest: mahjongPaskovani, load: () => import('@titles/mahjong-paskovani/src/index.js') as Promise<GameModule> },
+  { manifest: prsi, load: () => import('@titles/prsi/src/index.js') as Promise<GameModule> },
+  { manifest: okoBere, load: () => import('@titles/oko-bere/src/index.js') as Promise<GameModule> },
+  { manifest: reversi, load: () => import('@titles/reversi/src/index.js') as Promise<GameModule> },
+  { manifest: dama, load: () => import('@titles/dama/src/index.js') as Promise<GameModule> },
+  { manifest: mlyn, load: () => import('@titles/mlyn/src/index.js') as Promise<GameModule> },
 ];
 
 export const bySlug = (slug: string): CatalogEntry | undefined =>
