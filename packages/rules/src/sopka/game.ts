@@ -1,0 +1,169 @@
+/**
+ * Sopka — láva teče po výškové mapě, hráč kope koryta a staví hráze.
+ *
+ * Simulace je mřížka výšek a vrstvy lávy. Láva teče k nižší hladině
+ * (terén + láva) sousedů, pomalu chladne a tuhne v kámen (zvedá terén).
+ * Domy, na které nateče, shoří. Vše deterministické ze seedu úrovně.
+ */
+
+import { createRng } from '@vevit-games/engine/core';
+
+export const SOPKA_RULES_VERSION = 1;
+export const GW = 40;
+export const GH = 26;
+export const LEVEL_COUNT = 12;
+
+export interface House { x: number; y: number; alive: boolean }
+export interface SopkaState {
+  height: Float32Array;
+  lava: Float32Array;
+  houses: House[];
+  source: [number, number];
+  tick: number;
+  phase: 'priprava' | 'erupce' | 'dohasinani' | 'konec';
+  prepTicks: number;
+  eruptTicks: number;
+  rate: number;
+  budget: number;
+  level: number;
+  eruptStart: number;
+}
+
+export type SopkaEvent = { type: 'dum'; index: number } | { type: 'erupce' } | { type: 'konec' };
+
+const idx = (x: number, y: number): number => y * GW + x;
+
+export function flowStep(h: Float32Array, l: Float32Array): void {
+  const delta = new Float32Array(GW * GH);
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const i = idx(x, y);
+    const amount = l[i]!;
+    if (amount <= 0.001) continue;
+    const s = h[i]! + amount;
+    let total = 0;
+    const outs: [number, number][] = [];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) {
+        // Okraj mapy: láva odtéká pryč, jen když je to z kopce dolů (spodní okraj).
+        if (ny >= GH) { outs.push([-1, 0.5]); total += 0.5; }
+        continue;
+      }
+      const j = idx(nx, ny);
+      const d = s - (h[j]! + l[j]!);
+      if (d > 0) { outs.push([j, d]); total += d; }
+    }
+    if (!total) continue;
+    const move = Math.min(amount * 0.9, total * 0.3);
+    for (const [j, d] of outs) {
+      const m = move * (d / total);
+      delta[i]! -= m;
+      if (j >= 0) delta[j]! += m;
+    }
+  }
+  for (let i = 0; i < l.length; i++) {
+    l[i] = Math.max(0, l[i]! + delta[i]!);
+    // Chladnutí: tenká vrstva tuhne rychleji.
+    if (l[i]! > 0) {
+      const cool = Math.min(l[i]!, l[i]! * 0.0016 + 0.00025);
+      l[i]! -= cool;
+      h[i]! += cool;
+    }
+  }
+}
+
+/** Erupce bez zásahu hráče — kam všude láva doteče. */
+function dryRun(height: Float32Array, source: [number, number], rate: number, erupt: number): Uint8Array {
+  const h = new Float32Array(height);
+  const l = new Float32Array(GW * GH);
+  const touched = new Uint8Array(GW * GH);
+  for (let t = 0; t < erupt + 1200; t++) {
+    if (t < erupt) l[idx(source[0], source[1])]! += rate;
+    flowStep(h, l);
+    for (let i = 0; i < l.length; i++) if (l[i]! > 0.06) touched[i] = 1;
+  }
+  return touched;
+}
+
+export function levelSpec(level: number): { houses: number; rate: number; erupt: number; budget: number; prep: number } {
+  return { houses: 4 + Math.min(6, Math.floor(level / 2)), rate: 0.3 + level * 0.025, erupt: 540 + level * 30, budget: 64 + level * 4, prep: 600 };
+}
+
+export function createSopka(level: number, seed = 'sopka'): { state: SopkaState; step(): SopkaEvent[]; dig(x: number, y: number): boolean; build(x: number, y: number): boolean; start(): void } {
+  const rng = createRng(`${seed}:${level}`);
+  const spec = levelSpec(level);
+  const height = new Float32Array(GW * GH);
+  const sx = rng.int(8, GW - 8);
+  const sy = 3;
+  const waves = Array.from({ length: 4 }, () => [rng.range(0.15, 0.45), rng.range(0.15, 0.45), rng.range(0, 6.28), rng.range(0.4, 1.1)] as const);
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const d = Math.hypot(x - sx, (y - sy) * 1.2);
+    let h = (GH - y) * 0.32 + Math.max(0, 7 - d * 0.75);
+    for (const [fx, fy, ph, amp] of waves) h += Math.sin(x * fx + ph) * Math.cos(y * fy - ph) * amp;
+    // Kráter: malá prohlubeň na vrcholu.
+    if (d < 1.6) h -= 1.2;
+    height[idx(x, y)] = h;
+  }
+  // Domy stojí hlavně tam, kudy by láva bez zásahu tekla — jinak by nebylo co hájit.
+  const touched = dryRun(height, [sx, sy], spec.rate, spec.erupt);
+  const houses: House[] = [];
+  const threatened: [number, number][] = [];
+  const safe: [number, number][] = [];
+  for (let y = GH - 10; y < GH - 1; y++) for (let x = 2; x < GW - 2; x++) (touched[idx(x, y)] ? threatened : safe).push([x, y]);
+  const place = (pool: [number, number][], count: number): void => {
+    for (const [x, y] of rng.shuffle(pool)) {
+      if (houses.length >= count) return;
+      if (houses.some((h) => Math.abs(h.x - x) + Math.abs(h.y - y) < 3)) continue;
+      houses.push({ x, y, alive: true });
+    }
+  };
+  place(threatened, Math.ceil(spec.houses * 0.7));
+  place(safe, spec.houses);
+  const state: SopkaState = { height, lava: new Float32Array(GW * GH), houses, source: [sx, sy], tick: 0, phase: 'priprava', prepTicks: spec.prep, eruptTicks: spec.erupt, rate: spec.rate, budget: spec.budget, level, eruptStart: 0 };
+
+  const flow = (): void => flowStep(state.height, state.lava);
+  const api = {
+    state,
+    start() { if (state.phase === 'priprava') state.prepTicks = 0; },
+    step(): SopkaEvent[] {
+      const ev: SopkaEvent[] = [];
+      if (state.phase === 'konec') return ev;
+      state.tick++;
+      if (state.phase === 'priprava') {
+        if (--state.prepTicks <= 0) { state.phase = 'erupce'; state.eruptStart = state.tick; ev.push({ type: 'erupce' }); }
+        return ev;
+      }
+      if (state.phase === 'erupce') {
+        state.lava[idx(...state.source)]! += state.rate;
+        if (--state.eruptTicks <= 0) state.phase = 'dohasinani';
+      }
+      flow();
+      state.houses.forEach((house, k) => {
+        if (house.alive && state.lava[idx(house.x, house.y)]! > 0.06) { house.alive = false; ev.push({ type: 'dum', index: k }); }
+      });
+      if (state.phase === 'dohasinani') {
+        let moving = 0;
+        for (let i = 0; i < state.lava.length; i++) moving += state.lava[i]!;
+        if (moving < 0.5 || state.tick > state.eruptStart + 3600) { state.phase = 'konec'; ev.push({ type: 'konec' }); }
+      }
+      return ev;
+    },
+    dig(x: number, y: number): boolean {
+      if (state.budget <= 0 || x < 0 || y < 0 || x >= GW || y >= GH) return false;
+      if (Math.hypot(x - state.source[0], y - state.source[1]) < 2.5) return false;
+      state.height[idx(x, y)]! -= 1;
+      state.budget--;
+      return true;
+    },
+    build(x: number, y: number): boolean {
+      if (state.budget <= 0 || x < 0 || y < 0 || x >= GW || y >= GH) return false;
+      if (state.houses.some((h) => h.x === x && h.y === y) || Math.hypot(x - state.source[0], y - state.source[1]) < 2.5) return false;
+      state.height[idx(x, y)]! += 1;
+      state.budget--;
+      return true;
+    },
+  };
+  return api;
+}
+
+export const housesAlive = (s: SopkaState): number => s.houses.filter((h) => h.alive).length;

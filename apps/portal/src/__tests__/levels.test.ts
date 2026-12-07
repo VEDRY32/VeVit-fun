@@ -18,6 +18,7 @@ import { CIHLOBIJEC_LEVEL_COUNT } from '@vevit-games/rules/cihlobijec';
  */
 import { HOLES as minigolf } from '@vevit-games/rules/minigolf';
 import { LEVEL_COUNT as TRI_POHLEDY } from '@vevit-games/rules/tri-pohledy';
+import { LEVEL_COUNT as SOPKA } from '@vevit-games/rules/sopka';
 
 const ACTUAL: Record<string, number> = {
   'super-skokan': skokan.length,
@@ -33,6 +34,8 @@ const ACTUAL: Record<string, number> = {
   paprsek: PAPRSEK_LEVELS,
   minigolf: minigolf.length,
   'tri-pohledy': TRI_POHLEDY,
+  ovcak: 10,
+  sopka: SOPKA,
 };
 
 describe('manifest.levels', () => {
