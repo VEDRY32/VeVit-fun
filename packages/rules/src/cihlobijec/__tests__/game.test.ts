@@ -146,8 +146,12 @@ describe('Cihlobijec — spojitá kolize', () => {
     release(game);
     // Na desce necháme jedinou cihlu, aby test měřil právě ji a míček
     // cestou nenarazil do ničeho jiného.
+    // Vzdálená rozbitná cihla drží úroveň rozehranou — jinak by se po
+    // kroku načetla další úroveň a nerozbitná cihla by zmizela s ní.
     game.state.bricks = [{
       col: 4, row: 0, hits: Number.POSITIVE_INFINITY, solid: true, powerup: null,
+    }, {
+      col: 0, row: 7, hits: 1, solid: false, powerup: null,
     }];
 
     const brickY = BRICK_TOP + 0 * BRICK_H;

@@ -198,3 +198,14 @@ describe('řešitelnost', () => {
     },
   );
 });
+
+describe('rychlý řešič', () => {
+  it('najde řešení každé úrovně a nepřekročí doporučený počet tahů', async () => {
+    const { solveKostka } = await import('../solver.js');
+    for (const level of LEVELS) {
+      const res = solveKostka(level.rows);
+      expect(res.moves, level.name).not.toBeNull();
+      expect(res.moves!, level.name).toBeLessThanOrEqual(level.par);
+    }
+  });
+});

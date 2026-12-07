@@ -19,5 +19,5 @@ export const manifest: GameManifest = {
   avgSessionMin: 7,
   difficulty: 4,
   rulesVersion: 1,
-  levels: { count: 3 },
+  levels: { count: 10 },
 };
