@@ -8,15 +8,15 @@
  */
 
 import { chromium, devices } from 'playwright';
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:4173';
 const OUT = process.env.SHOT_DIR ?? resolve(process.cwd(), 'screenshots');
-const GAMES = [
-  'kostkopad', 'petipismenka', 'zdvojka', 'had', 'hledac-min', 'pasiansy',
-  'mavnik', 'pexeso', 'ctyri-v-rade', 'cihlobijec', 'invaze', 'hladovec', 'bezec', 'piskvorky', 'odpal', 'sudoku', 'kostka', 'lovec-uzemi', 'super-skokan', 'utek', 'posledni-obrana', 'ohen-a-voda', 'najezdnik', 'stastna-opice', 'pruchody', 'poulicni-bitka', 'panacci', 'kulickodraha',
-];
+// Seznam her se čte z katalogu portálu, ať nová hra nemůže z testu vypadnout.
+const GAMES = [...readFileSync(resolve(process.cwd(), 'apps/portal/src/lib/catalog.ts'), 'utf8')
+  .matchAll(/@titles\/([a-z0-9-]+)\/src\/manifest\.js/g)].map((m) => m[1])
+  .filter((slug) => !process.env.ONLY || process.env.ONLY.split(',').includes(slug));
 
 const KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyX', 'KeyZ', 'KeyC'];
 
@@ -64,7 +64,11 @@ function watchErrors(page, label) {
 }
 
 async function run() {
-  const browser = await chromium.launch({ executablePath: findChromium() });
+  // SwiftShader: 3D hry potřebují WebGL2 i v prohlížeči bez GPU.
+  const browser = await chromium.launch({
+    executablePath: findChromium(),
+    args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
+  });
 
   for (const [label, options] of [
     ['desktop', { viewport: { width: 1440, height: 900 } }],
@@ -133,7 +137,8 @@ async function run() {
       // každé vlastní instanci. Ta přebytečná běžela dál neviditelně, brala
       // stejné klávesy a po svém dohrání shodila hráči živou partii.
       // Čekání na plátno výš tohle nechytí — to je spokojené i se dvěma.
-      const instances = await page.locator('.hra__host canvas').count();
+      // Počítají se kořeny her, ne plátna: 3D hra má plátna dvě (WebGL + HUD).
+      const instances = await page.locator('.hra__host > *').count();
       if (instances !== 1) {
         failures++;
         console.error(`✗ ${label} · ${slug}: běží ${instances} instancí hry místo jedné`);
