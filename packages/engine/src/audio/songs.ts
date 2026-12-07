@@ -197,4 +197,5 @@ export const CATEGORY_SONG: Record<string, SongName> = {
   akce: 'akce',
   spolu: 'hrava',
   karty: 'salon',
+  original: 'hrava',
 };

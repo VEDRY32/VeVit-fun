@@ -35,6 +35,7 @@ import { manifest as pruchody } from '@titles/pruchody/src/manifest.js';
 import { manifest as poulicniBitka } from '@titles/poulicni-bitka/src/manifest.js';
 import { manifest as panacci } from '@titles/panacci/src/manifest.js';
 import { manifest as kulickodraha } from '@titles/kulickodraha/src/manifest.js';
+import { manifest as naklon } from '@titles/naklon/src/manifest.js';
 
 export interface CatalogEntry {
   manifest: GameManifest;
@@ -70,6 +71,7 @@ export const catalog: CatalogEntry[] = [
   { manifest: poulicniBitka, load: () => import('@titles/poulicni-bitka/src/index.js') as Promise<GameModule> },
   { manifest: panacci, load: () => import('@titles/panacci/src/index.js') as Promise<GameModule> },
   { manifest: kulickodraha, load: () => import('@titles/kulickodraha/src/index.js') as Promise<GameModule> },
+  { manifest: naklon, load: () => import('@titles/naklon/src/index.js') as Promise<GameModule> },
 ];
 
 export const bySlug = (slug: string): CatalogEntry | undefined =>

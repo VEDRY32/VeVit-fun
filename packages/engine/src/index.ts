@@ -21,6 +21,7 @@ export * from './render/palette.js';
 export * from './render/surface.js';
 export * from './render/draw.js';
 export * from './render/juice.js';
+export * from './render3d/index.js';
 
 export * from './util/tween.js';
 export * from './util/particles.js';
