@@ -146,8 +146,160 @@ export const SCENES: Scene[] = [
       {
         id: 'dvere', x: 250, y: 170, w: 110, h: 170,
         label: 'Dveře domku', needs: 'klic', solves: true,
-        hint: 'Zámek cvakl a opice běží dovnitř. Konec putování!',
+        hint: 'Zámek cvakl a opice běží dovnitř. Ale putování ještě nekončí…',
         missing: 'Dveře jsou zamčené.',
+      },
+    ],
+  },
+  {
+    name: 'Na půdě',
+    backdrop: 'domek',
+    goal: 'Na půdě je tma a opice chce truhlu s poklady.',
+    hotspots: [
+      {
+        id: 'zebrik', x: 40, y: 200, w: 70, h: 150,
+        label: 'Žebřík', gives: 'zebrik', once: true,
+        hint: 'Žebřík je lehký, vezmeš ho s sebou.',
+      },
+      {
+        id: 'police', x: 470, y: 60, w: 120, h: 70,
+        label: 'Vysoká police', needs: 'zebrik', gives: 'svicka', once: true,
+        hint: 'Po žebříku jsi dosáhl na svíčku.',
+        missing: 'Police je moc vysoko.',
+      },
+      {
+        id: 'kamna', x: 480, y: 250, w: 110, h: 110,
+        label: 'Kamna', needs: 'svicka', gives: 'zapalena-svicka', once: true,
+        hint: 'V kamnech ještě doutnají uhlíky — svíčka hoří.',
+        missing: 'V kamnech žhnou uhlíky. Něco by se od nich dalo zapálit.',
+      },
+      {
+        id: 'kout', x: 150, y: 120, w: 120, h: 90,
+        label: 'Tmavý kout', needs: 'zapalena-svicka', gives: 'klicek', once: true,
+        hint: 'Ve světle svíčky se v koutě zaleskl klíček.',
+        missing: 'V koutě je tma jako v pytli.',
+      },
+      {
+        id: 'mys', x: 330, y: 330, w: 60, h: 40,
+        label: 'Myš', hint: 'Myš zapištěla a zmizela ve škvíře. Pomoct ti nechce.',
+      },
+      {
+        id: 'truhla', x: 250, y: 240, w: 140, h: 90,
+        label: 'Truhla', needs: 'klicek', solves: true,
+        hint: 'Truhla se otevřela — samé banánové lupínky! Opice jásá.',
+        missing: 'Truhla má malý zámeček.',
+      },
+    ],
+  },
+  {
+    name: 'Krápníky',
+    backdrop: 'jeskyne',
+    goal: 'Opice se chce napít, ale pramen je za balvanem.',
+    hotspots: [
+      {
+        id: 'krapnik', x: 80, y: 40, w: 60, h: 110,
+        label: 'Ulomený krápník', gives: 'krapnik', once: true,
+        hint: 'Ulomený krápník — pevný jako páčidlo.',
+      },
+      {
+        id: 'kamen-podlozka', x: 470, y: 310, w: 80, h: 50,
+        label: 'Plochý kámen', gives: 'podlozka', once: true,
+        hint: 'Plochý kámen se hodí jako podložka pod páku.',
+      },
+      {
+        id: 'balvan', x: 260, y: 200, w: 140, h: 130,
+        label: 'Balvan', needs: 'krapnik', gives: 'nalomeny-balvan', once: true,
+        hint: 'Krápník jsi zapřel pod balvan. Chce to ještě oporu.',
+        missing: 'Balvan rukama nepohneš.',
+      },
+      {
+        id: 'paka', x: 260, y: 340, w: 140, h: 50,
+        label: 'Zapřít páku', needs: 'podlozka', gives: 'volna-cesta', once: true,
+        hint: 'S oporou se balvan odvalil. Za ním zurčí pramen!',
+        missing: 'Páka klouže, nemá se o co opřít.',
+      },
+      {
+        id: 'netopyr', x: 520, y: 40, w: 70, h: 60,
+        label: 'Netopýr', hint: 'Netopýr spí hlavou dolů. Nebudíme.',
+      },
+      {
+        id: 'pramen', x: 420, y: 160, w: 100, h: 90,
+        label: 'Pramen', needs: 'volna-cesta', solves: true,
+        hint: 'Opice se napila studené vody a spokojeně si odfrkla.',
+        missing: 'Pramen je slyšet, ale je za balvanem.',
+      },
+    ],
+  },
+  {
+    name: 'Bouřka',
+    backdrop: 'pobrezi',
+    goal: 'Blíží se bouřka. Postav opici přístřešek.',
+    hotspots: [
+      {
+        id: 'palmovy-list', x: 470, y: 60, w: 110, h: 110,
+        label: 'Palmové listy', gives: 'listy', once: true,
+        hint: 'Velké palmové listy — skvělá střecha.',
+      },
+      {
+        id: 'bambus', x: 40, y: 140, w: 70, h: 200,
+        label: 'Bambus', needs: 'musle', gives: 'tyce', once: true,
+        hint: 'Ostrou mušlí jsi nařezal bambusové tyče.',
+        missing: 'Bambus je tuhý, holýma rukama ho neulomíš.',
+      },
+      {
+        id: 'musle', x: 360, y: 350, w: 70, h: 45,
+        label: 'Mušle', gives: 'musle', once: true,
+        hint: 'Mušle má ostrou hranu.',
+      },
+      {
+        id: 'kostra', x: 200, y: 250, w: 150, h: 90,
+        label: 'Postavit kostru', needs: 'tyce', gives: 'kostra', once: true,
+        hint: 'Tyče stojí. Teď střechu.',
+        missing: 'Na kostru přístřešku chybí tyče.',
+      },
+      {
+        id: 'krab', x: 470, y: 330, w: 70, h: 45,
+        label: 'Krab', hint: 'Krab cvakl klepetem a odkráčel bokem.',
+      },
+      {
+        id: 'strecha', x: 200, y: 170, w: 150, h: 70,
+        label: 'Položit střechu', needs: 'listy', solves: true,
+        hint: 'Přístřešek drží a opice v suchu poslouchá déšť.',
+        missing: 'Střecha z ničeho nebude.',
+      },
+    ],
+  },
+  {
+    name: 'Domů',
+    backdrop: 'les',
+    goal: 'Opice chce domů do koruny stromu. Most přes potok je rozbitý.',
+    hotspots: [
+      {
+        id: 'sekyrka', x: 40, y: 300, w: 80, h: 50,
+        label: 'Sekyrka v pařezu', gives: 'sekyrka', once: true,
+        hint: 'Sekyrku nechal v pařezu dřevorubec.',
+      },
+      {
+        id: 'strom', x: 500, y: 110, w: 100, h: 200,
+        label: 'Suchý strom', needs: 'sekyrka', gives: 'kmen', once: true,
+        hint: 'Suchý strom padl přes potok jako lávka.',
+        missing: 'Suchý strom by se hodil jako lávka. Jen ho porazit.',
+      },
+      {
+        id: 'lavka', x: 220, y: 320, w: 200, h: 60,
+        label: 'Potok', needs: 'kmen', gives: 'prechod', once: true,
+        hint: 'Po kmeni se dá přejít na druhý břeh.',
+        missing: 'Potok je moc divoký na brodění.',
+      },
+      {
+        id: 'vcely', x: 150, y: 80, w: 80, h: 70,
+        label: 'Úl', hint: 'Včely bzučí výhrůžně. Raději ne.',
+      },
+      {
+        id: 'liana-domu', x: 300, y: 60, w: 80, h: 160,
+        label: 'Liána ke koruně', needs: 'prechod', solves: true,
+        hint: 'Opice vyšplhala domů do koruny a mává ti na rozloučenou. Konec putování!',
+        missing: 'Liána visí na druhé straně potoka.',
       },
     ],
   },

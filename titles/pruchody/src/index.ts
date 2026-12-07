@@ -179,10 +179,12 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     });
   };
 
-  const offset = (): { x: number; y: number } => ({
-    x: (VIEW_W - game.state.width * TILE) / 2,
-    y: HEADER + (VIEW_H - HEADER - game.state.height * TILE) / 2,
-  });
+  /** Větší úrovně se zmenší, aby se vešly pod hlavičku. */
+  const offset = (): { x: number; y: number; k: number } => {
+    const w = game.state.width * TILE, h = game.state.height * TILE;
+    const k = Math.min(1, (VIEW_W - 8) / w, (VIEW_H - HEADER - 4) / h);
+    return { x: (VIEW_W - w * k) / 2, y: HEADER + (VIEW_H - HEADER - h * k) / 2, k };
+  };
 
   const draw = (): void => {
     const c = surface.ctx;
@@ -205,9 +207,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     c.fillStyle = ctx.theme.textMuted;
     c.fillText(`Pokusů ${s.attempts}`, VIEW_W - 12, 38);
 
-    const { x, y } = offset();
+    const { x, y, k } = offset();
     c.save();
     c.translate(x, y);
+    c.scale(k, k);
     drawWorld(c, game, s.ticks, ctx.theme.accent);
     c.restore();
 
@@ -228,10 +231,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   const onPointerDown = (e: PointerEvent): void => {
     if (game.state.won) return;
     const local = surface.toLogical(e.clientX, e.clientY);
-    const { x, y } = offset();
+    const { x, y, k } = offset();
     // Pravé tlačítko nebo dlouhý tap pokládá druhý průchod.
     const index = e.button === 2 ? 1 : 0;
-    const placed = game.place(index, local.x - x, local.y - y);
+    const placed = game.place(index, (local.x - x) / k, (local.y - y) / k);
     ctx.audio.play(placed ? 'click' : 'error');
   };
   const onContextMenu = (e: Event): void => e.preventDefault();
