@@ -7,6 +7,7 @@ export * from './storage.js';
 export * from './replay.js';
 export * from './progress.js';
 export * from './shell.js';
+export * from './shell3d.js';
 
 export * from './math/fixed.js';
 

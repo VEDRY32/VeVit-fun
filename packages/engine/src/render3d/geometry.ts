@@ -178,3 +178,13 @@ export function merge(parts: Array<{ geometry: Geometry; offset?: Vec3; color?: 
   }
   return { positions, normals, colors };
 }
+
+/** Síť z volných trojúhelníků; oboustranná pro tenké plochy (papír, plachta). */
+export function triangles(tris: Array<[Vec3, Vec3, Vec3]>, doubleSided = true): Geometry {
+  const b = new Builder();
+  for (const [a, c, d] of tris) {
+    b.tri(a, c, d);
+    if (doubleSided) b.tri(a, d, c);
+  }
+  return b.build();
+}

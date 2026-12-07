@@ -16,6 +16,9 @@ import { CIHLOBIJEC_LEVEL_COUNT } from '@vevit-games/rules/cihlobijec';
  * Počet úrovní v manifestu je zapsaný natvrdo (manifest se načítá staticky
  * a nesmí táhnout data úrovní do vstupního balíku). Test hlídá, že sedí.
  */
+import { HOLES as minigolf } from '@vevit-games/rules/minigolf';
+import { LEVEL_COUNT as TRI_POHLEDY } from '@vevit-games/rules/tri-pohledy';
+
 const ACTUAL: Record<string, number> = {
   'super-skokan': skokan.length,
   kostka: kostka.length,
@@ -28,6 +31,8 @@ const ACTUAL: Record<string, number> = {
   'malovane-krizovky': MOTIFS.length,
   skladnik: skladnik.length,
   paprsek: PAPRSEK_LEVELS,
+  minigolf: minigolf.length,
+  'tri-pohledy': TRI_POHLEDY,
 };
 
 describe('manifest.levels', () => {
