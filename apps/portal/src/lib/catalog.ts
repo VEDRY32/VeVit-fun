@@ -68,6 +68,9 @@ import { manifest as sopka } from '@titles/sopka/src/manifest.js';
 import { manifest as buchtarna } from '@titles/buchtarna/src/manifest.js';
 import { manifest as ozvena } from '@titles/ozvena/src/manifest.js';
 import { manifest as cara } from '@titles/cara/src/manifest.js';
+import { manifest as obranaVeze } from '@titles/obrana-veze/src/manifest.js';
+import { manifest as jezciDelostrelci } from '@titles/jezci-delostrelci/src/manifest.js';
+import { manifest as rytmoskok } from '@titles/rytmoskok/src/manifest.js';
 
 export interface CatalogEntry {
   manifest: GameManifest;
@@ -136,6 +139,9 @@ export const catalog: CatalogEntry[] = [
   { manifest: buchtarna, load: () => import('@titles/buchtarna/src/index.js') as Promise<GameModule> },
   { manifest: ozvena, load: () => import('@titles/ozvena/src/index.js') as Promise<GameModule> },
   { manifest: cara, load: () => import('@titles/cara/src/index.js') as Promise<GameModule> },
+  { manifest: obranaVeze, load: () => import('@titles/obrana-veze/src/index.js') as Promise<GameModule> },
+  { manifest: jezciDelostrelci, load: () => import('@titles/jezci-delostrelci/src/index.js') as Promise<GameModule> },
+  { manifest: rytmoskok, load: () => import('@titles/rytmoskok/src/index.js') as Promise<GameModule> },
 ];
 
 export const bySlug = (slug: string): CatalogEntry | undefined =>

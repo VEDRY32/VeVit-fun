@@ -21,6 +21,7 @@ import { LEVEL_COUNT as TRI_POHLEDY } from '@vevit-games/rules/tri-pohledy';
 import { LEVEL_COUNT as SOPKA } from '@vevit-games/rules/sopka';
 import { LEVELS as OZVENA_LEVELS } from '@vevit-games/rules/ozvena';
 import { LEVELS as CARA_LEVELS } from '@vevit-games/rules/cara';
+import { MAPS as OBRANA_MAPS } from '@vevit-games/rules/obrana-veze';
 
 const ACTUAL: Record<string, number> = {
   'super-skokan': skokan.length,
@@ -40,6 +41,7 @@ const ACTUAL: Record<string, number> = {
   sopka: SOPKA,
   ozvena: OZVENA_LEVELS.length,
   cara: CARA_LEVELS.length,
+  'obrana-veze': OBRANA_MAPS.length,
 };
 
 describe('manifest.levels', () => {
