@@ -10,6 +10,8 @@
 
 import { createRng } from '@vevit-games/engine/core';
 
+export const TOCENKA_RULES_VERSION = 1;
+
 export type Axis = 0 | 1 | 2;
 export type V3 = [number, number, number];
 

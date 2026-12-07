@@ -58,7 +58,6 @@ jako `OFL-*.txt` a servírují se ze stejné domény.
 
 | Hra | Zdroj | Co je přejaté | Stav licence |
 |---|---|---|---|
-| Kuličkodráha | „Skydreams" — Frank Force, JS1024 2026 (`js1024.fun/demos/2026/25/readme`) | Algoritmus generování dráhy s mezerami a technika pseudo-3D perspektivní projekce | **Neověřená.** Použito na výslovné, informované riziko zadavatele projektu — viz `DECISIONS.md` D-019. Skoková fyzika je vlastní, ne převzatá. |
 
 ## Vlastní obsah (žádná třetí strana)
 

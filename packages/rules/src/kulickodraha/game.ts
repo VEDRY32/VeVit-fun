@@ -1,11 +1,11 @@
 /**
  * Kuličkodráha — kulička běžící po procedurálně generované dráze s mezerami.
  *
- * Technika projekce (v `titles/kulickodraha/src/render.ts`) a algoritmus
- * generování dráhy vycházejí z veřejně publikovaného dema „Skydreams"
- * (Frank Force, JS1024 2026) — viz THIRD_PARTY.md a DECISIONS.md D-019.
- * Skoková fyzika je vlastní diskrétní impuls s držením pro výšku, ne
- * doslovný přepis originálu.
+ * Dráha se skládá z vlastních úseků (rovinka, slalom, kameny, rozdvojení,
+ * skok přes mezeru, šachovnice). Každý úsek navazuje na předchozí tak,
+ * aby šel projet: přesun do strany stihne řízení a mezera nikdy není
+ * delší, než kolik přeletí ťuknutý skok. Generátor i vykreslení jsou
+ * vlastní (D-020 nahrazuje D-019).
  *
  * Vše jede ze seedu přes `createRng`, takže server umí běh přehrát (D-008).
  */
@@ -13,7 +13,7 @@
 import { createRng, type Rng } from '@vevit-games/engine/core';
 import { BIT, justPressed, isHeld } from '../input-bits.js';
 
-export const KULICKODRAHA_RULES_VERSION = 1;
+export const KULICKODRAHA_RULES_VERSION = 2;
 
 export const TRACK_COLS = 7;
 /** Kolik řádků před hráčem je dlaždice, na kterou právě dopadá. */
@@ -67,9 +67,6 @@ export interface KulickodrahaState {
   speed: number;
   /** Vygenerované řádky dráhy; `rows[i][j]` = dlaždice na řádku `i`, sloupci `j`. */
   rows: boolean[][];
-  trackGap: number;
-  trackSx: number;
-  trackSw: number;
   score: number;
   tick: number;
   over: boolean;
@@ -94,41 +91,131 @@ export function createKulickodraha(seed: string): KulickodrahaGame {
     z: 0,
     speed: START_SPEED,
     rows: [],
-    trackGap: 0,
-    trackSx: 3,
-    trackSw: 3,
     score: 0,
     tick: 0,
     over: false,
     previousMask: 0,
   };
 
+  /**
+   * Fronta řádků z rozpracovaného úseku. Úseky se vybírají podle toho,
+   * jak daleko hráč je — první stovky řádků jsou klidné.
+   */
+  let pending: boolean[][] = [];
+  /** Sloupec, kterým poslední úsek skončil — další na něj musí navázat. */
+  let lane = 3;
+
+  const empty = (): boolean[] => Array<boolean>(TRACK_COLS).fill(false);
+  const span = (from: number, width: number): boolean[] => {
+    const r = empty();
+    for (let j = Math.max(0, from); j < Math.min(TRACK_COLS, from + width); j++) r[j] = true;
+    return r;
+  };
+  const clampLane = (c: number): number => Math.max(0, Math.min(TRACK_COLS - 1, c));
+
+  const makeSegment = (i: number): boolean[][] => {
+    const level = Math.min(1, i / 1500);
+    const out: boolean[][] = [];
+    if (i < 35) {
+      for (let k = 0; k < 35 - i; k++) out.push(span(0, TRACK_COLS));
+      return out;
+    }
+    const kinds = ['rovinka', 'slalom', 'kameny', 'rozdvojeni', 'skok', 'sachovnice', 'zuzeni'] as const;
+    const weights = [3, 2 + level * 2, 1 + level * 3, 1 + level, 1 + level * 3, level * 2, 1 + level * 2];
+    let roll = rng.next() * weights.reduce((a, b) => a + b, 0);
+    let kind: (typeof kinds)[number] = 'rovinka';
+    for (let k = 0; k < kinds.length; k++) {
+      roll -= weights[k]!;
+      if (roll <= 0) { kind = kinds[k]!; break; }
+    }
+
+    switch (kind) {
+      case 'rovinka': {
+        const width = 3 - Math.round(level) + rng.int(0, 3);
+        const from = clampLane(lane - rng.int(0, width));
+        for (let k = 0; k < 12 + rng.int(0, 10); k++) out.push(span(from, width));
+        lane = clampLane(from + Math.floor(width / 2));
+        break;
+      }
+      case 'slalom': {
+        // Dvoupruhová cesta, která se po pár řádcích posouvá o jeden sloupec.
+        let c = lane;
+        for (let k = 0; k < 24; k++) {
+          if (k % 6 === 5) c = clampLane(c + (rng.chance(0.5) ? 1 : -1));
+          out.push(span(c - 1 + (c === 0 ? 1 : 0), 2));
+        }
+        lane = c;
+        break;
+      }
+      case 'kameny': {
+        // Jednotlivé kameny s krátkými mezerami — rytmus skoků.
+        let c = lane;
+        for (let k = 0; k < 5 + Math.round(level * 4); k++) {
+          for (let t = 0; t < 3; t++) out.push(span(c, 1));
+          for (let t = 0; t < 2 + Math.round(level); t++) out.push(empty());
+          c = clampLane(c + rng.int(-1, 2));
+        }
+        out.push(span(c - 1, 3));
+        lane = c;
+        break;
+      }
+      case 'rozdvojeni': {
+        const left = clampLane(lane - 2);
+        const right = clampLane(lane + 2);
+        for (let k = 0; k < 3; k++) out.push(span(left, right - left + 1));
+        for (let k = 0; k < 16; k++) {
+          const r = empty();
+          r[left] = true;
+          r[right] = true;
+          if (k % 5 === 2 && rng.chance(0.5)) r[rng.chance(0.5) ? left : right] = false;
+          out.push(r);
+        }
+        for (let k = 0; k < 3; k++) out.push(span(left, right - left + 1));
+        lane = rng.chance(0.5) ? left : right;
+        break;
+      }
+      case 'skok': {
+        const width = 2 + rng.int(0, 3);
+        const from = clampLane(lane - 1);
+        for (let k = 0; k < 6; k++) out.push(span(from, width));
+        // Ťuknutý skok přeletí nejméně šest řádků i při nejnižší rychlosti.
+        const gap = 2 + Math.round(level * 3);
+        for (let k = 0; k < gap; k++) out.push(empty());
+        const landing = clampLane(from + rng.int(-1, 2));
+        for (let k = 0; k < 6; k++) out.push(span(landing, width));
+        lane = clampLane(landing + 1);
+        break;
+      }
+      case 'sachovnice': {
+        for (let k = 0; k < 16; k++) {
+          const r = empty();
+          for (let j = 0; j < TRACK_COLS; j++) r[j] = (j + Math.floor(k / 2)) % 2 === 0;
+          out.push(r);
+        }
+        lane = 2;
+        out.push(span(1, 5));
+        break;
+      }
+      case 'zuzeni': {
+        let width = TRACK_COLS;
+        for (let k = 0; k < 18; k++) {
+          if (k % 4 === 3 && width > 1) width--;
+          out.push(span(clampLane(lane - Math.floor(width / 2)), width));
+        }
+        break;
+      }
+    }
+    // Sloupky mimo dráhu jako ozdoba — jen vedle dlaždic, nikdy v mezeře,
+    // aby skok přes mezeru zůstal čitelný.
+    for (const r of out) if (r.some(Boolean) && rng.chance(0.04)) r[rng.int(0, TRACK_COLS)] = true;
+    return out;
+  };
+
   /** Doplní řádky dráhy až po zadaný index — generuje se jen dopředu, nikdy zpětně. */
   const ensureRowsUpTo = (target: number): void => {
     while (state.rows.length <= target) {
-      const i = state.rows.length;
-
-      // Občas se rozhodne o nové celoplošné mezeře, ale ne dřív, než ta
-      // předchozí doopravdy skončila (`trackGap < -8`).
-      if (state.trackGap < -8 && rng.chance(Math.min(0.2, i / 1e4))) {
-        state.trackGap = 2 + Math.min(4, i / 400);
-      }
-      // Pruh dráhy občas změní šířku i polohu.
-      if (rng.chance(0.1)) {
-        state.trackSw = 2 + rng.int(0, 3);
-        state.trackSx = Math.max(0, Math.min(TRACK_COLS - state.trackSw, state.trackSx - 2 + rng.int(0, 5)));
-      }
-      state.trackGap--;
-
-      const row: boolean[] = [];
-      const holeChance = Math.min(0.2, i / 1e4);
-      for (let j = 0; j < TRACK_COLS; j++) {
-        const start = i < 35; // bezpečná zóna na startu
-        const pillar = rng.chance(0.1); // sloupek mimo pruh
-        const inSpan = state.trackGap < 0 && state.trackSx <= j && j < state.trackSx + state.trackSw;
-        row.push(start || pillar || (inSpan && !rng.chance(holeChance)));
-      }
-      state.rows.push(row);
+      if (pending.length === 0) pending = makeSegment(state.rows.length);
+      state.rows.push(pending.shift()!);
     }
   };
 

@@ -303,7 +303,7 @@ i nulování stavu při pauze — všechno drží portál.
 
 ## D-019 — Kuličkodráha přejímá mechaniku z neověřeně licencovaného dema
 
-**Stav:** přijato
+**Stav:** nahrazeno rozhodnutím D-020
 
 **Kontext:** zadavatel poskytl kompletní zdrojový kód dema „Skydreams"
 (Frank Force, JS1024 2026, copyright autora) a požádal o novou hru
@@ -325,3 +325,19 @@ rozhodnutí. Pokud se do budoucna zjistí, že licence dema use zakazuje,
 je třeba `packages/rules/src/kulickodraha` a
 `titles/kulickodraha/src/render.ts` přepsat na jinak odvozený algoritmus
 nebo hru z katalogu odebrat.
+
+## D-020 — Vlastní 3D renderer a Kuličkodráha bez převzatého kódu
+
+**Stav:** přijato
+
+3D hry kreslí vlastní WebGL2 renderer v `packages/engine/src/render3d`
+(low-poly, ploché stínování, instancing, mlha, 2D HUD nad scénou). Žádná
+3D knihovna — balík hry má zůstat v jednotkách kB a vzhled jednotný.
+Náhledy v katalogu sdílí jeden skrytý WebGL kontext (`withAttractRenderer`),
+protože prohlížeč jich dovolí jen kolem šestnácti.
+
+Kuličkodráha dostala vlastní generátor dráhy z úseků (rovinka, slalom,
+kameny, rozdvojení, skok, šachovnice, zúžení) s testem projízdnosti a
+vykreslení přes tento renderer. Nic z dema podle D-019 v kódu nezůstalo,
+riziko z D-019 je tím uzavřené. `rulesVersion` hry se zvedl na 2, staré
+replaye se proto už nepřehrávají.

@@ -297,3 +297,35 @@ describe('Kuličkodráha — hratelnost', () => {
     expect(playBot('c', 5000)).toBeGreaterThan(bezVstupu * 2);
   });
 });
+
+describe('vlastní generátor dráhy', () => {
+  it.each(['a', 'b', 'c', 'den-1', 'den-2'])('dráha ze seedu %s jde projet (mezery i přesuny jsou v dosahu)', (seed) => {
+    const game = createKulickodraha(seed);
+    // Dráha se generuje dopředu; posuneme ji daleko, ať projde i těžší úseky.
+    for (let i = 0; i < 60 && game.state.rows.length < 3000; i++) {
+      game.state.z += 50;
+      game.state.y = 0;
+      game.step(0);
+      game.state.over = false;
+    }
+    const rows = game.state.rows;
+    let gap = 0;
+    let lastTiles: number[] = [];
+    for (const row of rows) {
+      const tiles = row.flatMap((t, j) => (t ? [j] : []));
+      if (tiles.length === 0) {
+        gap++;
+        expect(gap, `${seed}: mezera je moc dlouhá`).toBeLessThanOrEqual(5);
+        continue;
+      }
+      if (lastTiles.length > 0) {
+        const reach = gap === 0 ? 1 : 3;
+        const ok = tiles.some((a) => lastTiles.some((b) => Math.abs(a - b) <= reach));
+        expect(ok, `${seed}: navazující řádek je mimo dosah`).toBe(true);
+      }
+      gap = 0;
+      lastTiles = tiles;
+    }
+    expect(rows.length).toBeGreaterThan(2500);
+  });
+});

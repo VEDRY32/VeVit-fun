@@ -1,216 +1,105 @@
 /**
- * Vykreslení Kuličkodráhy.
+ * Kuličkodráha ve 3D — vlastní vykreslení přes WebGL2 renderer enginu.
  *
- * Pseudo-3D projekce (perspektivní dělení + mírné prohnutí dráhy do dálky)
- * vychází z veřejně publikovaného dema „Skydreams" (Frank Force, JS1024
- * 2026) — viz THIRD_PARTY.md, D-019. Barvy jdou přes vlastní herní paletu
- * projektu, ne přes originálovy natvrdo zapsané odstíny.
+ * Řádek dráhy `i` leží v hloubce z = −i, sloupec `j` na x = columnCenterX(j).
+ * Kamera letí za kuličkou a mlha schovává konec vygenerované dráhy.
  */
 
-import { herniPaleta, withAlpha } from '@vevit-games/engine';
 import {
-  TRACK_COLS, CAMERA_LOOKAHEAD, columnCenterX, type KulickodrahaGame,
+  box, sphere, disc, compose, mat4, withAttractRenderer, herniPaleta, paleta,
+  type Renderer3D, type Mesh, type Vec3,
+} from '@vevit-games/engine';
+import {
+  createKulickodraha, columnCenterX, CAMERA_LOOKAHEAD, TRACK_COLS, ROWS_AHEAD,
+  type KulickodrahaGame,
 } from '@vevit-games/rules/kulickodraha';
 
 export const VIEW_WIDTH = 640;
 export const VIEW_HEIGHT = 400;
+const BALL_R = 0.32;
 
-const FOCAL = 0.7;
+export interface TrackMeshes { tile: Mesh; ball: Mesh; shadow: Mesh; star: Mesh }
 
-/** Barevné pásmo dráhy podle vzdálených úseků — mění se každých 128 řádků. */
-const TRACK_BANDS = [herniPaleta.tyrkys, herniPaleta.indigo, herniPaleta.fialova, herniPaleta.zelena];
-
-/** Zesvětlí (`factor` > 0) nebo ztmaví (`factor` < 0) hex barvu. */
-function shade(hex: string, factor: number): string {
-  const h = hex.replace('#', '');
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  const mix = (v: number): number => {
-    const out = factor >= 0 ? v + (255 - v) * factor : v * (1 + factor);
-    return Math.max(0, Math.min(255, Math.round(out)));
+export function createTrackMeshes(r: Renderer3D): TrackMeshes {
+  return {
+    tile: r.createMesh(box(0.94, 0.35, 0.94)),
+    ball: r.createMesh(sphere(BALL_R, 2)),
+    shadow: r.createMesh(disc(BALL_R, 14)),
+    star: r.createMesh(box(0.08, 0.08, 0.08)),
   };
-  const to = (v: number): string => mix(v).toString(16).padStart(2, '0');
-  return `#${to(r)}${to(g)}${to(b)}`;
 }
 
-/** Perspektivní projekce bodu dráhy do obrazovky. `dz` je vzdálenost před kamerou. */
-function project(
-  px: number, py: number, dz: number,
-  playerX: number, camZ: number, width: number, height: number,
-): [x: number, y: number, scale: number] {
-  const scale = (height * FOCAL) / dz;
-  const x = width / 2 + (px - playerX + ((dz - CAMERA_LOOKAHEAD) ** 2) / 50 * Math.cos((camZ + dz) / 49)) * scale;
-  const y = height / 2 - (py - 2 + (dz * dz) / 50) * scale;
-  return [x, y, scale];
+const BANDS = [herniPaleta.oranzova, herniPaleta.zluta, herniPaleta.ruzova, herniPaleta.fialova, herniPaleta.tyrkys];
+
+export function cameraFor(game: KulickodrahaGame): { eye: Vec3; target: Vec3; fov: number; far: number } {
+  const s = game.state;
+  const bz = -(s.z + CAMERA_LOOKAHEAD);
+  return { eye: [s.x * 0.5, 3.2 + s.y * 0.3, bz + 5.2], target: [s.x * 0.7, 0 + s.y * 0.4, bz - 6], fov: 58, far: 60 };
 }
 
-export interface KulickodrahaTheme {
-  accent: string;
-  background: string;
-  text: string;
-  textMuted: string;
-}
-
-function drawSky(ctx: CanvasRenderingContext2D, width: number, height: number, camZ: number, theme: KulickodrahaTheme): void {
-  const bands = 60;
-  for (let i = bands; i > 0; i--) {
-    const t = i / bands;
-    const hueShift = (Math.sin((camZ + i) / 140) + 1) / 2;
-    const base = hueShift > 0.5 ? herniPaleta.tyrkys : herniPaleta.indigo;
-    ctx.fillStyle = shade(base, 0.55 - t * 0.5);
-    ctx.fillRect(0, height * (1 - t), width, height / bands + 1);
-  }
-  // Hvězdy — deterministické podle indexu, ne náhodné, aby neblikaly mezi snímky.
-  ctx.fillStyle = withAlpha(theme.text, 0.7);
-  for (let i = 0; i < 80; i++) {
-    const sx = (i * 137 + camZ * 4) % width;
-    const sy = (i * 61) % (height * 0.5);
-    const size = (i % 4) + 1;
-    ctx.fillRect(sx, sy, size, size);
-  }
-}
-
-function drawTrack(ctx: CanvasRenderingContext2D, rows: boolean[][], camZ: number, playerX: number, width: number, height: number): void {
-  const nearRow = Math.floor(camZ);
-  const farRow = Math.min(rows.length - 1, nearRow + 40);
-
-  for (let r = farRow; r > nearRow; r--) {
-    const row = rows[r];
-    if (!row) continue;
-    const band = TRACK_BANDS[(r >> 7) % TRACK_BANDS.length]!;
-    // Větší `dz` je dál od kamery: přední hrana dlaždice leží na `dzFront`,
-    // zadní o řádek dál.
-    const dzFront = r - camZ;
-    if (dzFront <= 0.1) continue;
-    const dzBack = dzFront + 1;
-
+export function drawTrack(r: Renderer3D, m: TrackMeshes, game: KulickodrahaGame, time: number): void {
+  const s = game.state;
+  const first = Math.max(0, Math.floor(s.z) - 2);
+  const last = Math.min(s.rows.length - 1, Math.floor(s.z) + ROWS_AHEAD);
+  const local = mat4();
+  // Pruhy barev po osmi řádcích — rychlost je pak vidět i na rovince.
+  const bands = new Map<number, number[]>();
+  for (let i = first; i <= last; i++) {
+    const row = s.rows[i]!;
+    const band = Math.floor(i / 8) % BANDS.length;
+    let list = bands.get(band);
+    if (!list) { list = []; bands.set(band, list); }
     for (let j = 0; j < TRACK_COLS; j++) {
       if (!row[j]) continue;
-
-      // Okraje dlaždice kolem jejího středu — stejné mapování, jaké pro
-      // kolize používají pravidla, aby se obraz a kolize nerozešly.
-      const left = columnCenterX(j) - 0.5;
-      const right = columnCenterX(j) + 0.5;
-      const [frontLeftX, frontY] = project(left, 0, dzFront, playerX, camZ, width, height);
-      const [frontRightX] = project(right, 0, dzFront, playerX, camZ, width, height);
-      const [backLeftX, backY] = project(left, 0, dzBack, playerX, camZ, width, height);
-      const [backRightX] = project(right, 0, dzBack, playerX, camZ, width, height);
-
-      const wallHeight = ((40 - r + camZ) / 30) * height;
-      // Šachovnice: sousední dlaždice se liší odstínem, jinak dráha splyne.
-      const light = (r + j) % 2 === 0;
-
-      // Tři plochy kvádru. Stěny jsou výrazně tmavší než vršek — jinak není
-      // poznat, kde dlaždice končí a kde se po ní dá jet.
-      // Zadní stěna; vršek ji pak zase překryje.
-      ctx.fillStyle = shade(band, light ? -0.38 : -0.46);
-      ctx.fillRect(backLeftX, backY, backRightX - backLeftX, wallHeight);
-
-      // Přední stěna, nejtmavší — odděluje řádky od sebe.
-      ctx.fillStyle = shade(band, light ? -0.70 : -0.76);
-      ctx.fillRect(frontLeftX, frontY, frontRightX - frontLeftX, wallHeight);
-
-      // Vršek — plocha, po které se jede, proto jasně nejsvětlejší.
-      ctx.fillStyle = shade(band, light ? 0.62 : 0.3);
-      ctx.beginPath();
-      ctx.moveTo(frontLeftX, frontY);
-      ctx.lineTo(frontRightX, frontY);
-      ctx.lineTo(backRightX, backY);
-      ctx.lineTo(backLeftX, backY);
-      ctx.closePath();
-      ctx.fill();
+      compose(local, [columnCenterX(j), -0.175, -i]);
+      list.push(...local);
     }
   }
-}
+  for (const [band, list] of bands) r.drawInstanced(m.tile, new Float32Array(list), { color: BANDS[band] });
 
-export interface DrawOptions {
-  bestScore?: number | null;
-}
-
-export function renderKulickodraha(
-  ctx: CanvasRenderingContext2D,
-  game: KulickodrahaGame,
-  theme: KulickodrahaTheme,
-  options: DrawOptions = {},
-): void {
-  const width = VIEW_WIDTH;
-  const height = VIEW_HEIGHT;
-  const { x: playerX, y: playerY, z: camZ, rows, score, over } = game.state;
-
-  ctx.fillStyle = theme.background;
-  ctx.fillRect(0, 0, width, height);
-  drawSky(ctx, width, height, camZ, theme);
-  drawTrack(ctx, rows, camZ, playerX, width, height);
-
-  const ballDz = CAMERA_LOOKAHEAD;
-  const [ballX, ballY, ballScale] = project(playerX, playerY, ballDz, playerX, camZ, width, height);
-  const radius = Math.max(3, ballScale * 0.55);
-
-  if (playerY <= 0.05) {
-    const [shadowX, shadowY] = project(playerX, 0, ballDz, playerX, camZ, width, height);
-    ctx.fillStyle = withAlpha('#000000', 0.4);
-    ctx.beginPath();
-    ctx.ellipse(shadowX, shadowY, radius * 0.9, radius * 0.35, 0, 0, Math.PI * 2);
-    ctx.fill();
+  // Hvězdy daleko po stranách.
+  const stars: number[] = [];
+  for (let k = 0; k < 40; k++) {
+    const z = -(Math.floor(s.z / 40) * 40) - ((k * 37) % 80);
+    const x = ((k * 53) % 2 === 0 ? -1 : 1) * (8 + ((k * 29) % 12));
+    const y = -3 + ((k * 17) % 14);
+    compose(local, [x, y, z], [time, time, 0], 1 + (k % 3));
+    stars.push(...local);
   }
+  r.drawInstanced(m.star, new Float32Array(stars), { color: '#ffffff', emissive: true });
 
-  ctx.fillStyle = theme.accent;
-  ctx.beginPath();
-  ctx.arc(ballX, ballY - radius, radius, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.font = '600 18px ui-monospace, monospace';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = theme.text;
-  ctx.fillText(String(score).padStart(6, '0'), width - 14, 14);
-  if (options.bestScore != null && options.bestScore > 0) {
-    ctx.fillStyle = withAlpha(theme.text, 0.5);
-    ctx.font = '500 14px ui-monospace, monospace';
-    ctx.fillText(`HI ${options.bestScore}`, width - 14, 36);
+  const bz = -(s.z + CAMERA_LOOKAHEAD);
+  if (s.y > -0.5) {
+    compose(local, [s.x, 0.01, bz], [0, 0, 0], Math.max(0.3, 1 - s.y * 0.25));
+    r.draw(m.shadow, local, { color: '#000000', alpha: 0.4 });
   }
-
-  if (over) {
-    ctx.textAlign = 'center';
-    ctx.font = '600 22px system-ui, sans-serif';
-    ctx.fillStyle = theme.text;
-    ctx.fillText('Pád z dráhy', width / 2, height / 2 - 16);
-    ctx.font = '500 14px system-ui, sans-serif';
-    ctx.fillStyle = withAlpha(theme.text, 0.8);
-    ctx.fillText(`Skóre ${score}`, width / 2, height / 2 + 14);
-  }
+  compose(local, [s.x, BALL_R + s.y, bz], [-s.z / BALL_R, 0, -s.x / BALL_R]);
+  r.draw(m.ball, local, { color: '#F4F4F5' });
 }
 
-/** Deterministický vzor dlaždic pro ukázku — bez závislosti na herní logice. */
-function attractFilled(rowIndex: number, j: number): boolean {
-  return ((rowIndex * 7 + j * 13) % 11) !== 0;
-}
+let attractGame: KulickodrahaGame | null = null;
+let attractMeshes: TrackMeshes | null = null;
+let attractR: Renderer3D | null = null;
+let attractT = 0;
 
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
-  const c = canvas.getContext('2d');
-  if (!c) return;
-  const { width, height } = canvas;
-  const camZ = t * 6;
-  const playerX = Math.sin(t * 0.6) * 1.5;
-  const theme: KulickodrahaTheme = {
-    accent: herniPaleta.zluta, background: '#08090C', text: '#FFFFFF', textMuted: '#A1A1AA',
-  };
-
-  c.fillStyle = theme.background;
-  c.fillRect(0, 0, width, height);
-  drawSky(c, width, height, camZ, theme);
-
-  const rows: boolean[][] = [];
-  for (let r = 0; r <= Math.floor(camZ) + 41; r++) {
-    rows[r] = Array.from({ length: TRACK_COLS }, (_, j) => attractFilled(r, j));
-  }
-  drawTrack(c, rows, camZ, playerX, width, height);
-
-  const bounce = Math.abs(Math.sin(t * 2)) * 0.8;
-  const [ballX, ballY, ballScale] = project(playerX, bounce, CAMERA_LOOKAHEAD, playerX, camZ, width, height);
-  c.fillStyle = theme.accent;
-  c.beginPath();
-  c.arc(ballX, ballY - Math.max(3, ballScale * 0.55), Math.max(3, ballScale * 0.55), 0, Math.PI * 2);
-  c.fill();
+  withAttractRenderer(canvas, (r, aspect) => {
+    if (attractR !== r) { attractR = r; attractMeshes = createTrackMeshes(r); }
+    if (!attractGame || t < attractT) attractGame = createKulickodraha('ukazka');
+    attractT = t;
+    const g = attractGame;
+    g.state.z = 40 + t * 12;
+    g.step(0);
+    g.state.over = false;
+    g.state.y = 0;
+    // Kulička drží střed nejbližší dlaždice.
+    const row = g.state.rows[Math.floor(g.state.z) + CAMERA_LOOKAHEAD] ?? [];
+    const target = row.findIndex(Boolean);
+    if (target >= 0) g.state.x += (columnCenterX(target) - g.state.x) * 0.2;
+    r.setBackground(paleta.noc);
+    r.setLight([-0.3, -1, -0.4], 1);
+    r.setFog(18, 45);
+    r.begin(cameraFor(g), aspect);
+    drawTrack(r, attractMeshes!, g, t);
+  });
 }
