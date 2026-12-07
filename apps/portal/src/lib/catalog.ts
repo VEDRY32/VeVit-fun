@@ -53,6 +53,10 @@ import { manifest as mlyn } from '@titles/mlyn/src/manifest.js';
 import { manifest as lode } from '@titles/lode/src/manifest.js';
 import { manifest as clovece } from '@titles/clovece/src/manifest.js';
 import { manifest as zoliky } from '@titles/zoliky/src/manifest.js';
+import { manifest as planetky } from '@titles/planetky/src/manifest.js';
+import { manifest as obranaMesta } from '@titles/obrana-mesta/src/manifest.js';
+import { manifest as bublinar } from '@titles/bublinar/src/manifest.js';
+import { manifest as presSilnici } from '@titles/pres-silnici/src/manifest.js';
 
 export interface CatalogEntry {
   manifest: GameManifest;
@@ -106,6 +110,10 @@ export const catalog: CatalogEntry[] = [
   { manifest: lode, load: () => import('@titles/lode/src/index.js') as Promise<GameModule> },
   { manifest: clovece, load: () => import('@titles/clovece/src/index.js') as Promise<GameModule> },
   { manifest: zoliky, load: () => import('@titles/zoliky/src/index.js') as Promise<GameModule> },
+  { manifest: planetky, load: () => import('@titles/planetky/src/index.js') as Promise<GameModule> },
+  { manifest: obranaMesta, load: () => import('@titles/obrana-mesta/src/index.js') as Promise<GameModule> },
+  { manifest: bublinar, load: () => import('@titles/bublinar/src/index.js') as Promise<GameModule> },
+  { manifest: presSilnici, load: () => import('@titles/pres-silnici/src/index.js') as Promise<GameModule> },
 ];
 
 export const bySlug = (slug: string): CatalogEntry | undefined =>
