@@ -5,6 +5,7 @@ export * from './rng.js';
 export * from './loop.js';
 export * from './storage.js';
 export * from './replay.js';
+export * from './progress.js';
 
 export * from './math/fixed.js';
 
@@ -14,10 +15,12 @@ export * from './input/input.js';
 export * from './audio/zzfx.js';
 export * from './audio/sequencer.js';
 export * from './audio/audio.js';
+export * from './audio/songs.js';
 
 export * from './render/palette.js';
 export * from './render/surface.js';
 export * from './render/draw.js';
+export * from './render/juice.js';
 
 export * from './util/tween.js';
 export * from './util/particles.js';

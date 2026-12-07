@@ -55,8 +55,22 @@ function oscillator(wave: Waveform, phase: number): number {
   }
 }
 
-/** Vyrenderuje celou skladbu do mono bufferu. */
+const rendered = new Map<string, Float32Array<ArrayBuffer>>();
+
+/**
+ * Vyrenderuje celou skladbu do mono bufferu. Výsledek se pamatuje podle
+ * `song.id` — render trvá stovky milisekund, takže ho portál spouští
+ * předem v nečinném čase a při startu hry už jen sáhne do cache.
+ */
 export function renderSong(song: Song): Float32Array<ArrayBuffer> {
+  const cached = rendered.get(song.id);
+  if (cached) return cached;
+  const out = renderSongUncached(song);
+  rendered.set(song.id, out);
+  return out;
+}
+
+function renderSongUncached(song: Song): Float32Array<ArrayBuffer> {
   const sixteenthSec = 60 / song.bpm / 4;
   const rate = ZZFX_SAMPLE_RATE;
 

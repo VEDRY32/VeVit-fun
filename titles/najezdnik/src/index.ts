@@ -2,7 +2,7 @@
 
 import {
   paleta, herniPaleta,
-  createLoop, createSurface, createReplayRecorder, roundRect, centerText, withAlpha,
+  createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import {
@@ -158,7 +158,14 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   });
   const { input } = ctx;
 
-  const game: NajezdnikGame = createNajezdnik(ctx.seed);
+  const game: NajezdnikGame = createNajezdnik(ctx.seed, ctx.startLevel ?? 0);
+  let lastLevel = game.state.level;
+  let healthAtLevelStart = game.state.health;
+  const emitLevel = (index: number): void => {
+    const lost = Math.max(0, healthAtLevelStart - game.state.health);
+    ctx.emit({ type: 'level', index, stars: starsFor(lost, 0, 2) });
+    healthAtLevelStart = game.state.health;
+  };
   const recorder = createReplayRecorder({
     gameSlug: manifest.slug, mode: ctx.mode, seed: ctx.seed,
     rulesVersion: manifest.rulesVersion, clientVersion: __APP_VERSION__,
@@ -302,6 +309,12 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           lastScore = game.state.score;
           ctx.emit({ type: 'score', value: lastScore });
         }
+        if (game.state.level !== lastLevel) {
+          emitLevel(lastLevel);
+          lastLevel = game.state.level;
+          ctx.audio.play('levelUp');
+        }
+        if (game.state.won) emitLevel(game.state.level);
         if (game.state.over || game.state.won) finish();
       },
       render() {

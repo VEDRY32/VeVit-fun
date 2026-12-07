@@ -2,7 +2,7 @@
 
 import {
   paleta, herniPaleta,
-  createLoop, createSurface, createReplayRecorder, roundRect, centerText, withAlpha,
+  createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import {
@@ -164,7 +164,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   });
   const { input } = ctx;
 
-  const game: SkokanGame = createSuperSkokan(ctx.seed);
+  const game: SkokanGame = createSuperSkokan(ctx.seed, ctx.startLevel ?? 0);
+  let livesAtLevelStart = game.state.lives;
+  const emitLevel = (index: number): void => {
+    const lost = Math.max(0, livesAtLevelStart - game.state.lives);
+    ctx.emit({ type: 'level', index, stars: starsFor(lost, 0, 1) });
+    livesAtLevelStart = game.state.lives;
+  };
   const recorder = createReplayRecorder({
     gameSlug: manifest.slug, mode: ctx.mode, seed: ctx.seed,
     rulesVersion: manifest.rulesVersion, clientVersion: __APP_VERSION__,
@@ -317,9 +323,11 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           ctx.audio.play('hit');
         }
         if (game.state.level !== lastLevel) {
+          emitLevel(lastLevel);
           lastLevel = game.state.level;
           ctx.audio.play('levelUp');
         }
+        if (game.state.won) emitLevel(game.state.level);
         if (game.state.over || game.state.won) finish();
       },
       render() {

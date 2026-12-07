@@ -55,6 +55,19 @@ export interface GameManifest {
   difficulty: 1 | 2 | 3 | 4 | 5;
   /** Verze pravidel skórování — mění se při změně, která by znehodnotila rekordy. */
   rulesVersion: number;
+  /**
+   * Hra s úrovněmi. Portál pak ukáže výběr úrovní, pamatuje si postup
+   * a hře předá `ctx.startLevel`.
+   */
+  levels?: LevelsSpec;
+}
+
+export interface LevelsSpec {
+  count: number;
+  /** Jména úrovní pro výběr (nepovinné). */
+  names?: string[];
+  /** Kolik úrovní je odemčených hned od začátku. */
+  unlocked?: number;
 }
 
 export interface ThemeContext {
@@ -142,6 +155,8 @@ export interface GameContext {
   mode: string;
   /** Seed pro deterministický běh (denní výzva, hodnocený běh). */
   seed: string;
+  /** Úroveň, kterou hráč vybral (jen u her s `manifest.levels`). */
+  startLevel?: number;
   /** Hra hlásí portálu události — ten na ně vykreslí overlay. */
   emit: (event: GameEvent) => void;
 }
@@ -155,6 +170,11 @@ export type GameEvent =
   | { type: 'gameover'; score: number; durationMs: number; stats?: Record<string, number> }
   | { type: 'win'; score: number; durationMs: number; stats?: Record<string, number> }
   | { type: 'error'; message: string }
+  /**
+   * Hráč dokončil úroveň. Portál si zapíše postup (odemkne další)
+   * a hvězdičky 1–3.
+   */
+  | { type: 'level'; index: number; stars?: number; score?: number }
   /**
    * Hra si říká o nový běh (například „zmáčkni skok a jedeš znovu").
    * Restartovat se sama nesmí: nový běh znamená i nový seed a nové run_id
@@ -208,6 +228,11 @@ export interface GameModule {
    * dole (číselník, tlačítka) si zvolí jiný, aby je nezakrývala.
    */
   hintAnchor?: 'vlevo-dole' | 'vlevo-nahore' | 'vpravo-dole' | 'vpravo-nahore';
+  /**
+   * Hudba během hry: jméno skladby z knihovny, `false` = bez hudby
+   * (hra si zvuk řídí sama). Bez uvedení hraje skladba kategorie.
+   */
+  music?: string | false;
   mount(el: HTMLElement, ctx: GameContext): GameInstance;
   /** Samohrající ukázka pro hero a dlaždice. `t` je čas v sekundách. */
   renderAttract(canvas: HTMLCanvasElement, t: number): void;

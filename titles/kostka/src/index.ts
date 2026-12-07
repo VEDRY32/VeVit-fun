@@ -2,7 +2,7 @@
 
 import {
   paleta, herniPaleta,
-  createLoop, createSurface, createReplayRecorder, roundRect, centerText, withAlpha, easing,
+  createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha, easing,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import {
@@ -174,13 +174,21 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   });
   const { input } = ctx;
 
-  const game: KostkaGame = createKostka(ctx.seed);
+  const game: KostkaGame = createKostka(ctx.seed, ctx.startLevel ?? 0);
+  let movesAtLevelStart = 0;
+  const emitLevel = (index: number): void => {
+    const used = game.state.totalMoves - movesAtLevelStart;
+    const par = LEVELS[index]?.par ?? used;
+    ctx.emit({ type: 'level', index, stars: starsFor(used, par, Math.ceil(par * 1.5)) });
+    movesAtLevelStart = game.state.totalMoves;
+  };
   let recorder = createReplayRecorder({
     gameSlug: manifest.slug, mode: ctx.mode, seed: ctx.seed,
     rulesVersion: manifest.rulesVersion, clientVersion: __APP_VERSION__,
   });
   let finished = false;
   let lastLevel = game.state.level;
+  let wonEmitted = false;
   let lastMoves = 0;
 
   const origin = (): { x: number; y: number } => ({
@@ -289,8 +297,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (game.state.solved && !solvedBefore) ctx.audio.play('levelUp');
         if (game.state.lost && !lostBefore) ctx.audio.play('lose');
         if (game.state.level !== lastLevel) {
+          emitLevel(lastLevel);
           lastLevel = game.state.level;
           ctx.audio.play('clear');
+        }
+        if (game.state.won && !wonEmitted) {
+          wonEmitted = true;
+          emitLevel(game.state.level);
         }
         if (game.state.totalMoves !== lastMoves) {
           lastMoves = game.state.totalMoves;

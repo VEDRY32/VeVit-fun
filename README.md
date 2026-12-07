@@ -39,6 +39,7 @@ pnpm typecheck
 - [docs/NASAZENI-VERCEL.md](docs/NASAZENI-VERCEL.md) — portál na Vercelu (statické nasazení bez API)
 - [docs/ZPRAVA-OPRAVY.md](docs/ZPRAVA-OPRAVY.md) — velká vlna oprav: příčiny a co se z nich opravilo
 - [docs/ZPRAVA-NOVE-HRY.md](docs/ZPRAVA-NOVE-HRY.md) — jedenáct her ve stylu flashové éry
+- [docs/PLAN-HER.md](docs/PLAN-HER.md) — plán vylepšení her a 36 nových her včetně 3D
 
 ## Pravidla, která se neporušují
 

@@ -2,7 +2,7 @@
 
 import {
   paleta, herniPaleta,
-  createLoop, createSurface, roundRect, centerText, withAlpha,
+  createLoop, createSurface, starsFor, roundRect, centerText, withAlpha,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import {
@@ -183,7 +183,12 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   });
   const { input } = ctx;
 
-  const game: OpiceGame = createStastnaOpice(ctx.seed);
+  const game: OpiceGame = createStastnaOpice(ctx.seed, ctx.startLevel ?? 0);
+  let clicksBefore = 0;
+  const emitLevel = (index: number): void => {
+    const optimal = game.scenes[index]?.hotspots.length ?? 1;
+    ctx.emit({ type: 'level', index, stars: starsFor(clicksBefore, optimal, optimal * 2) });
+  };
   let finished = false;
   let lastScore = 0;
   let lastScene = game.state.scene;
@@ -323,6 +328,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           }
         }
 
+        if (game.state.clicks > 0) clicksBefore = game.state.clicks;
         game.step();
 
         if (game.state.score !== lastScore) {
@@ -330,11 +336,16 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           ctx.emit({ type: 'score', value: lastScore });
         }
         if (game.state.scene !== lastScene) {
+          emitLevel(lastScene);
+          clicksBefore = 0;
           lastScene = game.state.scene;
           focus = 0;
           ctx.audio.play('levelUp');
         }
-        if (game.state.won) finish();
+        if (game.state.won) {
+          emitLevel(game.state.scene);
+          finish();
+        }
       },
       render() {
         surface.begin();

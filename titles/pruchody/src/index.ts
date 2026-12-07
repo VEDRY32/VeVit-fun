@@ -2,7 +2,7 @@
 
 import {
   paleta, herniPaleta,
-  createLoop, createSurface, roundRect, centerText, withAlpha,
+  createLoop, createSurface, starsFor, roundRect, centerText, withAlpha,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import {
@@ -152,7 +152,14 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   });
   const { input } = ctx;
 
-  const game: PruchodyGame = createPruchody(ctx.seed);
+  const game: PruchodyGame = createPruchody(ctx.seed, ctx.startLevel ?? 0);
+  let levelStartTick = 0;
+  let tickCount = 0;
+  const emitLevel = (index: number): void => {
+    const seconds = (tickCount - levelStartTick) / 60;
+    ctx.emit({ type: 'level', index, stars: starsFor(seconds, 30, 90) });
+    levelStartTick = tickCount;
+  };
   let finished = false;
   let lastScore = 0;
   let lastLevel = game.state.level;
@@ -243,16 +250,21 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (input.pressed('b')) game.reset();
 
         game.step();
+        tickCount++;
 
         if (game.state.score !== lastScore) {
           lastScore = game.state.score;
           ctx.emit({ type: 'score', value: lastScore });
         }
         if (game.state.level !== lastLevel) {
+          emitLevel(lastLevel);
           lastLevel = game.state.level;
           ctx.audio.play('levelUp');
         }
-        if (game.state.won) finish();
+        if (game.state.won) {
+          emitLevel(game.state.level);
+          finish();
+        }
       },
       render() {
         surface.begin();

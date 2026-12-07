@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { catalog } from '../lib/catalog.js';
+import { LEVELS as skokan } from '@vevit-games/rules/super-skokan';
+import { LEVELS as kostka } from '@vevit-games/rules/kostka';
+import { LEVELS as pruchody } from '@vevit-games/rules/pruchody';
+import { LEVELS as najezdnik } from '@vevit-games/rules/najezdnik';
+import { LEVELS as ohen } from '@vevit-games/rules/ohen-a-voda';
+import { SCENES as opice } from '@vevit-games/rules/stastna-opice';
+import { CIHLOBIJEC_LEVEL_COUNT } from '@vevit-games/rules/cihlobijec';
+
+/**
+ * Počet úrovní v manifestu je zapsaný natvrdo (manifest se načítá staticky
+ * a nesmí táhnout data úrovní do vstupního balíku). Test hlídá, že sedí.
+ */
+const ACTUAL: Record<string, number> = {
+  'super-skokan': skokan.length,
+  kostka: kostka.length,
+  pruchody: pruchody.length,
+  najezdnik: najezdnik.length,
+  'ohen-a-voda': ohen.length,
+  'stastna-opice': opice.length,
+  cihlobijec: CIHLOBIJEC_LEVEL_COUNT,
+};
+
+describe('manifest.levels', () => {
+  it('počet úrovní odpovídá datům', () => {
+    for (const entry of catalog) {
+      const levels = entry.manifest.levels;
+      if (!levels) continue;
+      const actual = ACTUAL[entry.manifest.slug];
+      expect(actual, `${entry.manifest.slug} chybí v ACTUAL`).toBeDefined();
+      expect(levels.count, entry.manifest.slug).toBe(actual);
+    }
+  });
+});

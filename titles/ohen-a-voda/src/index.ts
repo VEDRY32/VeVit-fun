@@ -2,7 +2,7 @@
 
 import {
   paleta, herniPaleta,
-  createLoop, createSurface, createReplayRecorder, roundRect, centerText, withAlpha,
+  createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import {
@@ -177,7 +177,14 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   const input = ctx.input;
   const input2 = ctx.input2 ?? null;
 
-  const game: OhenVodaGame = createOhenVoda(ctx.seed);
+  const game: OhenVodaGame = createOhenVoda(ctx.seed, ctx.startLevel ?? 0);
+  let levelStartTick = 0;
+  let tickCount = 0;
+  const emitLevel = (index: number): void => {
+    const seconds = (tickCount - levelStartTick) / 60;
+    ctx.emit({ type: 'level', index, stars: starsFor(seconds, 60, 120) });
+    levelStartTick = tickCount;
+  };
   const recorder = createReplayRecorder({
     gameSlug: manifest.slug, mode: ctx.mode, seed: ctx.seed,
     rulesVersion: manifest.rulesVersion, clientVersion: __APP_VERSION__,
@@ -274,6 +281,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         recorder.record((maskVoda & 0xffff) | ((maskOhen & 0xffff) << 16));
 
         game.step(maskOhen, maskVoda);
+        tickCount++;
 
         if (game.state.score !== lastScore) {
           ctx.audio.play('pickup');
@@ -281,10 +289,14 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           ctx.emit({ type: 'score', value: lastScore });
         }
         if (game.state.level !== lastLevel) {
+          emitLevel(lastLevel);
           lastLevel = game.state.level;
           ctx.audio.play('levelUp');
         }
-        if (game.state.won) finish();
+        if (game.state.won) {
+          emitLevel(game.state.level);
+          finish();
+        }
       },
       render() {
         surface.begin();

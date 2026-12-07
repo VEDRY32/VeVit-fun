@@ -2,7 +2,7 @@
 
 import {
   paleta, herniPaleta,
-  createLoop, createSurface, createParticles, createRng,
+  createLoop, createSurface, createParticles, createRng, starsFor,
   roundRect, centerText, withAlpha, shade,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
@@ -94,7 +94,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   });
   const { input } = ctx;
 
-  let game = createCihlobijec(ctx.seed);
+  let game = createCihlobijec(ctx.seed, ctx.mode === 'kampan' ? ctx.startLevel ?? 0 : 0);
+  let lastLevel = game.state.level;
   const particles = ctx.theme.lowQuality
     ? null
     : createParticles(createRng(`${ctx.seed}:castice`), 250);
@@ -108,6 +109,9 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   const finish = (): void => {
     if (finished) return;
     finished = true;
+    if (game.state.won && ctx.mode === 'kampan') {
+      ctx.emit({ type: 'level', index: game.state.level, stars: starsFor(3 - game.state.lives, 0, 1) });
+    }
     ctx.audio.play(game.state.won ? 'win' : 'lose');
     const durationMs = Math.round((game.state.tick * 1000) / 60);
     void ctx.scores.submit({
@@ -224,6 +228,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         const action = input.pressed('a');
         game.step(paddleTarget, action, input.held('a'));
         particles?.update();
+        if (ctx.mode === 'kampan' && game.state.level !== lastLevel) {
+          ctx.emit({ type: 'level', index: lastLevel, stars: starsFor(3 - game.state.lives, 0, 1) });
+          lastLevel = game.state.level;
+        }
 
         // Zásah cihly rozsype částice v barvě, kterou cihla měla.
         const remaining = game.remaining();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createAudioBus, createInput, createRng, createStorage, dailySeed,
+  getSong, renderSong, createLevelProgress, type LevelProgressData, CATEGORY_SONG, SONG_SPECS, type SongName,
   DEFAULT_KEYMAP, PLAYER2_KEYMAP,
   type GameEvent, type GameInstance, type GameModule, type Action,
   type InputManager, type Keymap,
@@ -65,6 +66,24 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
   // Restart volají i hry samy (událost `restart`), a to zevnitř běžící
   // smyčky — přes ref, aby se do nich nemusela protahovat aktuální funkce.
   const restartRef = useRef<() => void>(() => {});
+
+  /**
+   * Postup v úrovních. Úroveň, od které se startuje, je v refu: hra ji
+   * hlásí průběžně (`level`) a změna nesmí shodit běžící partii — projeví se
+   * až při dalším startu („Znovu" pokračuje tam, kde hráč skončil).
+   */
+  const levelProgress = useMemo(() => {
+    const levels = entry?.manifest.levels;
+    if (!entry || !levels) return null;
+    return createLevelProgress(
+      createStorage({ gameSlug: entry.manifest.slug, version: 1 }),
+      levels.count,
+      levels.unlocked ?? 1,
+    );
+  }, [entry]);
+  const [levelData, setLevelData] = useState<LevelProgressData | null>(() => levelProgress?.get() ?? null);
+  const levelRef = useRef<number>(levelProgress?.get().last ?? 0);
+  const [currentLevel, setCurrentLevel] = useState<number>(levelRef.current);
 
   // Počty odehraných partií drží profil i odznaky; ukládají se lokálně.
   const playsRef = useRef<Record<string, number>>(loadPlays());
@@ -223,6 +242,15 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
         case 'restart':
           restartRef.current();
           break;
+        case 'level':
+          if (levelProgress) {
+            const data = levelProgress.complete(event.index, event.stars ?? 1);
+            setLevelData({ ...data });
+            const count = entry.manifest.levels?.count ?? 1;
+            levelRef.current = Math.min(count - 1, event.index + 1);
+            setCurrentLevel(levelRef.current);
+          }
+          break;
         case 'error':
           setPhase('error');
           break;
@@ -278,6 +306,7 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
       },
       mode,
       seed: handle.seed,
+      ...(levelProgress ? { startLevel: levelRef.current } : {}),
       emit: onEvent,
     });
 
@@ -301,6 +330,32 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
       input2Ref.current = null;
     };
   }, [startGame, runTracker]);
+
+  /**
+   * Hudba: skladba hry, jinak skladba kategorie. Hraje jen během partie —
+   * pauza a výsledek ji ztlumí, aby nepřekřikovala menu.
+   */
+  const songName = useMemo((): SongName | null => {
+    if (!manifest) return null;
+    const own = moduleRef.current?.music;
+    if (own === false) return null;
+    if (typeof own === 'string' && own in SONG_SPECS) return own as SongName;
+    return CATEGORY_SONG[manifest.category] ?? null;
+  }, [manifest, phase === 'loading']);
+
+  // Render skladby je drahý — připraví se předem, než hráč stiskne start.
+  useEffect(() => {
+    if (!songName) return;
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback
+      ?? ((cb: () => void) => window.setTimeout(cb, 200));
+    idle(() => renderSong(getSong(songName)));
+  }, [songName]);
+
+  useEffect(() => {
+    if (!songName) return;
+    if (phase === 'playing') audio.playMusic(getSong(songName));
+    else audio.stopMusic(400);
+  }, [phase, songName, audio]);
 
   // Zvuková sběrnice drží AudioContext. Bez úklidu by po pár přechodech
   // mezi hrami narazila na limit prohlížeče a zvuk by přestal hrát.
@@ -469,6 +524,38 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
               ))}
             </div>
           </section>
+
+          {manifest.levels && levelData && (
+            <section>
+              <h2>Úrovně <span className="urovne__hvezdy">★ {Object.values(levelData.stars).reduce((a, b) => a + b, 0)}/{manifest.levels.count * 3}</span></h2>
+              <div className="urovne">
+                {Array.from({ length: manifest.levels.count }, (_, i) => {
+                  const locked = i > levelData.unlocked;
+                  const stars = levelData.stars[i] ?? 0;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      disabled={locked}
+                      title={manifest.levels?.names?.[i] ?? `Úroveň ${i + 1}`}
+                      className={`uroven ${i === currentLevel ? 'je-aktivni' : ''} ${locked ? 'je-zamcena' : ''}`}
+                      onClick={() => {
+                        levelRef.current = i;
+                        setCurrentLevel(i);
+                        levelProgress?.setLast(i);
+                        void startGame();
+                      }}
+                    >
+                      <span className="uroven__cislo">{locked ? '🔒' : i + 1}</span>
+                      <span className="uroven__hvezdy" aria-label={`${stars} z 3 hvězd`}>
+                        {'★'.repeat(stars)}{'☆'.repeat(3 - stars)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           <section>
             <h2>{i18n.t('game.controls')}</h2>
