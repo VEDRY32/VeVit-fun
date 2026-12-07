@@ -26,6 +26,8 @@ const CONFIGS: Record<string, Partial<HledacConfig>> = {
   pokrocily: DIFFICULTIES.pokrocily,
   expert: DIFFICULTIES.expert,
   'bez-hadani': { ...DIFFICULTIES.zacatecnik, noGuessing: true },
+  // Denní výzva: pro všechny stejné pokročilé pole bez nutnosti hádat.
+  denni: { ...DIFFICULTIES.pokrocily, noGuessing: true },
 };
 
 export { manifest };

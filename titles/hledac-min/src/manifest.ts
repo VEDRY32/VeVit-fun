@@ -14,6 +14,7 @@ export const manifest: GameManifest = {
     { id: 'pokrocily', name: { cs: 'Pokročilý', en: 'Intermediate' }, ranked: true, scoring: 'low', unit: 'ms' },
     { id: 'expert', name: { cs: 'Expert', en: 'Expert' }, ranked: true, scoring: 'low', unit: 'ms' },
     { id: 'bez-hadani', name: { cs: 'Bez hádání', en: 'No guessing' }, ranked: true, scoring: 'low', unit: 'ms' },
+    { id: 'denni', name: { cs: 'Denní výzva', en: 'Daily challenge' }, ranked: true, scoring: 'low', unit: 'ms' },
   ],
   players: { min: 1, max: 1, local: false, online: false },
   controls: { keyboard: true, touch: true, gamepad: false, mouse: true },

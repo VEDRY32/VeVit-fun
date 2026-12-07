@@ -16,6 +16,7 @@ export const manifest: GameManifest = {
     { id: 'pavouk1', name: { cs: 'Pavouk (1 barva)', en: 'Spider (1 suit)' }, ranked: true, scoring: 'high', unit: 'points' },
     { id: 'pavouk2', name: { cs: 'Pavouk (2 barvy)', en: 'Spider (2 suits)' }, ranked: true, scoring: 'high', unit: 'points' },
     { id: 'pavouk4', name: { cs: 'Pavouk (4 barvy)', en: 'Spider (4 suits)' }, ranked: true, scoring: 'high', unit: 'points' },
+    { id: 'denni', name: { cs: 'Denní výzva', en: 'Daily challenge' }, ranked: true, scoring: 'high', unit: 'points' },
   ],
   players: { min: 1, max: 1, local: false, online: false },
   controls: { keyboard: true, touch: true, gamepad: false, mouse: true },

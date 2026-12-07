@@ -103,17 +103,21 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     letterbox: ctx.theme.background,
   });
   const { input } = ctx;
-  const mode = ctx.mode as ZdvojkaMode;
+  // Režimy „mala"/„velka"/„obri" jsou klasika na jiné mřížce.
+  const SIZES: Record<string, number> = { mala: 3, velka: 5, obri: 6 };
+  const gridSize = SIZES[ctx.mode] ?? 4;
+  const mode = (ctx.mode in SIZES ? 'klasik' : ctx.mode) as ZdvojkaMode;
 
   const makeGame = () =>
     createZdvojka(ctx.seed, {
       mode,
+      size: gridSize,
       timeLimitTicks: mode === 'casovka' ? 3 * 60 * 60 : 0,
     });
 
   let game = makeGame();
   let recorder = createReplayRecorder({
-    gameSlug: manifest.slug, mode, seed: ctx.seed,
+    gameSlug: manifest.slug, mode: ctx.mode, seed: ctx.seed,
     rulesVersion: manifest.rulesVersion, clientVersion: __APP_VERSION__,
   });
   let finished = false;
@@ -131,7 +135,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     finished = true;
     ctx.audio.play('lose');
     void ctx.scores.submit({
-      runId: null, mode,
+      runId: null, mode: ctx.mode,
       score: game.state.score,
       durationMs: Math.round((game.state.tick * 1000) / 60),
       replay: recorder.finish(),
