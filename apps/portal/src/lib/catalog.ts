@@ -66,6 +66,8 @@ import { manifest as semafor } from '@titles/semafor/src/manifest.js';
 import { manifest as ovcak } from '@titles/ovcak/src/manifest.js';
 import { manifest as sopka } from '@titles/sopka/src/manifest.js';
 import { manifest as buchtarna } from '@titles/buchtarna/src/manifest.js';
+import { manifest as ozvena } from '@titles/ozvena/src/manifest.js';
+import { manifest as cara } from '@titles/cara/src/manifest.js';
 
 export interface CatalogEntry {
   manifest: GameManifest;
@@ -132,6 +134,8 @@ export const catalog: CatalogEntry[] = [
   { manifest: ovcak, load: () => import('@titles/ovcak/src/index.js') as Promise<GameModule> },
   { manifest: sopka, load: () => import('@titles/sopka/src/index.js') as Promise<GameModule> },
   { manifest: buchtarna, load: () => import('@titles/buchtarna/src/index.js') as Promise<GameModule> },
+  { manifest: ozvena, load: () => import('@titles/ozvena/src/index.js') as Promise<GameModule> },
+  { manifest: cara, load: () => import('@titles/cara/src/index.js') as Promise<GameModule> },
 ];
 
 export const bySlug = (slug: string): CatalogEntry | undefined =>
