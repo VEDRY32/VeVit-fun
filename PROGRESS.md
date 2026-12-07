@@ -266,7 +266,8 @@ nevyrábí sama.
 
 ### Stav katalogu
 
-Hotovo 27 z 57 her.
+Hotovo 64 her (stav 7. 12. 2026, podrobně v `docs/PLAN-HER.md`, oddíl
+Stav plnění).
 
 Původní dávka (16): Kostkopád, Pětipísmenka, Zdvojka, Hledač min, Sudoku,
 Pasiánsy (3 varianty), Had, Hladovec, Invaze, Cihlobijec, Mávník, Běžec,
@@ -276,4 +277,10 @@ Nové hry ve stylu flashové éry (11): Kostka, Lovec území, Super skokan,
 Útěk, Poslední obrana, Oheň a Voda, Nájezdník, Šťastná opice, Průchody,
 Pouliční bitka, Panáčci.
 
-Zbývá 18 klonů z původního katalogu a všech 12 originálů VeVit.
+Podle `docs/PLAN-HER.md` přibylo 36 dalších: sedm 3D her (Náklon, Točenka,
+Minigolf, Vlaštovka, Tři pohledy, Podzemí, Okruh), logické hry (Vodovod,
+Osmisměrka, Spojovačka, Mosty, Malované křížovky, Skladník, Paprsek,
+Mahjong páskování), karty a deskovky (Prší, Oko bere, Žolíky, Člověče,
+Lodě, Dáma, Reversi, Mlýn), arkády (Planetky, Obrana města, Bublinář,
+Přes silnici, Buchtárna, Rytmoskok), Obrana věže, Ježčí dělostřelci
+a originály VeVit (Ozvěna, Sopka, Ovčák, Semafor, Čára).

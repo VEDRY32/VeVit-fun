@@ -11,6 +11,33 @@ najednou, a až pak se katalog rozšiřoval.
 
 ---
 
+## Stav plnění
+
+Katalog má **64 her** — všech 36 nových je hotových a v portálu.
+
+| Část | Stav |
+|---|---|
+| S1 hudba, S2 šťáva, S3 postup a hvězdičky | hotovo |
+| S4 duch nejlepšího běhu | zbývá |
+| S5 ověřování úrovní | hotovo po hrách: Kostka (řešič), Průchody (všechny dvojice ústí), Oheň a Voda (robot), Šťastná opice, Čára (nalezená řešení), Ozvěna, Hladovec |
+| S6 editor úrovní | zbývá |
+| Obsah | Kostka 30, Super skokan 12, Nájezdník 10, Cihlobijec 20, Hladovec 6, Průchody 10, Šťastná opice 8, Oheň a Voda 6, Pětipísmenka 735 slov |
+| Režimy | denní výzva u Kostky, Útěku, Běžce, Lovce území, Hledače min a Pasiánsů; Zdvojka 3×3–6×6; Had pro dva; Sudoku se součtovou (killer) variantou |
+| Kuličkodráha | vlastní generátor (D-019 uzavřené) a 3D vykreslení |
+| 3D | Náklon, Točenka, Minigolf, Vlaštovka, Tři pohledy, Podzemí, Okruh |
+
+Odchylky od plánu:
+
+- **Čára** — nakreslené čáry jsou pevné, nepadají jako těleso. Padající
+  čára se v testech ukázala jako nespolehlivě řešitelná; pevná čára dává
+  hlavolam, který jde ověřit a hrát na mobilu.
+- **Sudoku** dostalo navíc součtovou variantu (přání během práce).
+- Cílové počty úrovní (Průchody 20, Oheň a Voda 15, opice 10) nejsou
+  splněné; každá přidaná úroveň má test řešitelnosti, takže přibývají
+  pomaleji, ale žádná není nedohratelná.
+
+---
+
 ## 1. Co jsem zjistil (výchozí stav)
 
 | Zjištění | Důsledek |
