@@ -234,6 +234,34 @@ export function drawBezec(
   }
 
   const fox = game.foxRect();
+
+  // Praporek v místě rekordu: skóre je desetina uběhnuté vzdálenosti, takže
+  // se dá dopočítat, kde na trati rekord leží.
+  if (options.bestScore != null && options.bestScore > 0) {
+    const markX = fox.x + options.bestScore * 10 - game.state.distance / 65536;
+    if (markX > -10 && markX < WORLD_W + 10) {
+      ctx.strokeStyle = withAlpha(herniPaleta.zluta, 0.7);
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(markX, GROUND_Y);
+      ctx.lineTo(markX, GROUND_Y - 70);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = herniPaleta.zluta;
+      ctx.beginPath();
+      ctx.moveTo(markX, GROUND_Y - 70);
+      ctx.lineTo(markX + 16, GROUND_Y - 64);
+      ctx.lineTo(markX, GROUND_Y - 58);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = '600 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('REKORD', markX, GROUND_Y - 73);
+    }
+  }
+
   drawFox(ctx, fox.x, fox.y, fox.w, fox.h, palette.fox,
     game.state.onGround && game.state.started, game.state.tick);
 

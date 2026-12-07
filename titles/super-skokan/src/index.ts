@@ -3,6 +3,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha,
+  createGhostRecorder, createGhostStore, ghostAt, type GhostTrack,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import {
@@ -181,6 +182,15 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   let lastLevel = game.state.level;
   let cameraX = 0;
 
+  // Duch nejrychlejšího dokončení úrovně. Hodiny jsou `state.ticks`, které
+  // se po smrti i v nové úrovni nulují — duch tak běží s každým pokusem.
+  const ghosts = createGhostStore(ctx.storage);
+  const ghostRec = createGhostRecorder();
+  let ghost: GhostTrack | null = ghosts.load(String(game.state.level));
+  let ghostTicks = game.state.ticks;
+  let wasDone = false;
+  let newRecord = 0;
+
   const finish = (): void => {
     if (finished) return;
     finished = true;
@@ -271,6 +281,14 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       drawEnemy(c, enemy, enemy.body.x, enemy.body.y, phase);
     }
 
+    const g = ghost && !s.levelDone ? ghostAt(ghost, s.ticks) : null;
+    if (g) {
+      c.save();
+      c.globalAlpha = 0.32;
+      drawPlayer(c, g.x, g.y, s.player.w, s.player.h, 1, true, false, phase, paleta.text);
+      c.restore();
+    }
+
     const p = s.player;
     const blink = s.respawnTimer > 0 && Math.floor(phase / 5) % 2 === 0;
     if (!blink) {
@@ -286,6 +304,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       c.fillRect(0, 0, VIEW_W, VIEW_H);
       centerText(c, 'Úroveň hotová', VIEW_W / 2, VIEW_H / 2,
         '600 26px system-ui, sans-serif', ctx.theme.accent);
+      if (newRecord > 0) {
+        centerText(c, 'Nový rekord — příště poběží duch tohohle běhu', VIEW_W / 2, VIEW_H / 2 + 32,
+          '500 14px system-ui, sans-serif', ctx.theme.textMuted);
+      }
     }
   };
 
@@ -299,6 +321,15 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 
         const wasGround = game.state.player.onGround;
         game.step(mask);
+
+        const st = game.state;
+        if (st.ticks < ghostTicks) ghostRec.reset();
+        if (st.ticks > ghostTicks) ghostRec.sample(st.player.x, st.player.y);
+        ghostTicks = st.ticks;
+        if (st.levelDone && !wasDone && ghostRec.ticks > 0) {
+          newRecord = ghosts.offer(String(st.level), ghostRec.finish()) ? 1 : 0;
+        }
+        wasDone = st.levelDone;
         if (wasGround && !game.state.player.onGround && game.state.player.vy < 0) {
           ctx.audio.play('move');
         }
@@ -325,6 +356,9 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (game.state.level !== lastLevel) {
           emitLevel(lastLevel);
           lastLevel = game.state.level;
+          ghost = ghosts.load(String(lastLevel));
+          ghostRec.reset();
+          newRecord = 0;
           ctx.audio.play('levelUp');
         }
         if (game.state.won) emitLevel(game.state.level);

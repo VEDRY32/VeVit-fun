@@ -3,6 +3,7 @@
 import {
   box, sphere, cylinder, disc, compose, multiply, mat4, axisRotation,
   createLoop, createView3D, createJuice, starsFor, withAttractRenderer, herniPaleta, paleta,
+  createGhostRecorder, createGhostStore, ghostAt, type GhostTrack,
   type GameContext, type GameInstance, type GameModule, type Keymap, type Renderer3D, type Mesh, type Mat4, type Vec3,
 } from '@vevit-games/engine';
 import { createNaklon, LEVELS, BALL_R, type NaklonGame } from '@vevit-games/rules/naklon';
@@ -62,7 +63,13 @@ function boardMatrix(game: NaklonGame): Mat4 {
   return compose(mat4(), [0, 0, 0], [s.tiltY, 0, -s.tiltX]);
 }
 
-function drawBoard(r: Renderer3D, m: Meshes, game: NaklonGame, t: number, accent: string): void {
+/** Stopa ducha je v setinách dlaždice — úložiště drží celá čísla. */
+const GHOST_SCALE = 100;
+
+function drawBoard(
+  r: Renderer3D, m: Meshes, game: NaklonGame, t: number, accent: string,
+  ghost: { x: number; y: number } | null = null,
+): void {
   const s = game.state;
   const board = boardMatrix(game);
   const ox = -s.width / 2;
@@ -122,6 +129,11 @@ function drawBoard(r: Renderer3D, m: Meshes, game: NaklonGame, t: number, accent
     r.draw(m.shadow, multiply(tmp, board, local), { color: '#000000', alpha: 0.35 });
   }
   r.draw(m.ball, ballM, { color: '#e5e7eb' });
+
+  if (ghost) {
+    compose(local, [ox + ghost.x / GHOST_SCALE, BALL_R, oz + ghost.y / GHOST_SCALE]);
+    r.draw(m.ball, multiply(tmp, board, local), { color: herniPaleta.tyrkys, alpha: 0.35, emissive: true });
+  }
 }
 
 function camera(game: NaklonGame): { eye: Vec3; target: Vec3; fov: number } {
@@ -147,6 +159,11 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   let lastLives = game.state.lives;
   let lastGems = 0;
   let t = 0;
+
+  // Duch nejrychlejšího průjezdu úrovní; hodiny jsou `levelTicks`.
+  const ghosts = createGhostStore(ctx.storage);
+  const ghostRec = createGhostRecorder();
+  let ghost: GhostTrack | null = ghosts.load(String(game.state.level));
 
   const finish = (): void => {
     if (finished) return;
@@ -202,7 +219,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         levelTicksBefore = game.state.levelTicks;
         game.step(input.snapshot());
         const s = game.state;
+        if (s.levelTicks > levelTicksBefore && s.levelDone === 0) {
+          ghostRec.sample(s.ball.x * GHOST_SCALE, s.ball.y * GHOST_SCALE);
+        }
+        if (s.levelDone === 50) ghosts.offer(String(s.level), ghostRec.finish());
         if (s.level !== lastLevel) {
+          ghost = ghosts.load(String(s.level));
+          ghostRec.reset();
           lastLevel = s.level;
           ctx.audio.play('levelUp');
         }
@@ -233,7 +256,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         t += 1 / 60;
         juice.update(1 / 60);
         r.begin(camera(game), view.aspect);
-        drawBoard(r, meshes, game, t, ctx.theme.accent);
+        const g = ghost && game.state.levelDone === 0 ? ghostAt(ghost, game.state.levelTicks) : null;
+        drawBoard(r, meshes, game, t, ctx.theme.accent, g);
         drawHud();
       },
     },

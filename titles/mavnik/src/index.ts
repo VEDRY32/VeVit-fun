@@ -112,6 +112,20 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   let finished = false;
   let lastScore = 0;
   let scroll = 0;
+  const best = ctx.scores.localBest(mode);
+
+  /** Index sloupu, jehož proletění překoná rekord; jinak -1. */
+  const recordPipe = (): number => {
+    if (!best || best <= 0) return -1;
+    let ahead = best - game.state.score;
+    if (ahead < 0) return -1;
+    for (let i = 0; i < game.state.pipes.length; i++) {
+      if (game.state.pipes[i]!.scored) continue;
+      if (ahead === 0) return i;
+      ahead--;
+    }
+    return -1;
+  };
 
   const finish = (): void => {
     if (finished) return;
@@ -140,15 +154,22 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       drawSkyline(c, scroll * 0.55, WORLD_H, 100, paleta.linka, 34);
     }
 
-    for (const rect of game.pipeRects()) {
-      c.fillStyle = PIPE_COLOR;
+    const record = recordPipe();
+    game.pipeRects().forEach((rect, i) => {
+      // Sloupy jdou po dvou (horní, dolní) ve stejném pořadí jako `pipes`.
+      const isRecord = Math.floor(i / 2) === record;
+      c.fillStyle = isRecord ? herniPaleta.zluta : PIPE_COLOR;
       roundRect(c, rect.x, rect.y, rect.w, rect.h, 4);
       c.fill();
       // Světlejší hrana u mezery — hráč tak líp odhadne, kam se vejde.
-      c.fillStyle = shade(PIPE_COLOR, 0.22);
+      c.fillStyle = shade(isRecord ? herniPaleta.zluta : PIPE_COLOR, 0.22);
       const edgeY = rect.y === 0 ? rect.y + rect.h - 10 : rect.y;
       c.fillRect(rect.x - 4, edgeY, rect.w + 8, 10);
-    }
+      if (isRecord && rect.y === 0) {
+        centerText(c, 'REKORD', rect.x + rect.w / 2, rect.y + rect.h - 22,
+          '700 11px system-ui, sans-serif', paleta.noc);
+      }
+    });
 
     const y = game.birdY();
     c.save();

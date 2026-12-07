@@ -6,6 +6,7 @@ export * from './loop.js';
 export * from './storage.js';
 export * from './replay.js';
 export * from './progress.js';
+export * from './ghost.js';
 export * from './shell.js';
 export * from './shell3d.js';
 
