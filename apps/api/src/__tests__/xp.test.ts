@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 import { buildServer } from '../server.js';
 import { createMemoryStore, type Store } from '../db/store.js';
 import { createPostgresStore } from '../db/postgres.js';
-import { MAX_XP_PER_DAY } from '@vevit-games/rules/xp';
 
 const MIN = 60_000;
 
@@ -180,28 +179,27 @@ function suite(name: string, factory: StoreFactory): void {
       expect(second.xp.awarded).toBe(100);
     });
 
-    it('denní strop jedné hry utne další běhy a další den se obnoví', async () => {
+    it('žádný denní strop: každý další běh se počítá naplno', async () => {
       const first = await h.play({ game: 'sudoku', minutes: 40 });
-      // 480 + 100 bonus = 580 surových, po stropu hry 300 + 15 % z dalších 200.
-      expect(first.body.xp.awarded).toBe(330);
+      // 40 min × 10 XP × váha 1.2 = 480, plus 100 za první hru.
+      expect(first.body.xp.awarded).toBe(580);
       const second = await h.play({ game: 'sudoku', minutes: 40 });
-      expect(second.body.xp.awarded).toBe(0);
-      expect(second.body.xp.capped).toBe(true);
-
-      h.clock.now += 24 * 60 * MIN;
-      const nextDay = await h.play({ game: 'sudoku', minutes: 10 });
-      expect(nextDay.body.xp.awarded).toBe(120);
+      expect(second.body.xp.awarded).toBe(480);
+      const third = await h.play({ game: 'sudoku', minutes: 40 });
+      expect(third.body.xp.awarded).toBe(480);
+      expect(third.body.xp.reason).toBeUndefined();
+      expect(await total()).toBe(580 + 480 + 480);
     });
 
-    it('celkový denní strop drží, ať hráč střídá hry jak chce', async () => {
+    it('víc her za den se sčítá bez stropu', async () => {
       const games = ['sudoku', 'kostka', 'tocenka', 'mosty', 'paprsek', 'skladnik', 'ozvena', 'cara'];
       let sum = 0;
       for (const game of games) {
         const { body } = await h.play({ game, minutes: 25 });
         sum += body.xp.awarded;
       }
-      expect(sum).toBeLessThanOrEqual(MAX_XP_PER_DAY);
-      expect(sum).toBeGreaterThan(600);
+      // Dřívější denní strop byl 700; teď se vyplatí vše.
+      expect(sum).toBeGreaterThan(1100);
       expect(await total()).toBe(sum);
     });
 
@@ -238,15 +236,18 @@ function suite(name: string, factory: StoreFactory): void {
       expect(again.statusCode).toBe(200);
     });
 
-    it('stav hráče ukazuje level, postup i dnešní strop', async () => {
+    it('stav hráče ukazuje level, postup i dnešní zisk', async () => {
       await h.play({ game: 'sudoku', minutes: 40 });
       const r = await h.app.inject({ method: 'GET', url: '/api/xp/me', headers: { cookie: h.cookie } });
       const me = r.json() as any;
-      expect(me.total).toBe(330);
-      expect(me.level).toBe(1);
-      expect(me.xpIntoLevel).toBe(330);
-      expect(me.today.awarded).toBe(330);
-      expect(me.today.max).toBe(MAX_XP_PER_DAY);
+      // 480 + 100 = 580 XP. Prahy: 100, 210, 331, 464 (level 4), další level stojí 146.
+      expect(me.total).toBe(580);
+      expect(me.level).toBe(4);
+      expect(me.xpIntoLevel).toBe(580 - 464);
+      expect(me.xpForNext).toBe(146);
+      expect(me.today.awarded).toBe(580);
+      expect(me.today.max).toBeUndefined();
+      expect(me.maxed).toBeUndefined();
       expect(me.fraction).toBeGreaterThanOrEqual(0);
       expect(me.fraction).toBeLessThanOrEqual(1);
     });
@@ -306,7 +307,7 @@ if (databaseUrl) {
   suite('Postgres', postgres);
 
   describe('Postgres — souběh', () => {
-    it('dvě souběžná odeslání nepřekročí denní strop', async () => {
+    it('souběžná odeslání nezapočítají stejný čas víckrát', async () => {
       const store = createPostgresStore({ connectionString: databaseUrl, schema: 'games', max: 6 });
       await store.pool.query('drop schema if exists games cascade');
       for (const sql of migrations) await store.pool.query(sql);
@@ -325,14 +326,16 @@ if (databaseUrl) {
       for (const id of ids) {
         await store.pool.query('update games.score_runs set created_at = to_timestamp($2 / 1000.0) where id::text = $1', [id, clock.now]);
       }
-      clock.now += 30 * MIN;
+      clock.now += 15 * MIN; // pod hranicí nečinnosti (20 min)
       const results = await Promise.all(ids.map((runId) => app.inject({
         method: 'POST', url: '/api/runs/submit', headers: { cookie },
-        payload: { runId, score: 500, durationMs: 30 * MIN },
+        payload: { runId, score: 500, durationMs: 15 * MIN },
       })));
       const awarded = results.map((r) => (r.json() as any).xp?.awarded ?? 0);
       const sum = awarded.reduce((a: number, b: number) => a + b, 0);
-      expect(sum).toBeLessThanOrEqual(MAX_XP_PER_DAY);
+      // Deset bonusů za první hru (10 × 100) a čas jen jednou: 15 min při váze ≤ 1,3.
+      expect(sum).toBeGreaterThan(1000);
+      expect(sum).toBeLessThanOrEqual(1000 + Math.ceil((15 * 60 + 3) / 60 * 10 * 1.3));
       const me = await app.inject({ method: 'GET', url: '/api/xp/me', headers: { cookie } });
       expect((me.json() as any).total).toBe(sum);
       await app.close();

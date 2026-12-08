@@ -11,7 +11,7 @@
  *    „dražší" než hra, kde se čeká na tah soupeře;
  *  - **obtížnost** — těžší hry (manifest `difficulty` 4) mají víc;
  *  - **odolnost proti nečinnosti** — hry, které jdou nechat běžet
- *    (Buchtárna), mají váhu nízkou a menší denní strop.
+ *    (Buchtárna), mají váhu nízkou a krátký strop běhu.
  */
 
 export interface GameXpProfile {
@@ -26,13 +26,11 @@ export interface GameXpProfile {
   minScore: number;
   /** Strop započitatelné délky jednoho běhu — otevřená hra nevydělává věčně. */
   maxRunMinutes: number;
-  /** Násobek denního stropu pro tuhle hru (výchozí 1). */
-  capFactor?: number;
 }
 
 const p = (
-  weight: number, minSeconds: number, minScore: number, maxRunMinutes = 25, capFactor = 1,
-): GameXpProfile => ({ weight, minSeconds, minScore, maxRunMinutes, capFactor });
+  weight: number, minSeconds: number, minScore: number, maxRunMinutes = 25,
+): GameXpProfile => ({ weight, minSeconds, minScore, maxRunMinutes });
 
 export const GAME_XP: Record<string, GameXpProfile> = {
   // --- Arkády: rychlé, pořád se něco děje ---
@@ -52,7 +50,7 @@ export const GAME_XP: Record<string, GameXpProfile> = {
   'lovec-uzemi': p(1.1, 30, 1),
   'super-skokan': p(1.2, 30, 1),
   // Hra na klikání: dá se nechat běžet, proto půlka sazby a půlka stropu.
-  buchtarna: p(0.5, 60, 1, 10, 0.5),
+  buchtarna: p(0.5, 60, 1, 10),
 
   // --- Akce: těžší a delší ---
   najezdnik: p(1.3, 30, 1),

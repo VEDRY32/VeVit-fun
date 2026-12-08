@@ -122,9 +122,6 @@ export interface XpAward {
   fraction: number;
   xpIntoLevel: number;
   xpForNext: number;
-  maxed: boolean;
-  /** Denní strop utnul část vydělaného. */
-  capped: boolean;
   bonuses: { firstPlay: number; dailyMode: number };
   reason?: string;
 }

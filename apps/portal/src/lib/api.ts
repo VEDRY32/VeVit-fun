@@ -200,8 +200,7 @@ export interface XpMe {
   fraction: number;
   xpIntoLevel: number;
   xpForNext: number;
-  maxed: boolean;
-  today: { awarded: number; max: number; fraction: number };
+  today: { awarded: number };
 }
 
 export async function fetchXpMe(): Promise<XpMe | null> {

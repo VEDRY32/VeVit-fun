@@ -27,7 +27,7 @@ export function formatScore(value: number, unit: ResultScreenProps['unit'] = 'po
 }
 
 function XpBlock({ xp }: { xp: NonNullable<SubmitResponse['xp']> }): JSX.Element {
-  const percent = Math.round((xp.maxed ? 1 : xp.fraction) * 100);
+  const percent = Math.round(xp.fraction * 100);
   return (
     <div className="vysledek__xp" aria-label="Zkušenosti">
       <p className="vysledek__xp-hlavni tabular">
@@ -38,19 +38,16 @@ function XpBlock({ xp }: { xp: NonNullable<SubmitResponse['xp']> }): JSX.Element
       <div className="vysledek__xp-pruh" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <div style={{ width: `${percent}%` }} />
       </div>
-      {!xp.maxed && (
-        <p className="vysledek__xp-pod tabular">
-          {xp.xpIntoLevel.toLocaleString('cs-CZ')} / {xp.xpForNext.toLocaleString('cs-CZ')} XP do dalšího levelu
-        </p>
-      )}
+      <p className="vysledek__xp-pod tabular">
+        {xp.xpIntoLevel.toLocaleString('cs-CZ')} / {xp.xpForNext.toLocaleString('cs-CZ')} XP do dalšího levelu
+      </p>
       {(xp.bonuses.firstPlay > 0 || xp.bonuses.dailyMode > 0) && (
         <p className="vysledek__xp-pod">
           {xp.bonuses.firstPlay > 0 && `První hra: +${xp.bonuses.firstPlay} XP `}
           {xp.bonuses.dailyMode > 0 && `Denní výzva: +${xp.bonuses.dailyMode} XP`}
         </p>
       )}
-      {xp.capped && <p className="vysledek__xp-pod">Dnešní strop XP je vyčerpaný, zítra se obnoví.</p>}
-      {xp.awarded === 0 && !xp.capped && xp.reason === 'kratky-beh' && (
+      {xp.awarded === 0 && xp.reason === 'kratky-beh' && (
         <p className="vysledek__xp-pod">Krátká partie XP nedává.</p>
       )}
     </div>

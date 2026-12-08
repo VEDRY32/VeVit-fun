@@ -5,15 +5,15 @@
  * jestli hru už zná) přijde zvenku a výsledek se zapíše zase venku. Díky
  * tomu jde celá ekonomika ověřit simulací v testech.
  *
- * Proti farmení tu pracuje šest vrstev, každá zastaví jiný způsob:
+ * Denní strop neexistuje. Farmení brání:
  *  1. čas měří server, ne klient (`elapsedMs`);
  *  2. běh se nepočítá, dokud není dost dlouhý a bez bodů — pokud je
  *     skóre pro hru měřítkem aktivity (`minSeconds`, `minScore`);
  *  3. jeden běh je započítán nejvýš `maxRunMinutes`;
  *  4. čas, který už byl hráči započítán jinde, se nepočítá znovu (`overlapMs`)
  *     — deset otevřených karet nevydělá desetkrát víc;
- *  5. denní strop na hru: po vyčerpání sazba klesne a pak je nulová;
- *  6. denní strop celkem, stejného tvaru.
+ *  5. každý další level je o 10 % dražší (viz `curve.ts`), takže tempo
+ *     nonstop hraní s rostoucím levelem klesá.
  */
 
 import { GAME_XP, NO_XP_MODES } from './games.js';
@@ -28,52 +28,6 @@ export const DAILY_MODE_ID = 'denni';
 
 /** Rezerva na zpoždění sítě mezi skutečným koncem hry a odesláním. */
 export const TIME_TOLERANCE_MS = 3000;
-
-export interface DailyTier {
-  /** Horní hranice pásma (v surových XP za den). */
-  upTo: number;
-  /** Jaký díl z XP v tomhle pásmu se vyplatí. */
-  rate: number;
-}
-
-/** Strop na jednu hru: 300 naplno, dalších 200 za 15 %, pak nic. */
-export const GAME_DAILY_TIERS: readonly DailyTier[] = [
-  { upTo: 300, rate: 1 },
-  { upTo: 500, rate: 0.15 },
-  { upTo: Number.POSITIVE_INFINITY, rate: 0 },
-];
-
-/** Strop přes všechny hry: 600 naplno, dalších 500 za 20 %, pak nic. */
-export const GLOBAL_DAILY_TIERS: readonly DailyTier[] = [
-  { upTo: 600, rate: 1 },
-  { upTo: 1100, rate: 0.2 },
-  { upTo: Number.POSITIVE_INFINITY, rate: 0 },
-];
-
-/** Nejvíc XP, které jde za jeden den vydělat. */
-export const MAX_XP_PER_DAY = 600 + 0.2 * (1100 - 600);
-
-/**
- * Kolik z `amount` XP se vyplatí, když hráč už stojí na pozici `from`
- * a pásma se řídí `tiers` (hranice se násobí `scale`).
- */
-export function throughTiers(
-  tiers: readonly DailyTier[], from: number, amount: number, scale = 1,
-): number {
-  let position = from;
-  let left = amount;
-  let paid = 0;
-  for (const tier of tiers) {
-    const upTo = tier.upTo * scale;
-    if (position >= upTo) continue;
-    const take = Math.min(left, upTo - position);
-    paid += take * tier.rate;
-    position += take;
-    left -= take;
-    if (left <= 0) break;
-  }
-  return paid;
-}
 
 export interface RunXpInput {
   gameSlug: string;
@@ -92,10 +46,6 @@ export interface RunXpState {
   firstPlayDone: boolean;
   /** Už dostal dnes odměnu za denní výzvu v téhle hře? */
   dailyModeDone: boolean;
-  /** Surová XP, která mu dnes v téhle hře už naskočila. */
-  gameRawToday: number;
-  /** Součet XP po herních stropech přes všechny dnešní hry. */
-  globalPositionToday: number;
 }
 
 export interface RunXpResult {
@@ -105,14 +55,10 @@ export interface RunXpResult {
   /** Započítaná doba hry v ms. */
   creditedMs: number;
   parts: { time: number; firstPlay: number; dailyMode: number };
-  /** Součet částí před stropy. */
+  /** Součet částí před zaokrouhlením. */
   raw: number;
-  /** Po stropu hry. */
-  afterGameCap: number;
   /** Co se hráči skutečně připíše (celé číslo). */
   awarded: number;
-  /** Utnul denní strop něco z toho, co hráč vydělal? */
-  capped: boolean;
   consumed: { firstPlay: boolean; dailyMode: boolean };
 }
 
@@ -120,9 +66,7 @@ const ZERO: Omit<RunXpResult, 'qualifies' | 'reason'> = {
   creditedMs: 0,
   parts: { time: 0, firstPlay: 0, dailyMode: 0 },
   raw: 0,
-  afterGameCap: 0,
   awarded: 0,
-  capped: false,
   consumed: { firstPlay: false, dailyMode: false },
 };
 
@@ -155,18 +99,14 @@ export function computeRunXp(input: RunXpInput, state: RunXpState): RunXpResult 
   };
   const raw = parts.time + parts.firstPlay + parts.dailyMode;
 
-  const afterGameCap = throughTiers(GAME_DAILY_TIERS, state.gameRawToday, raw, profile.capFactor ?? 1);
-  const paid = throughTiers(GLOBAL_DAILY_TIERS, state.globalPositionToday, afterGameCap);
-  const awarded = Math.floor(paid);
+  const awarded = Math.floor(raw);
 
   return {
     qualifies: true,
     creditedMs,
     parts,
     raw,
-    afterGameCap,
     awarded,
-    capped: awarded < Math.floor(raw),
     consumed: { firstPlay: parts.firstPlay > 0, dailyMode: parts.dailyMode > 0 },
   };
 }

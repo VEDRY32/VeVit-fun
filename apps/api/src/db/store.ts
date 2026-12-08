@@ -53,10 +53,6 @@ export interface XpState {
   totalXp: number;
   /** Do kdy už je hráči započítán čas hraní (ms od epochy). */
   creditedUntil: number | null;
-  /** Surová XP dnešního dne v téhle hře. */
-  gameRawToday: number;
-  /** Součet XP po herních stropech přes všechny dnešní hry. */
-  globalPositionToday: number;
   /** Už nárokované jednorázové odměny (`first-play:…`, `daily-mode:…`). */
   claimed: ReadonlySet<string>;
 }
@@ -64,8 +60,6 @@ export interface XpState {
 /** Co se má zapsat po výpočtu XP za jeden běh. */
 export interface XpGrant {
   raw: number;
-  /** Po stropu hry — posouvá pozici v globálním stropu. */
-  capped: number;
   awarded: number;
   /** Rozpis pro účetní knihu. */
   details: Record<string, unknown>;
@@ -95,8 +89,6 @@ export interface XpSummary {
   totalXp: number;
   /** Co hráč dnes celkem dostal. */
   todayAwarded: number;
-  /** Pozice v globálním denním stropu. */
-  todayPosition: number;
 }
 
 export interface Store {
@@ -143,7 +135,7 @@ interface MemoryXp {
   totalXp: number;
   creditedUntil: number | null;
   /** `den:hra` → počitadla */
-  daily: Map<string, { raw: number; capped: number; awarded: number }>;
+  daily: Map<string, { raw: number; awarded: number }>;
   claims: Set<string>;
   runs: Set<string>;
 }
@@ -267,25 +259,18 @@ export function createMemoryStore(): Store {
         return { duplicate: true, totalBefore: account.totalXp, totalAfter: account.totalXp };
       }
 
-      let globalPosition = 0;
-      for (const [key, row] of account.daily) {
-        if (key.startsWith(`${scope.day}:`)) globalPosition += row.capped;
-      }
       const gameKey = `${scope.day}:${scope.gameSlug}`;
-      const today = account.daily.get(gameKey) ?? { raw: 0, capped: 0, awarded: 0 };
+      const today = account.daily.get(gameKey) ?? { raw: 0, awarded: 0 };
 
       const grant = decide({
         totalXp: account.totalXp,
         creditedUntil: account.creditedUntil,
-        gameRawToday: today.raw,
-        globalPositionToday: globalPosition,
         claimed: new Set(scope.claimRefs.filter((ref) => account.claims.has(ref))),
       });
       const before = account.totalXp;
       if (!grant) return { duplicate: false, totalBefore: before, totalAfter: before };
 
       today.raw += grant.raw;
-      today.capped += grant.capped;
       today.awarded += grant.awarded;
       account.daily.set(gameKey, today);
       account.totalXp += grant.awarded;
@@ -297,15 +282,12 @@ export function createMemoryStore(): Store {
 
     async xpSummary(userId, day) {
       const account = xp.get(userId);
-      if (!account) return { totalXp: 0, todayAwarded: 0, todayPosition: 0 };
+      if (!account) return { totalXp: 0, todayAwarded: 0 };
       let awarded = 0;
-      let position = 0;
       for (const [key, row] of account.daily) {
-        if (!key.startsWith(`${day}:`)) continue;
-        awarded += row.awarded;
-        position += row.capped;
+        if (key.startsWith(`${day}:`)) awarded += row.awarded;
       }
-      return { totalXp: account.totalXp, todayAwarded: awarded, todayPosition: position };
+      return { totalXp: account.totalXp, todayAwarded: awarded };
     },
   };
 }

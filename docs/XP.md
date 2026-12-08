@@ -1,10 +1,31 @@
 # XP a levely
 
 Zkušenosti jsou hodnotná měna, takže se musí dát vydělat jen hraním.
-Cíl: **level 100 za zhruba 7 let průměrného hraní** (820 000 XP).
 Pravidla jsou v `packages/rules/src/xp` (čistá, testovaná logika),
 připisování v `apps/api/src/routes/xp.ts`, tabulky v `migrations/0002_xp.sql`.
 Rozhodnutí a zdůvodnění: D-021 v `DECISIONS.md`.
+
+## Levely
+
+Každý hráč začíná na **levelu 0**. První level stojí **100 XP** a každý další
+je **o 10 % dražší** než ten předchozí: cena levelu L je `round(100 · 1,1^(L−1))`.
+Strop levelů není, denní limit XP také ne. Čím výš, tím je každý krok dražší.
+
+| Level | Cena levelu | XP celkem |
+| --- | --- | --- |
+| 1 | 100 | 100 |
+| 2 | 110 | 210 |
+| 3 | 121 | 331 |
+| 5 | 146 | 610 |
+| 10 | 236 | 1 593 |
+| 20 | 612 | 5 726 |
+| 30 | 1 586 | 16 447 |
+| 50 | 10 672 | 116 387 |
+| 75 | 115 627 | 1 270 891 |
+| 100 | 1 252 783 | 13 779 607 |
+
+(Ceny se zaokrouhlují po jednotlivých levelech; přesné číslo dává `xpForLevel`
+v `curve.ts`.)
 
 ## Jak se XP počítají
 
@@ -17,9 +38,6 @@ odehraný čas  = min(čas z klienta, čas změřený serverem + 3 s, strop běh
 XP za čas     = váha hry × 10 XP × minuty
 + bonus první hry (100 XP, jednou na hru)
 + bonus denní výzvy (50 XP, jednou za hru a den)
-→ strop hry za den (300 XP na plné rychlosti, dalších 200 jen za 15 %)
-→ celkový strop za den (600 XP na plné rychlosti, dalších 500 jen za 20 %)
-→ tvrdý strop 700 XP za den
 ```
 
 Čas měří server (od `runs/start` po `runs/submit`), takže hráč nemůže tvrdit
@@ -27,24 +45,29 @@ delší partii, než kolik uplynulo.
 
 ## Proti farmení
 
-Vrstvy, které se doplňují:
+Denní strop neexistuje. Brání mu tyhle vrstvy:
 
 | Vrstva | Co brání |
 | --- | --- |
+| Každý level o 10 % dražší | nonstop hraní se s levelem vyplácí čím dál míň |
 | Čas měří server | falešné `durationMs` od klienta |
 | `credited_until` na hráči | víc karet / her naráz sčítá čas jednou |
-| Denní strop hry (300 XP) | hraní jedné snadné hry dokola |
-| Globální denní strop (700 XP) | střídání her, nonstop provoz |
 | Minimální doba a minimální skóre | okamžité restarty, prázdné partie |
 | Strop délky běhu (`maxRunMinutes`) | nechaná běžící partie |
+| Pravidlo nečinnosti (20 min) | otevřená karta bez ovládání |
 | Bonusy jednou (`xp_claims`) | opakování první hry / denní výzvy |
 | Běh se připíše jednou (`run_id` unikátní) | opakované odeslání téhož výsledku |
-| Zámek na hráči při výpočtu | souběžná odeslání čtoucí starý stav stropu |
+| Zámek na hráči při výpočtu | souběžná odeslání čtoucí starý stav |
 | Režimy bez XP (`editor`, `trenink`) | vlastní úrovně, trénink |
 | Označený / zamítnutý běh | podvržené skóre (viz sanity limity v `runs.ts`) |
 
-Nezvládá to **víc účtů jednoho člověka** — každý účet má vlastní stropy.
-Zatím se neřeší.
+Bez denního stropu je rychlost omezená jen časem: víc než 1 440 minut za den
+nikdo neodehraje a nejvyšší váha hry je 1,3, takže nonstop hráč dostane za den
+nejvýš zhruba 19 000 XP. Zbývá riziko automatizace (skript, který posílá
+vstup a ping). Proti němu pomáhá server, který měří čas a vyžaduje skóre,
+ale ne dokonale. Dál to omezuje jen rostoucí cena levelů.
+
+Nezvládá to **víc účtů jednoho člověka**. Zatím se neřeší.
 
 ## Nečinnost: 20 minut = prohra
 
@@ -80,46 +103,22 @@ Obě strany sdílejí `GAMES_SSO_SECRET` (aspoň 32 znaků). Bez něj je SSO
 vypnuté a v produkci nejde přihlásit nikdo. Přezdívku z webu proženeme
 filtrem her; když neprojde, hráč dostane `Hráč xxxx`.
 
-## Kalibrace
+## Tempo
 
-Simulace v `apps/portal/src/__tests__/xp.test.ts` (běží v `pnpm test`):
+Simulace v `apps/portal/src/__tests__/xp.test.ts` (běží v `pnpm test`) hlídá tvar
+křivky, ne konkrétní cíl:
 
-| Hráč | Doba do levelu 100 |
+| Hráč | Zhruba po roce |
 | --- | --- |
-| Průměrný (5 dní v týdnu, 40 min denně, všechny hry) | ≈ 7,0 roku |
-| Náruživý (víc hodin denně) | > 3 roky, vždy rychleji než průměrný |
-| Farmář na všech hrách 24/7 | ≥ 3,2 roku (strop 700 XP/den) |
-| Farmář na jedné hře | > 6 let, dlouhodobě pomalejší než střídání |
+| Průměrný (5 dní v týdnu, 40 min denně, všechny hry) | level ~50 (≈ 120 000 XP) |
+| Náruživý (2 h denně, každý den) | výš, ale ne ani dvojnásobně |
+| Nonstop 24 h denně | pod levelem 100 |
 
-Nový hráč dosáhne levelu 2 hned první den (čtyři nové hry po deseti minutách).
+Postup se zpomaluje: druhý rok přidá míň levelů než první. Level 100 stojí
+13,8 milionu XP, což je pro průměrného hráče řádově sto let.
 
-Chceš-li změnit tempo, stačí posunout `XP_TO_MAX_LEVEL` v `curve.ts`
-a znovu spustit test — simulace sama ukáže, kolik let to nově dává.
-
-## Křivka levelů
-
-Úroveň L stojí `round(820 000 · ((L − 1) / 99)^1,6)` XP celkem.
-
-| Level | XP celkem | XP za tenhle level |
-| --- | --- | --- |
-| 2 | 526 | 526 |
-| 3 | 1 594 | 1 068 |
-| 5 | 4 832 | 1 783 |
-| 10 | 17 684 | 3 037 |
-| 15 | 35 859 | 4 009 |
-| 20 | 58 453 | 4 845 |
-| 25 | 84 945 | 5 592 |
-| 30 | 114 983 | 6 278 |
-| 40 | 184 714 | 7 519 |
-| 50 | 266 141 | 8 637 |
-| 60 | 358 229 | 9 665 |
-| 70 | 460 210 | 10 625 |
-| 75 | 514 717 | 11 084 |
-| 80 | 571 480 | 11 530 |
-| 90 | 691 547 | 12 391 |
-| 95 | 754 748 | 12 805 |
-| 99 | 806 788 | 13 132 |
-| 100 | 820 000 | 13 212 |
+Chceš-li změnit tempo, stačí posunout `FIRST_LEVEL_COST` nebo `LEVEL_GROWTH`
+v `curve.ts`.
 
 ## Hry
 

@@ -64,16 +64,14 @@ function XpCard({ i18n }: { i18n: I18n }): JSX.Element {
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.round((xp.maxed ? 1 : xp.fraction) * 100)}
+        aria-valuenow={Math.round(xp.fraction * 100)}
       >
-        <div style={{ width: `${Math.round((xp.maxed ? 1 : xp.fraction) * 100)}%` }} />
+        <div style={{ width: `${Math.round(xp.fraction * 100)}%` }} />
       </div>
       <p className="xp-karta__dnes tabular">
-        {xp.maxed
-          ? i18n.t('xp.maxed')
-          : i18n.t('xp.toNext', { have: number(xp.xpIntoLevel), need: number(xp.xpForNext) })}
+        {i18n.t('xp.toNext', { have: number(xp.xpIntoLevel), need: number(xp.xpForNext) })}
         {' · '}
-        {i18n.t('xp.today', { awarded: number(xp.today.awarded), max: number(xp.today.max) })}
+        {i18n.t('xp.today', { awarded: number(xp.today.awarded) })}
       </p>
     </section>
   );

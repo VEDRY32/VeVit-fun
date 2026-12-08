@@ -301,5 +301,9 @@ Hotovo navíc: SSO z vevit.cz (ticket, `GET /api/auth/sso`; vydávací cesta je
 ve vevit-web-app `src/app/account/api/games-sso/route.ts`), pravidlo „20 minut
 bez aktivity = prohra“ (`/api/runs/ping`, migrace 0003).
 
+Přepsáno: křivka levelů (level 0, první level 100 XP, každý další o 10 % dražší,
+bez stropu levelů) a zrušené denní stropy XP (D-021). Tabulka `xp_daily` zůstává
+jen jako statistika; sloupec `capped` se už nepoužívá (migrace netřeba).
+
 Zbývá: nasadit migraci 0003 a nastavit `GAMES_SSO_SECRET` na obou stranách
 (vevit.cz i API her), ochrana proti víc účtům jednoho člověka (odloženo).

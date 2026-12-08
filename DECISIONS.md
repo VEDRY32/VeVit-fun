@@ -348,18 +348,20 @@ replaye se proto už nepřehrávají.
 **Stav:** přijato
 
 XP je hodnotná měna, takže ji server počítá sám a dá se vydělat jen
-reálným časem u her. Cíl: level 100 (820 000 XP) za zhruba 7 let
-průměrného hraní (5 dní v týdnu, 40 minut denně).
+reálným časem u her.
 
-Křivka `820 000 · ((L − 1) / 99)^1,6` je mírná na začátku (level 2 po
-prvním dni), aby hráč brzy viděl postup, a strmější k vrcholu.
+**Křivka (přepsáno 8. 12. 2026):** hráč začíná na levelu 0, první level
+stojí 100 XP a každý další je o 10 % dražší (cena levelu L =
+`round(100 · 1,1^(L−1))`). Strop levelů není. Denní limity XP jsou zrušené;
+proti farmení zbývá exponenciální cena levelů, čas měřený serverem, odečet
+překrývajícího se času, minimální doba a skóre, strop délky běhu, pravidlo
+nečinnosti a zámek na hráči. Orientačně level 10 ≈ 1 600 XP, level 50 ≈
+116 000 XP, level 100 ≈ 13,8 milionu XP. Původní mocninná křivka s limity
+(level 100 = 820 000 XP, 700 XP/den) je nahrazená.
 
 XP je úměrné **času změřenému serverem**, ne skóre — skóre by šlo
 vylepšovat podvodem a hry by si navzájem nebyly rovné. Doplňují ho
-jednorázové bonusy (první hra, denní výzva). Proti farmení stojí denní
-stropy s klesající výnosností (hra 300 → 15 %, celek 600 → 20 %, tvrdý
-strop 700 XP/den), odečet překrývajícího se času, minimální doba a skóre,
-a zámek na hráči při výpočtu. Podrobně v `docs/XP.md`.
+jednorázové bonusy (první hra, denní výzva). Podrobně v `docs/XP.md`.
 
 Ledger je tabulka `games.xp_events` (jeden řádek na běh, `run_id`
 unikátní), `games.user_xp.total_xp` je z ní odvozený součet. Klient XP

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  GAME_XP, MAX_LEVEL, MAX_XP_PER_DAY, XP_TO_MAX_LEVEL, computeRunXp, levelForXp,
+  GAME_XP, computeRunXp, levelForXp, xpForLevel,
   type RunXpState,
 } from '@vevit-games/rules/xp';
 import { catalog } from '../lib/catalog.js';
@@ -36,19 +36,16 @@ const GAMES = catalog.map((entry) => ({
   hasDaily: entry.manifest.modes.some((m) => m.id === 'denni'),
 }));
 
-/** Kolik dní hráči trvá dosáhnout levelu 100 (nebo `maxDays`, když ne). */
-function daysToMax(player: Player, seed: number, maxDays = 365 * 12): number {
+/** Kolik XP hráč nasbírá za `days` dní. */
+function xpAfterDays(player: Player, seed: number, days: number): number {
   const rng = lcg(seed);
   const pool = GAMES.slice(0, player.gamesPool);
   const known = new Set<string>();
   const dailyDone = new Set<string>();
   let total = 0;
 
-  for (let day = 0; day < maxDays; day++) {
+  for (let day = 0; day < days; day++) {
     if (rng() >= player.daysPerWeek / 7) continue;
-
-    const gameRaw: Record<string, number> = {};
-    let globalPosition = 0;
     let left = player.minutesPerDay;
 
     while (left > 0.25) {
@@ -61,8 +58,6 @@ function daysToMax(player: Player, seed: number, maxDays = 365 * 12): number {
       const state: RunXpState = {
         firstPlayDone: known.has(game.slug),
         dailyModeDone: dailyDone.has(`${day}:${game.slug}`),
-        gameRawToday: gameRaw[game.slug] ?? 0,
-        globalPositionToday: globalPosition,
       };
       const ms = minutes * 60_000;
       const result = computeRunXp(
@@ -72,20 +67,17 @@ function daysToMax(player: Player, seed: number, maxDays = 365 * 12): number {
       if (!result.qualifies) continue;
       if (result.consumed.firstPlay) known.add(game.slug);
       if (result.consumed.dailyMode) dailyDone.add(`${day}:${game.slug}`);
-      gameRaw[game.slug] = state.gameRawToday + result.raw;
-      globalPosition += result.afterGameCap;
       total += result.awarded;
     }
-    if (total >= XP_TO_MAX_LEVEL) return day + 1;
   }
-  return maxDays;
+  return total;
 }
 
-const years = (days: number): number => days / 365;
 const mean = (values: number[]): number => values.reduce((a, b) => a + b, 0) / values.length;
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
-const meanYears = (player: Player): number => years(mean(SEEDS.map((seed) => daysToMax(player, seed))));
+const levelAfter = (player: Player, days: number): number =>
+  levelForXp(mean(SEEDS.map((seed) => xpAfterDays(player, seed, days))));
 
 describe('tabulka her', () => {
   it('pokrývá každou hru katalogu a nic navíc', () => {
@@ -117,7 +109,7 @@ describe('tabulka her', () => {
       const ms = manifest.avgSessionMin * 60_000;
       const result = computeRunXp(
         { gameSlug: manifest.slug, mode: 'klasik', score: 1_000_000, claimedMs: ms, elapsedMs: ms, overlapMs: 0 },
-        { firstPlayDone: true, dailyModeDone: true, gameRawToday: 0, globalPositionToday: 0 },
+        { firstPlayDone: true, dailyModeDone: true },
       );
       expect(result.qualifies, `${manifest.slug}: ${result.reason}`).toBe(true);
       expect(result.awarded, manifest.slug).toBeGreaterThan(0);
@@ -126,54 +118,53 @@ describe('tabulka her', () => {
 });
 
 describe('ekonomika XP', () => {
-  it('průměrný hráč dojde na level 100 za zhruba sedm let', () => {
-    const result = meanYears(AVERAGE);
-    expect(result).toBeGreaterThan(6.5);
-    expect(result).toBeLessThan(7.5);
-  }, 120_000);
+  it('průměrný hráč za měsíc nasbírá desítky levelů, za rok kolem padesátého', () => {
+    expect(levelAfter(AVERAGE, 30)).toBeGreaterThanOrEqual(15);
+    expect(levelAfter(AVERAGE, 30)).toBeLessThanOrEqual(30);
+    const year = levelAfter(AVERAGE, 365);
+    expect(year).toBeGreaterThanOrEqual(45);
+    expect(year).toBeLessThanOrEqual(58);
+  }, 60_000);
 
-  it('víc hraní zrychlí, ale ne násobně: denní strop to omezí', () => {
-    const heavy = meanYears({ daysPerWeek: 7, minutesPerDay: 120, gamesPool: 64, dailyShare: 0.5, runMinutes: null });
-    // I při dvou hodinách denně každý den to nejde pod tři roky.
-    expect(heavy).toBeGreaterThan(3);
-    expect(heavy).toBeLessThan(meanYears(AVERAGE));
-  }, 120_000);
+  it('postup se zpomaluje: druhý rok přidá míň levelů než první', () => {
+    const first = levelAfter(AVERAGE, 365);
+    const second = levelAfter(AVERAGE, 730) - first;
+    expect(second).toBeGreaterThan(0);
+    expect(second).toBeLessThan(first);
+  }, 60_000);
 
-  it('farmení celý den přes všechny hry nejde pod tři roky', () => {
-    const farmer = meanYears({ daysPerWeek: 7, minutesPerDay: 1440, gamesPool: 64, dailyShare: 1, runMinutes: 20 });
-    expect(farmer).toBeGreaterThan(MAX_XP_PER_DAY > 0 ? XP_TO_MAX_LEVEL / MAX_XP_PER_DAY / 365 - 0.01 : 0);
-    expect(farmer).toBeGreaterThan(3);
-  }, 120_000);
+  it('víc hraní je rychlejší, ale ne násobně: levely jsou geometrické', () => {
+    const heavy = levelAfter({ daysPerWeek: 7, minutesPerDay: 120, gamesPool: 64, dailyShare: 0.5, runMinutes: null }, 365);
+    const average = levelAfter(AVERAGE, 365);
+    expect(heavy).toBeGreaterThan(average);
+    // Čtyřnásobek hraní není čtyřnásobek levelů.
+    expect(heavy).toBeLessThan(average * 2);
+  }, 60_000);
 
-  it('farmení jedné hry nepomůže: denní strop hry je nižší než celkový', () => {
-    const singleGame = meanYears({ daysPerWeek: 7, minutesPerDay: 1440, gamesPool: 1, dailyShare: 1, runMinutes: 20 });
-    const allGames = meanYears({ daysPerWeek: 7, minutesPerDay: 1440, gamesPool: 64, dailyShare: 1, runMinutes: 20 });
-    expect(singleGame).toBeGreaterThan(allGames);
-    // Nonstop jedna hra vyjde zhruba stejně jako průměrný hráč (a ten spí).
-    expect(singleGame).toBeGreaterThan(6);
-  }, 120_000);
+  it('hraní nonstop má fyzikální strop: žádný limit, ale nejde to víc než čas', () => {
+    const everyMinute = xpAfterDays(
+      { daysPerWeek: 7, minutesPerDay: 1440, gamesPool: 64, dailyShare: 1, runMinutes: 20 }, 1, 1,
+    );
+    // Nejvyšší váha hry je 1,3: 1440 min × 10 XP × 1,3 plus jednorázové bonusy za 64 her.
+    const maxWeight = Math.max(...Object.values(GAME_XP).map((g) => g.weight));
+    expect(everyMinute).toBeLessThanOrEqual(1440 * 10 * maxWeight + 64 * 100 + 64 * 50);
+    // Za rok nonstop to nedá level 100 (13,8 milionu XP).
+    expect(levelAfter({ daysPerWeek: 7, minutesPerDay: 1440, gamesPool: 64, dailyShare: 1, runMinutes: 20 }, 365))
+      .toBeLessThan(100);
+  }, 60_000);
 
-  it('nejvíc XP za den je 700 a nic ho nepřekročí', () => {
-    expect(MAX_XP_PER_DAY).toBe(700);
-  });
-
-  it('nový hráč má level 2 hned první den, když si vyzkouší pár her', () => {
+  it('nový hráč má level 1 hned první den, když si vyzkouší pár her', () => {
     let total = 0;
-    let globalPosition = 0;
     // Čtyři nové hry po deseti minutách.
     for (const slug of ['sudoku', 'had', 'zdvojka', 'naklon']) {
       const ms = 10 * 60_000;
       const result = computeRunXp(
         { gameSlug: slug, mode: 'klasik', score: 50, claimedMs: ms, elapsedMs: ms, overlapMs: 0 },
-        { firstPlayDone: false, dailyModeDone: true, gameRawToday: 0, globalPositionToday: globalPosition },
+        { firstPlayDone: false, dailyModeDone: true },
       );
-      globalPosition += result.afterGameCap;
       total += result.awarded;
     }
-    expect(levelForXp(total)).toBeGreaterThanOrEqual(2);
-  });
-
-  it('maximální level je 100', () => {
-    expect(levelForXp(XP_TO_MAX_LEVEL)).toBe(MAX_LEVEL);
+    expect(total).toBeGreaterThan(xpForLevel(5));
+    expect(levelForXp(total)).toBeGreaterThanOrEqual(5);
   });
 });

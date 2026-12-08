@@ -237,11 +237,6 @@ export function createPostgresStore(options: { connectionString: string; schema?
         const done = await client.query(`select 1 from ${S}.xp_events where run_id::text = $1`, [scope.runId]);
         if ((done.rowCount ?? 0) > 0) return { duplicate: true, totalBefore, totalAfter: totalBefore };
 
-        const today = (await client.query(
-          `select game_slug, raw, capped from ${S}.xp_daily where user_id = $1 and day = $2`,
-          [userId, scope.day],
-        )).rows;
-        const gameRow = today.find((row) => row.game_slug === scope.gameSlug);
         const claimed = (await client.query(
           `select ref from ${S}.xp_claims where user_id = $1 and ref = any($2::text[])`,
           [userId, scope.claimRefs],
@@ -250,8 +245,6 @@ export function createPostgresStore(options: { connectionString: string; schema?
         const grant = decide({
           totalXp: totalBefore,
           creditedUntil: account.credited_ms == null ? null : Number(account.credited_ms),
-          gameRawToday: gameRow ? Number(gameRow.raw) : 0,
-          globalPositionToday: today.reduce((sum, row) => sum + Number(row.capped), 0),
           claimed: new Set(claimed),
         });
         if (!grant) return { duplicate: false, totalBefore, totalAfter: totalBefore };
@@ -262,13 +255,12 @@ export function createPostgresStore(options: { connectionString: string; schema?
           [userId, scope.runId, scope.gameSlug, scope.day, grant.raw, grant.awarded, JSON.stringify(grant.details)],
         );
         await client.query(
-          `insert into ${S}.xp_daily (user_id, day, game_slug, raw, capped, awarded)
-           values ($1, $2, $3, $4, $5, $6)
+          `insert into ${S}.xp_daily (user_id, day, game_slug, raw, awarded)
+           values ($1, $2, $3, $4, $5)
            on conflict (user_id, day, game_slug) do update
              set raw = ${S}.xp_daily.raw + excluded.raw,
-                 capped = ${S}.xp_daily.capped + excluded.capped,
                  awarded = ${S}.xp_daily.awarded + excluded.awarded`,
-          [userId, scope.day, scope.gameSlug, grant.raw, grant.capped, grant.awarded],
+          [userId, scope.day, scope.gameSlug, grant.raw, grant.awarded],
         );
         for (const ref of grant.claims) {
           await client.query(
@@ -291,14 +283,13 @@ export function createPostgresStore(options: { connectionString: string; schema?
     async xpSummary(userId, day): Promise<XpSummary> {
       const total = await pool.query(`select total_xp from ${S}.user_xp where user_id = $1`, [userId]);
       const today = await pool.query(
-        `select coalesce(sum(awarded), 0)::int as awarded, coalesce(sum(capped), 0) as position
+        `select coalesce(sum(awarded), 0)::int as awarded
            from ${S}.xp_daily where user_id = $1 and day = $2`,
         [userId, day],
       );
       return {
         totalXp: Number(total.rows[0]?.total_xp ?? 0),
         todayAwarded: today.rows[0]?.awarded ?? 0,
-        todayPosition: Number(today.rows[0]?.position ?? 0),
       };
     },
   };

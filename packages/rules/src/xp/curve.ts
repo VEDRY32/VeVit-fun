@@ -1,35 +1,57 @@
 /**
  * Křivka levelů.
  *
- * Úroveň 100 má trvat zhruba sedm let průměrného hraní (viz `AVERAGE_PLAYER`
- * v testu `calibration.test.ts`, který to hlídá). Křivka je mocninná:
- * první levely přijdou během prvních dnů, aby hráč hned viděl pokrok,
- * a pak se každý další natahuje.
+ * Každý hráč začíná na levelu 0. První level stojí 100 XP a každý další je
+ * o 10 % dražší než ten předchozí (cena levelu L = 100 · 1,1^(L−1),
+ * zaokrouhleno na celé XP). Strop levelů není: čím výš, tím je každý krok
+ * dražší, a právě to brání farmení — denní limit už neexistuje.
+ *
+ * Orientačně celkem XP: level 10 ≈ 1 600, level 25 ≈ 9 800, level 50 ≈ 116 000,
+ * level 100 ≈ 13,8 milionu.
  */
 
-export const MAX_LEVEL = 100;
+/** Cena prvního levelu v XP. */
+export const FIRST_LEVEL_COST = 100;
+/** O kolik je každý další level dražší (1,1 = o 10 %). */
+export const LEVEL_GROWTH = 1.1;
 
-/** Kolik XP je potřeba na level 100. Kalibruje ho test simulace. */
-export const XP_TO_MAX_LEVEL = 820_000;
+/** XP, které stojí přechod z levelu `level − 1` na `level` (level ≥ 1). */
+export function levelCost(level: number): number {
+  return Math.round(FIRST_LEVEL_COST * LEVEL_GROWTH ** (level - 1));
+}
 
-const EXPONENT = 1.6;
+/** `thresholds[n]` = kolik XP celkem je potřeba k levelu n. Roste podle potřeby. */
+const thresholds: number[] = [0];
 
-/** Kolik XP celkem je potřeba k dosažení levelu (level 1 = 0). */
+function extendTo(xp: number): void {
+  while ((thresholds[thresholds.length - 1] ?? 0) <= xp) {
+    thresholds.push((thresholds[thresholds.length - 1] ?? 0) + levelCost(thresholds.length));
+  }
+}
+
+/** Kolik XP celkem je potřeba k dosažení levelu (level 0 = 0). */
 export function xpForLevel(level: number): number {
-  if (level <= 1) return 0;
-  if (level >= MAX_LEVEL) return XP_TO_MAX_LEVEL;
-  return Math.round(XP_TO_MAX_LEVEL * ((level - 1) / (MAX_LEVEL - 1)) ** EXPONENT);
+  if (!(level >= 1)) return 0;
+  const target = Math.floor(level);
+  while (thresholds.length <= target) {
+    thresholds.push((thresholds[thresholds.length - 1] ?? 0) + levelCost(thresholds.length));
+  }
+  return thresholds[target] ?? 0;
 }
 
 /** Level hráče s daným počtem XP. */
 export function levelForXp(xp: number): number {
-  if (!(xp > 0)) return 1;
-  if (xp >= XP_TO_MAX_LEVEL) return MAX_LEVEL;
-  // Inverze křivky, pak oprava o zaokrouhlení.
-  let level = Math.floor(1 + (MAX_LEVEL - 1) * (xp / XP_TO_MAX_LEVEL) ** (1 / EXPONENT));
-  while (level < MAX_LEVEL && xpForLevel(level + 1) <= xp) level++;
-  while (level > 1 && xpForLevel(level) > xp) level--;
-  return level;
+  if (!(xp > 0) || !Number.isFinite(xp)) return 0;
+  extendTo(xp);
+  // Největší n, pro které je thresholds[n] <= xp (binární hledání).
+  let low = 0;
+  let high = thresholds.length - 1;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if ((thresholds[mid] ?? 0) <= xp) low = mid;
+    else high = mid - 1;
+  }
+  return low;
 }
 
 export interface LevelProgress {
@@ -37,27 +59,22 @@ export interface LevelProgress {
   xp: number;
   /** XP nasbírané v aktuálním levelu. */
   xpIntoLevel: number;
-  /** Kolik XP má aktuální level celkem (0 na maximu). */
+  /** Kolik XP stojí další level celkem. */
   xpForNext: number;
-  /** 0–1, kolik z aktuálního levelu je hotovo (1 na maximu). */
+  /** 0–1, kolik z cesty k dalšímu levelu je hotovo. */
   fraction: number;
-  maxed: boolean;
 }
 
 export function levelProgress(xp: number): LevelProgress {
-  const safe = Math.max(0, Math.floor(xp));
+  const safe = Number.isFinite(xp) ? Math.max(0, Math.floor(xp)) : 0;
   const level = levelForXp(safe);
-  if (level >= MAX_LEVEL) {
-    return { level, xp: safe, xpIntoLevel: 0, xpForNext: 0, fraction: 1, maxed: true };
-  }
   const floor = xpForLevel(level);
-  const span = xpForLevel(level + 1) - floor;
+  const span = levelCost(level + 1);
   return {
     level,
     xp: safe,
     xpIntoLevel: safe - floor,
     xpForNext: span,
     fraction: Math.min(1, (safe - floor) / span),
-    maxed: false,
   };
 }

@@ -8,7 +8,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import {
-  DAILY_MODE_ID, MAX_XP_PER_DAY, computeRunXp, levelProgress,
+  DAILY_MODE_ID, computeRunXp, levelProgress,
   type RunXpResult,
 } from '@vevit-games/rules/xp';
 import type { RunRecord, Store, UserRecord } from '../db/store.js';
@@ -30,9 +30,6 @@ export interface XpAward {
   fraction: number;
   xpIntoLevel: number;
   xpForNext: number;
-  maxed: boolean;
-  /** Utnul denní strop něco z vydělaného? */
-  capped: boolean;
   bonuses: { firstPlay: number; dailyMode: number };
   /** Proč běh XP nedal (jen když `awarded` je 0 z důvodu pravidel). */
   reason?: string;
@@ -40,7 +37,7 @@ export interface XpAward {
 
 const levelFields = (total: number) => {
   const p = levelProgress(total);
-  return { total: p.xp, level: p.level, fraction: p.fraction, xpIntoLevel: p.xpIntoLevel, xpForNext: p.xpForNext, maxed: p.maxed };
+  return { total: p.xp, level: p.level, fraction: p.fraction, xpIntoLevel: p.xpIntoLevel, xpForNext: p.xpForNext };
 };
 
 /**
@@ -76,8 +73,6 @@ export async function grantRunXp(
         {
           firstPlayDone: state.claimed.has(firstRef),
           dailyModeDone: state.claimed.has(dailyRef),
-          gameRawToday: state.gameRawToday,
-          globalPositionToday: state.globalPositionToday,
         },
       );
       if (!result.qualifies) return null;
@@ -86,7 +81,6 @@ export async function grantRunXp(
       if (result.consumed.dailyMode) claims.push(dailyRef);
       return {
         raw: result.raw,
-        capped: result.afterGameCap,
         awarded: result.awarded,
         details: { parts: result.parts, creditedMs: result.creditedMs, mode: run.mode },
         creditedUntil: now,
@@ -103,14 +97,13 @@ export async function grantRunXp(
     ...after,
     levelBefore: before,
     leveledUp: after.level > before,
-    capped: r?.capped ?? false,
     bonuses: { firstPlay: Math.floor(r?.parts.firstPlay ?? 0), dailyMode: Math.floor(r?.parts.dailyMode ?? 0) },
     ...(r && !r.qualifies && r.reason ? { reason: r.reason } : {}),
   };
 }
 
 export function registerXpRoutes(app: FastifyInstance, store: Store, now: () => number): void {
-  /** Stav hráče pro profil: level, postup a dnešní strop. */
+  /** Stav hráče pro profil: level, postup a dnešní zisk. */
   app.get('/api/xp/me', async (request, reply) => {
     const user = await userFromRequest(store, request.headers.cookie);
     // Host není chyba: 200, ať se v konzoli prohlížeče neobjevuje červená 401
@@ -120,12 +113,7 @@ export function registerXpRoutes(app: FastifyInstance, store: Store, now: () => 
     const summary = await store.xpSummary(user.id, pragueDay(now()));
     return reply.send({
       ...levelFields(summary.totalXp),
-      today: {
-        awarded: summary.todayAwarded,
-        max: MAX_XP_PER_DAY,
-        // Pozice na stropu: 1 = strop vyčerpán.
-        fraction: Math.min(1, summary.todayAwarded / MAX_XP_PER_DAY),
-      },
+      today: { awarded: summary.todayAwarded },
       dailyModeId: DAILY_MODE_ID,
     });
   });

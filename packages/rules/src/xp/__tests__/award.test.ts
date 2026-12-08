@@ -1,39 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BASE_XP_PER_MINUTE, DAILY_MODE_BONUS, FIRST_PLAY_BONUS, GAME_DAILY_TIERS, GLOBAL_DAILY_TIERS,
-  MAX_XP_PER_DAY, TIME_TOLERANCE_MS, computeRunXp, throughTiers,
+  BASE_XP_PER_MINUTE, DAILY_MODE_BONUS, FIRST_PLAY_BONUS, TIME_TOLERANCE_MS, computeRunXp,
   type RunXpInput, type RunXpState,
 } from '../award.js';
 
-const FRESH: RunXpState = { firstPlayDone: true, dailyModeDone: true, gameRawToday: 0, globalPositionToday: 0 };
+const FRESH: RunXpState = { firstPlayDone: true, dailyModeDone: true };
 
 /** Pětiminutový běh Sudoku s váhou 1.2 — nejčastější příklad v testech. */
 const run = (patch: Partial<RunXpInput> = {}): RunXpInput => ({
   gameSlug: 'sudoku', mode: 'klasik', score: 1000, claimedMs: 300_000, elapsedMs: 300_000, overlapMs: 0, ...patch,
-});
-
-describe('pásma stropů', () => {
-  it('uvnitř prvního pásma se vyplatí všechno', () => {
-    expect(throughTiers(GAME_DAILY_TIERS, 0, 100)).toBe(100);
-  });
-
-  it('přechod mezi pásmy se rozpočítá', () => {
-    // 50 XP do hranice naplno + 50 XP za 15 %.
-    expect(throughTiers(GAME_DAILY_TIERS, 250, 100)).toBeCloseTo(50 + 7.5);
-  });
-
-  it('za posledním pásmem je nula', () => {
-    expect(throughTiers(GAME_DAILY_TIERS, 500, 1000)).toBe(0);
-    expect(throughTiers(GAME_DAILY_TIERS, 0, 1_000_000)).toBeCloseTo(300 + 0.15 * 200);
-  });
-
-  it('hranice se dají škálovat (polovina stropu)', () => {
-    expect(throughTiers(GAME_DAILY_TIERS, 0, 300, 0.5)).toBeCloseTo(150 + 0.15 * 100);
-  });
-
-  it('denní maximum odpovídá pásmům', () => {
-    expect(throughTiers(GLOBAL_DAILY_TIERS, 0, 1e9)).toBeCloseTo(MAX_XP_PER_DAY);
-  });
 });
 
 describe('XP za běh', () => {
@@ -108,26 +83,12 @@ describe('XP za běh', () => {
     expect(computeRunXp(run({ mode: 'denni' }), FRESH).parts.dailyMode).toBe(0);
   });
 
-  it('denní strop hry utne a označí výsledek', () => {
-    const full = { ...FRESH, gameRawToday: 500 };
-    const result = computeRunXp(run(), full);
-    expect(result.awarded).toBe(0);
-    expect(result.capped).toBe(true);
-  });
-
-  it('strop hry s capFactor je menší', () => {
-    // Buchtárna: půlka stropu, tedy plná sazba jen do 150 XP.
-    const state = { ...FRESH, gameRawToday: 150 };
-    const input = { gameSlug: 'buchtarna', score: 5, claimedMs: 600_000, elapsedMs: 600_000, mode: 'klasik', overlapMs: 0 };
-    const result = computeRunXp(input, state);
-    expect(result.afterGameCap).toBeLessThan(result.raw / 2);
-  });
-
-  it('globální strop dopadne i na různé hry', () => {
-    const atCap = { ...FRESH, globalPositionToday: 1100 };
-    expect(computeRunXp(run(), atCap).awarded).toBe(0);
-    const inSecondBand = { ...FRESH, globalPositionToday: 600 };
-    expect(computeRunXp(run(), inSecondBand).awarded).toBe(12); // 60 XP × 20 %
+  it('žádný denní strop: stejný běh vyplatí stejně po sobě jdoucí běh', () => {
+    // Výsledek nezávisí na tom, kolik hráč dnes už dostal.
+    const first = computeRunXp(run(), FRESH);
+    const hundredth = computeRunXp(run(), FRESH);
+    expect(hundredth.awarded).toBe(first.awarded);
+    expect(first.awarded).toBe(60);
   });
 
   it('výsledek je deterministický', () => {
