@@ -42,7 +42,15 @@ async function harness(factory: StoreFactory, nickname = 'Farmář'): Promise<Ha
       expect(start.statusCode, start.body).toBe(200);
       const { runId } = start.json() as { runId: string };
       await setCreatedAt(runId, clock.now);
-      clock.now += minutes * MIN;
+      // Hráč hraje, takže se průběžně ozývá — jinak by ho po 20 minutách server vzdal.
+      let left = minutes * MIN;
+      while (left > 0) {
+        const step = Math.min(left, 19 * MIN);
+        clock.now += step;
+        left -= step;
+        // Poslední úsek ping nepotřebuje, odeslání samo ukončí partii. Pingů je málo kvůli omezovači.
+        if (left > 0) await app.inject({ method: 'POST', url: '/api/runs/ping', headers: { cookie }, payload: { runId } });
+      }
       const response = await app.inject({
         method: 'POST', url: '/api/runs/submit', headers: { cookie },
         payload: { runId, score, durationMs: claimMinutes * MIN },
@@ -79,6 +87,33 @@ function suite(name: string, factory: StoreFactory): void {
       const second = await h.play({ game: 'sudoku', minutes: 5 });
       expect(second.body.xp.awarded).toBe(60);
       expect(second.body.xp.bonuses.firstPlay).toBe(0);
+    });
+
+    it('20 minut bez aktivity = prohra bez skóre a bez XP', async () => {
+      const start = await h.app.inject({ method: 'POST', url: '/api/runs/start', headers: { cookie: h.cookie }, payload: { gameSlug: 'sudoku', mode: 'klasik' } });
+      const { runId } = start.json() as { runId: string };
+      h.clock.now += 21 * MIN;
+      const r = await h.app.inject({
+        method: 'POST', url: '/api/runs/submit', headers: { cookie: h.cookie },
+        payload: { runId, score: 900, durationMs: 21 * MIN },
+      });
+      expect(r.json().accepted).toBe(false);
+      expect(r.json().xp).toBeUndefined();
+      expect((await h.store.getRun(runId))?.status).toBe('rejected');
+      expect(await total()).toBe(0);
+    });
+
+    it('znamení života drží partii naživu a neoživí už prohranou', async () => {
+      const start = await h.app.inject({ method: 'POST', url: '/api/runs/start', headers: { cookie: h.cookie }, payload: { gameSlug: 'sudoku', mode: 'klasik' } });
+      const { runId } = start.json() as { runId: string };
+      const ping = () => h.app.inject({ method: 'POST', url: '/api/runs/ping', headers: { cookie: h.cookie }, payload: { runId } });
+      h.clock.now += 15 * MIN;
+      expect((await ping()).json().alive).toBe(true);
+      h.clock.now += 15 * MIN;
+      expect((await ping()).json().alive).toBe(true);
+      h.clock.now += 25 * MIN;
+      expect((await ping()).json().alive).toBe(false);
+      expect((await h.store.getRun(runId))?.status).toBe('rejected');
     });
 
     it('hostovi stav XP neprozradí', async () => {
@@ -248,7 +283,7 @@ suite('paměť', memory);
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 if (databaseUrl) {
-  const migrations = ['0001_games_schema.sql', '0002_xp.sql'].map((file) =>
+  const migrations = ['0001_games_schema.sql', '0002_xp.sql', '0003_run_activity.sql'].map((file) =>
     readFileSync(fileURLToPath(new URL(`../../migrations/${file}`, import.meta.url)), 'utf8'));
 
   const postgres: StoreFactory = async () => {

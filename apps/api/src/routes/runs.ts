@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { validateRun, REPLAYABLE } from '@vevit-games/rules';
-import type { RunRecord, Store, UserRecord } from '../db/store.js';
+import { RUN_IDLE_MS, lastActivity, type RunRecord, type Store, type UserRecord } from '../db/store.js';
 import { userFromRequest } from '../auth/session.js';
 import { KNOWN_GAMES } from '@vevit-games/rules/xp';
 import { grantRunXp, type XpAward } from './xp.js';
@@ -126,6 +126,23 @@ export function registerRunRoutes(app: FastifyInstance, store: Store, now: () =>
     return reply.send({ abandoned: done });
   });
 
+  /** Hráč v běhu něco dělá (klik, klávesa). Bez toho se běh po 20 minutách bere jako prohraný. */
+  app.post('/api/runs/ping', async (request, reply) => {
+    const body = (request.body ?? {}) as { runId?: string };
+    if (!body.runId) return reply.code(400).send({ error: 'Chybí runId.' });
+    const user = await userFromRequest(store, request.headers.cookie);
+    if (!user) return reply.code(401).send({ error: 'Chybí přihlášení.' });
+    const run = await store.getRun(body.runId);
+    // Běh, který už nečinnost uzavřela, znamení života neoživí.
+    if (run && run.userId === user.id && run.status === 'pending' && now() - lastActivity(run) > RUN_IDLE_MS) {
+      await store.finishRun(run.id, {
+        score: 0, durationMs: 0, status: 'rejected', rejectReason: 'Prohra: nečinnost.',
+      });
+      return reply.send({ alive: false });
+    }
+    return reply.send({ alive: await store.touchRun(body.runId, user.id, now()) });
+  });
+
   app.post('/api/runs/submit', async (request, reply) => {
     const body = (request.body ?? {}) as SubmitBody;
     if (!body.runId || typeof body.score !== 'number' || typeof body.durationMs !== 'number') {
@@ -147,6 +164,17 @@ export function registerRunRoutes(app: FastifyInstance, store: Store, now: () =>
     }
     if (run.status !== 'pending') {
       return reply.code(409).send({ error: 'Tenhle běh je už uzavřený.' });
+    }
+
+    // Hráč se 20 minut neozval: partie se bere jako prohraná, bez skóre i XP.
+    if (now() - lastActivity(run) > RUN_IDLE_MS) {
+      await store.finishRun(run.id, {
+        score: 0, durationMs: body.durationMs, status: 'rejected', rejectReason: 'Prohra: nečinnost.',
+      });
+      return reply.send({
+        accepted: false, personalBest: false,
+        reason: 'Partie se po 20 minutách nečinnosti bere jako prohraná.',
+      });
     }
 
     let replay: Uint8Array | undefined;

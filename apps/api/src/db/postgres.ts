@@ -10,7 +10,7 @@
 import pg from 'pg';
 import { GAME_XP } from '@vevit-games/rules/xp';
 import {
-  RUN_TTL_MS,
+  RUN_IDLE_MS,
   type LeaderboardRow, type Period, type RunRecord, type Store, type UserRecord,
   type XpGrant, type XpOutcome, type XpScope, type XpState, type XpSummary,
 } from './store.js';
@@ -69,6 +69,7 @@ export function createPostgresStore(options: { connectionString: string; schema?
     status: row.status as RunRecord['status'],
     rejectReason: (row.reject_reason as string | null) ?? undefined,
     createdAt: new Date(row.created_at as string | Date).getTime(),
+    lastSeenAt: row.last_seen_at ? new Date(row.last_seen_at as string | Date).getTime() : undefined,
   });
 
   return {
@@ -113,10 +114,10 @@ export function createPostgresStore(options: { connectionString: string; schema?
         // Opuštěné běhy po vypršení uzavřít, jinak by unikátní index držel
         // hráče venku z hodnocených běhů navždy.
         await client.query(
-          `update ${S}.score_runs set status = 'rejected', reject_reason = 'Vypršel.'
+          `update ${S}.score_runs set status = 'rejected', reject_reason = 'Prohra: nečinnost.'
             where user_id = $1 and game_slug = $2 and mode = $3 and status = 'pending'
-              and created_at < now() - ($4 || ' milliseconds')::interval`,
-          [run.userId, run.gameSlug, run.mode, String(RUN_TTL_MS)],
+              and coalesce(last_seen_at, created_at) < now() - ($4 || ' milliseconds')::interval`,
+          [run.userId, run.gameSlug, run.mode, String(RUN_IDLE_MS)],
         );
         const category = (GAME_XP[run.gameSlug] ? 'hra' : 'neznama');
         await client.query(
@@ -149,10 +150,19 @@ export function createPostgresStore(options: { connectionString: string; schema?
       const { rows } = await pool.query(
         `select count(*)::int as n from ${S}.score_runs
           where user_id = $1 and game_slug = $2 and mode = $3 and status = 'pending'
-            and created_at >= now() - ($4 || ' milliseconds')::interval`,
-        [userId, gameSlug, mode, String(RUN_TTL_MS)],
+            and coalesce(last_seen_at, created_at) >= now() - ($4 || ' milliseconds')::interval`,
+        [userId, gameSlug, mode, String(RUN_IDLE_MS)],
       );
       return rows[0]?.n ?? 0;
+    },
+
+    async touchRun(id, userId, at) {
+      const { rowCount } = await pool.query(
+        `update ${S}.score_runs set last_seen_at = greatest(coalesce(last_seen_at, to_timestamp(0)), to_timestamp($3 / 1000.0))
+          where id::text = $1 and user_id = $2 and status = 'pending'`,
+        [id, userId, at],
+      );
+      return (rowCount ?? 0) > 0;
     },
 
     async abandonRun(id, userId) {

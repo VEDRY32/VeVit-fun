@@ -365,6 +365,8 @@ Ledger je tabulka `games.xp_events` (jeden řádek na běh, `run_id`
 unikátní), `games.user_xp.total_xp` je z ní odvozený součet. Klient XP
 nikdy neposílá a nemůže je ovlivnit jinak než odehráním běhu.
 
-Neřešeno: **víc účtů jednoho člověka**. Vyřeší až produkční přihlášení.
-Do té doby je přihlášení jen vývojové (`POST /api/auth/dev`, v produkci
-vypnuté), protože smlouva se SSO vevit.cz v repu není.
+Neřešeno: **víc účtů jednoho člověka** (zatím vědomě odložené).
+Produkční přihlášení: ticket z vevit.cz (`/account/api/games-sso`) vyměněný
+na `GET /api/auth/sso`, viz `docs/XP.md`. Vývojové přihlášení
+(`POST /api/auth/dev`) je v produkci vypnuté.
+Nečinnost: 20 minut bez aktivity hráče = prohra bez skóre a bez XP.

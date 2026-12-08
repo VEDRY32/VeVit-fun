@@ -297,5 +297,9 @@ Testy: 33 testů API proti paměti i skutečnému Postgresu (`TEST_DATABASE_URL`
 simulace kalibrace v portálu. Piškvorky, Čtyři v řadě a Odpal teď odesílají
 výsledek (dřív ho jen hlásily portálu).
 
-Zbývá: produkční přihlášení (SSO vevit.cz), aplikace migrace 0002 na ostrou
-databázi, ochrana proti víc účtům jednoho člověka.
+Hotovo navíc: SSO z vevit.cz (ticket, `GET /api/auth/sso`; vydávací cesta je
+ve vevit-web-app `src/app/account/api/games-sso/route.ts`), pravidlo „20 minut
+bez aktivity = prohra“ (`/api/runs/ping`, migrace 0003).
+
+Zbývá: nasadit migraci 0003 a nastavit `GAMES_SSO_SECRET` na obou stranách
+(vevit.cz i API her), ochrana proti víc účtům jednoho člověka (odloženo).

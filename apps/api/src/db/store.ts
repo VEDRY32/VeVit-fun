@@ -23,6 +23,8 @@ export interface RunRecord {
   status: 'pending' | 'validated' | 'rejected' | 'flagged';
   rejectReason?: string;
   createdAt: number;
+  /** Poslední známá aktivita hráče v běhu (ms od epochy). */
+  lastSeenAt?: number;
 }
 
 export interface LeaderboardRow {
@@ -34,8 +36,15 @@ export interface LeaderboardRow {
 
 export type Period = 'dnes' | 'tyden' | 'navzdy';
 
-/** Jak dlouho smí hodnocený běh čekat na odeslání, než ho server přestane počítat. */
-export const RUN_TTL_MS = 90 * 60_000;
+/**
+ * Jak dlouho smí hráč v hodnoceném běhu nic neudělat. Pak se běh bere jako
+ * prohraný: server ho uzavře bez skóre a bez XP.
+ */
+export const RUN_IDLE_MS = 20 * 60_000;
+
+/** Kdy naposledy o běhu víme, že hráč hraje. */
+export const lastActivity = (run: Pick<RunRecord, 'createdAt' | 'lastSeenAt'>): number =>
+  run.lastSeenAt ?? run.createdAt;
 
 // --- XP (D-021) ------------------------------------------------------------
 
@@ -100,9 +109,11 @@ export interface Store {
   finishRun(id: string, patch: Pick<RunRecord, 'score' | 'durationMs' | 'status' | 'rejectReason'>): Promise<void>;
   /**
    * Počet čekajících běhů hráče v dané hře — brání hromadění seedů.
-   * Běhy starší než `RUN_TTL_MS` se nepočítají (opuštěná hra).
+   * Běhy bez aktivity déle než `RUN_IDLE_MS` se nepočítají (prohrané).
    */
   countPendingRuns(userId: string, gameSlug: string, mode: string): Promise<number>;
+  /** Hráč v běhu něco dělá — posune hranici nečinnosti. Cizí nebo uzavřený běh se nedotkne. */
+  touchRun(id: string, userId: string, at: number): Promise<boolean>;
   /** Opuštěný běh uzavře, aby hráč mohl začít nový. Cizí běh se nedotkne. */
   abandonRun(id: string, userId: string): Promise<boolean>;
   leaderboard(gameSlug: string, mode: string, period: Period, limit: number): Promise<LeaderboardRow[]>;
@@ -187,12 +198,19 @@ export function createMemoryStore(): Store {
       for (const run of runs.values()) {
         if (
           run.userId === userId && run.gameSlug === gameSlug && run.mode === mode
-          && run.status === 'pending' && Date.now() - run.createdAt < RUN_TTL_MS
+          && run.status === 'pending' && Date.now() - lastActivity(run) < RUN_IDLE_MS
         ) {
           count++;
         }
       }
       return count;
+    },
+
+    async touchRun(id, userId, at) {
+      const run = runs.get(id);
+      if (!run || run.userId !== userId || run.status !== 'pending') return false;
+      run.lastSeenAt = Math.max(run.lastSeenAt ?? 0, at);
+      return true;
     },
 
     async abandonRun(id, userId) {

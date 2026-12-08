@@ -91,6 +91,7 @@ const STRINGS: Record<string, LocalizedText> = {
     cs: 'XP se připisují jen přihlášeným hráčům. Hrát můžeš i bez účtu, ale zkušenosti ti nepřibudou.',
     en: 'XP is only earned when logged in. You can play without an account, but you will not gain experience.',
   },
+  'xp.login': { cs: 'Přihlásit přes VeVit', en: 'Sign in with VeVit' },
   'xp.devLogin': { cs: 'Vývojové přihlášení', en: 'Dev login' },
   'xp.nickname': { cs: 'Přezdívka', en: 'Nickname' },
   'profile.bestStreak': { cs: 'Nejdelší série', en: 'Best streak' },

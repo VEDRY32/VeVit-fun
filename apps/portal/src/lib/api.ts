@@ -62,6 +62,40 @@ function rememberPending(runId: string | null): void {
   } catch { /* nevadí */ }
 }
 
+const PING_EVERY_MS = 60_000;
+let lastInput = 0;
+let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * Znamení života pro server: co minutu, ale jen když hráč opravdu něco
+ * udělal (klik, klávesa, dotek). Otevřená karta bez ovládání se nepočítá —
+ * po 20 minutách bez pingu server partii uzavře jako prohranou.
+ */
+function startPinging(runId: string | null): void {
+  stopPinging();
+  if (!runId || typeof window === 'undefined') return;
+  lastInput = Date.now();
+  const mark = (): void => { lastInput = Date.now(); };
+  const events = ['pointerdown', 'keydown', 'touchstart'] as const;
+  for (const name of events) window.addEventListener(name, mark, { passive: true });
+  let sentAt = Date.now();
+  pingTimer = setInterval(() => {
+    if (lastInput <= sentAt) return;
+    sentAt = Date.now();
+    void request('/runs/ping', { method: 'POST', body: JSON.stringify({ runId }) });
+  }, PING_EVERY_MS);
+  stopPingListeners = () => { for (const name of events) window.removeEventListener(name, mark); };
+}
+
+let stopPingListeners: (() => void) | null = null;
+
+function stopPinging(): void {
+  if (pingTimer) clearInterval(pingTimer);
+  pingTimer = null;
+  stopPingListeners?.();
+  stopPingListeners = null;
+}
+
 export function createScoreApi(
   slug: string,
   storage: GameStorage,
@@ -82,6 +116,7 @@ export function createScoreApi(
         ? { runId: result.runId, seed: result.seed }
         : { runId: null, seed: localSeed(slug, mode) };
       rememberPending(handle.runId);
+      startPinging(handle.runId);
       return handle;
     },
 
@@ -118,6 +153,7 @@ export function createScoreApi(
         return offline;
       }
       rememberPending(null);
+      stopPinging();
       const merged = { ...response, personalBest: response.personalBest || personalBest };
       onResponse?.(merged);
       return merged;

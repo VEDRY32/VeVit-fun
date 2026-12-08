@@ -44,8 +44,36 @@ Vrstvy, které se doplňují:
 | Označený / zamítnutý běh | podvržené skóre (viz sanity limity v `runs.ts`) |
 
 Nezvládá to **víc účtů jednoho člověka** — každý účet má vlastní stropy.
-Řeší se až s produkčním přihlášením (SSO vevit.cz), kde bude jeden člověk
-= jeden účet.
+Zatím se neřeší.
+
+## Nečinnost: 20 minut = prohra
+
+Klient posílá `POST /api/runs/ping` jednou za minutu, ale jen když hráč
+v mezidobí něco udělal (klik, klávesa, dotek). Otevřená karta bez ovládání
+se nepočítá. Když od poslední aktivity uplyne víc než 20 minut:
+
+- odeslání výsledku se vezme jako prohra: běh se uzavře bez skóre, bez zápisu
+  do žebříčku a **bez XP**,
+- pozdní ping prohraný běh neoživí,
+- další start hry slot uvolní (běh se uzavře jako „Prohra: nečinnost“).
+
+Migrace `0003_run_activity.sql` přidá `score_runs.last_seen_at`. Bez ní
+(`last_seen_at` chybí) API selže při pingu — nasadit migraci dřív než API.
+
+## Přihlášení přes vevit.cz
+
+Cookie `__Host-vvsession` se mezi doménami nepřenese, proto:
+
+1. portál odkáže na `https://www.vevit.cz/account/api/games-sso`,
+2. vevit.cz (přihlášenému) vydá ticket `base64url(JSON{uid,nick,exp,n}).HMAC`
+   a přesměruje na `GAMES_URL/api/auth/sso?ticket=…` (nepřihlášeného pošle na
+   `/account/login`),
+3. API her ticket ověří (podpis, platnost 60 s, jednorázový), založí hráče
+   `vevit:<uid>` a nastaví cookie `__Host-vvfsession`.
+
+Obě strany sdílejí `GAMES_SSO_SECRET` (aspoň 32 znaků). Bez něj je SSO
+vypnuté a v produkci nejde přihlásit nikdo. Přezdívku z webu proženeme
+filtrem her; když neprojde, hráč dostane `Hráč xxxx`.
 
 ## Kalibrace
 
