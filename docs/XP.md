@@ -64,12 +64,17 @@ Migrace `0003_run_activity.sql` přidá `score_runs.last_seen_at`. Bez ní
 
 Cookie `__Host-vvsession` se mezi doménami nepřenese, proto:
 
-1. portál odkáže na `https://www.vevit.cz/account/api/games-sso`,
-2. vevit.cz (přihlášenému) vydá ticket `base64url(JSON{uid,nick,exp,n}).HMAC`
-   a přesměruje na `GAMES_URL/api/auth/sso?ticket=…` (nepřihlášeného pošle na
-   `/account/login`),
-3. API her ticket ověří (podpis, platnost 60 s, jednorázový), založí hráče
-   `vevit:<uid>` a nastaví cookie `__Host-vvfsession`.
+1. portál odkáže na `/api/auth/sso/start`; API uloží náhodný `state` do cookie
+   `__Host-vvfstate` (10 min) a přesměruje na `…/account/api/games-sso?state=…`,
+2. vevit.cz (přihlášenému) vydá ticket `base64url(JSON{uid,nick,exp,n,s}).HMAC`,
+   kde `s` je ten `state`, a přesměruje na `GAMES_URL/api/auth/sso?ticket=…`
+   (nepřihlášeného pošle na `/account/login`),
+3. API her ticket ověří (podpis, platnost 60 s, jednorázový) a hlavně že `s`
+   odpovídá cookie z prohlížeče, který přihlášení začal. Pak založí hráče
+   `vevit:<uid>`, nastaví `__Host-vvfsession` a state cookie smaže.
+
+Vazba na prohlížeč brání podstrčení cizího ticketu (login CSRF) a znehodnotí
+ukradený ticket i v jiném procesu API. Adresa s ticketem se do logů neukládá.
 
 Obě strany sdílejí `GAMES_SSO_SECRET` (aspoň 32 znaků). Bez něj je SSO
 vypnuté a v produkci nejde přihlásit nikdo. Přezdívku z webu proženeme

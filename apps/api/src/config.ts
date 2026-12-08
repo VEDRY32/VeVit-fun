@@ -21,8 +21,11 @@ export const config = {
   // musí shodit start, ne tiše oslabit podpisy.
   sessionSecret: isProduction ? required('SESSION_SECRET') : (process.env.SESSION_SECRET ?? 'vyvojove-tajemstvi'),
   sessionCookie: process.env.SESSION_COOKIE ?? '__Host-vvfsession',
+  ssoStateCookie: '__Host-vvfstate',
   /** Sdílené tajemství s vevit.cz: jím se podepisují přihlašovací tickety. */
   ssoSecret: process.env.GAMES_SSO_SECRET ?? '',
+  /** Kde vevit.cz vydává tickety. */
+  ssoIssuerUrl: process.env.GAMES_SSO_ISSUER_URL ?? 'https://www.vevit.cz/account/api/games-sso',
   /** Kam se hráč vrátí po přihlášení. */
   portalUrl: process.env.PORTAL_URL ?? '/',
   sessionTtlDays: Number(process.env.SESSION_TTL_DAYS ?? 30),

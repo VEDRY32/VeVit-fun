@@ -51,7 +51,18 @@ export interface ServerOptions {
 export function buildServer(store: Store = defaultStore(), options: ServerOptions = {}) {
   const now = options.now ?? Date.now;
   const app = Fastify({
-    logger: config.isProduction ? true : { transport: undefined },
+    // Ticket z přihlášení je v adrese požadavku, do logů nepatří.
+    logger: {
+      ...(config.isProduction ? {} : { transport: undefined }),
+      serializers: {
+        req: (request) => ({
+          method: request.method,
+          url: request.url?.split('?')[0],
+          host: request.host,
+          remoteAddress: request.ip,
+        }),
+      },
+    },
     // Chrání proti zahlcení tělem požadavku.
     bodyLimit: 1024 * 1024,
     trustProxy: true,

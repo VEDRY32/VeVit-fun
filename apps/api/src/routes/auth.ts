@@ -11,7 +11,9 @@ import { config } from '../config.js';
 import type { Store } from '../db/store.js';
 import { createSessionToken, hashToken, sessionCookieHeader } from '../auth/session.js';
 import { validateNickname } from '../nickname.js';
-import { createTicketLedger, verifyTicket } from '../auth/sso.js';
+import { createTicketLedger, verifyTicket, STATE_PATTERN } from '../auth/sso.js';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { parseCookie } from '../auth/session.js';
 
 /** Přezdívka z vevit.cz, kterou náš filtr nepustí, se nahradí neutrální. */
 function nicknameFromSite(raw: string, uid: string): string {
@@ -21,11 +23,33 @@ function nicknameFromSite(raw: string, uid: string): string {
 
 export function registerAuthRoutes(app: FastifyInstance, store: Store, now: () => number = Date.now): void {
   if (config.ssoSecret) {
+    const stateCookie = (value: string, maxAge: number): string =>
+      `${config.ssoStateCookie}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+
+    // Začátek přihlášení: zapamatuje si prohlížeč a pošle ho do vevit.cz.
+    app.get('/api/auth/sso/start', async (_request, reply) => {
+      const state = randomBytes(18).toString('base64url');
+      const target = new URL(config.ssoIssuerUrl);
+      target.searchParams.set('state', state);
+      reply.header('set-cookie', stateCookie(state, 600));
+      return reply.redirect(target.toString(), 302);
+    });
+
     const firstUse = createTicketLedger();
+
+    // Ticket se pamatuje i v paměti procesu (druhá pojistka). Hlavní ochranou
+    // proti opakování je state cookie: po použití se maže, takže ukradený
+    // ticket nejde použít ani v jiném procesu.
     app.get<{ Querystring: { ticket?: string } }>('/api/auth/sso', async (request, reply) => {
       const result = verifyTicket(request.query.ticket ?? '', config.ssoSecret, now());
-      if (!result.ok || !firstUse(result.claims.n, result.claims.exp, now())) {
-        request.log.warn({ reason: result.ok ? 'znovu' : result.reason }, 'SSO ticket odmítnut');
+      const cookieState = parseCookie(request.headers.cookie, config.ssoStateCookie) ?? '';
+      // Stav ve ticketu musí odpovídat cookie prohlížeče, který přihlášení zahájil.
+      const sameBrowser = result.ok && STATE_PATTERN.test(cookieState)
+        && cookieState.length === result.claims.s.length
+        && timingSafeEqual(Buffer.from(cookieState), Buffer.from(result.claims.s));
+      if (!result.ok || !sameBrowser || !firstUse(result.claims.n, result.claims.exp, now())) {
+        request.log.warn({ reason: !result.ok ? result.reason : !sameBrowser ? 'prohlizec' : 'znovu' }, 'SSO ticket odmítnut');
+        reply.header('set-cookie', stateCookie('', 0));
         return reply.code(401).send({ error: 'Přihlášení se nepodařilo. Zkus to znovu z vevit.cz.' });
       }
       const { uid, nick } = result.claims;
@@ -33,7 +57,7 @@ export function registerAuthRoutes(app: FastifyInstance, store: Store, now: () =
       await store.upsertUser({ id, nickname: nicknameFromSite(nick, uid), role: 'player' });
       const token = createSessionToken();
       await store.createSession(hashToken(token), id, now() + config.sessionTtlDays * 86_400_000);
-      reply.header('set-cookie', sessionCookieHeader(token));
+      reply.header('set-cookie', [sessionCookieHeader(token), stateCookie('', 0)]);
       return reply.redirect(config.portalUrl, 302);
     });
   }

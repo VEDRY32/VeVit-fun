@@ -28,7 +28,7 @@ function XpCard({ i18n }: { i18n: I18n }): JSX.Element {
       <section className="xp-karta">
         <p className="xp-karta__dnes">{i18n.t('xp.guest')}</p>
         {!import.meta.env.DEV && (
-          <a className="tlacitko" href={import.meta.env.VITE_SSO_URL ?? 'https://www.vevit.cz/account/api/games-sso'}>
+          <a className="tlacitko" href={'/api/auth/sso/start'}>
             {i18n.t('xp.login')}
           </a>
         )}

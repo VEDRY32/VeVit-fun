@@ -24,14 +24,19 @@ beforeAll(async () => {
   } as Mods;
 });
 
-const claims = (patch: Partial<{ uid: string; nick: string; exp: number; n: string }> = {}) => ({
-  uid: '3f2b8f4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', nick: 'Eva', exp: NOW + 30_000, n: 'nonce-1', ...patch,
+const STATE = 'stav-prohlizece-0123456789';
+const claims = (patch: Partial<{ uid: string; nick: string; exp: number; n: string; s: string }> = {}) => ({
+  uid: '3f2b8f4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', nick: 'Eva', exp: NOW + 30_000, n: 'nonce-1', s: STATE, ...patch,
 });
 
 describe('SSO z vevit.cz', () => {
-  const login = async (ticket: string, store = m.createMemoryStore()) => {
+  const login = async (ticket: string, store = m.createMemoryStore(), cookieState: string | null = STATE) => {
     const app = m.buildServer(store, { now: () => NOW });
-    const r = await app.inject({ method: 'GET', url: `/api/auth/sso?ticket=${encodeURIComponent(ticket)}` });
+    const r = await app.inject({
+      method: 'GET',
+      url: `/api/auth/sso?ticket=${encodeURIComponent(ticket)}`,
+      headers: cookieState ? { cookie: `__Host-vvfstate=${cookieState}` } : {},
+    });
     return { r, app, store };
   };
 
@@ -50,8 +55,9 @@ describe('SSO z vevit.cz', () => {
     const app = m.buildServer(store, { now: () => NOW });
     const ticket = m.createTicket(claims(), SECRET);
     const url = `/api/auth/sso?ticket=${encodeURIComponent(ticket)}`;
-    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(302);
-    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
+    const headers = { cookie: `__Host-vvfstate=${STATE}` };
+    expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(302);
+    expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(401);
   });
 
   it('ticket s cizím podpisem nebo upraveným obsahem neprojde', async () => {
@@ -61,6 +67,27 @@ describe('SSO z vevit.cz', () => {
     const forged = Buffer.from(JSON.stringify({ ...claims({ n: 'b' }), uid: 'jiny-ucet-12345' })).toString('base64url');
     expect(forged).not.toBe(body);
     expect((await login(`${forged}.${sig}`)).r.statusCode).toBe(401);
+  });
+
+  it('ticket bez state cookie nebo s cizím state neprojde (login CSRF)', async () => {
+    const ticket = m.createTicket(claims({ n: 'x1' }), SECRET);
+    expect((await login(ticket, m.createMemoryStore(), null)).r.statusCode).toBe(401);
+    expect((await login(m.createTicket(claims({ n: 'x2' }), SECRET), m.createMemoryStore(), 'jiny-stav-jiny-stav-123456')).r.statusCode).toBe(401);
+  });
+
+  it('po úspěšném přihlášení se state cookie smaže', async () => {
+    const { r } = await login(m.createTicket(claims({ n: 'x3' }), SECRET));
+    const cookies = ([] as string[]).concat(r.headers['set-cookie'] as string | string[]);
+    expect(cookies.some((c) => c.startsWith('__Host-vvfstate=;') && c.includes('Max-Age=0'))).toBe(true);
+  });
+
+  it('začátek přihlášení uloží state a pošle hráče na vevit.cz', async () => {
+    const app = m.buildServer(m.createMemoryStore(), { now: () => NOW });
+    const r = await app.inject({ method: 'GET', url: '/api/auth/sso/start' });
+    expect(r.statusCode).toBe(302);
+    const state = new URL(String(r.headers.location)).searchParams.get('state');
+    expect(state).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+    expect(String(r.headers['set-cookie'])).toContain(`__Host-vvfstate=${state}`);
   });
 
   it('prošlý ticket a ticket s příliš dlouhou platností neprojdou', async () => {
