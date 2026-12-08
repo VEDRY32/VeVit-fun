@@ -10,6 +10,9 @@ import Fastify from 'fastify';
 import { createRng } from '@vevit-games/engine/core';
 import { config } from './config.js';
 import { createMemoryStore, type Store } from './db/store.js';
+import { createPostgresStore } from './db/postgres.js';
+import { registerXpRoutes } from './routes/xp.js';
+import { registerAuthRoutes } from './routes/auth.js';
 import { registerRunRoutes } from './routes/runs.js';
 import { registerDailyRoutes } from './routes/daily.js';
 import { registerLeaderboardRoutes } from './routes/leaderboards.js';
@@ -34,7 +37,19 @@ function createRateLimiter(limit: number, windowMs: number) {
   };
 }
 
-export function buildServer(store: Store = createMemoryStore()) {
+/** Postgres, když je nastavená `DATABASE_URL`, jinak paměť (vývoj, testy). */
+function defaultStore(): Store {
+  if (!config.databaseUrl) return createMemoryStore();
+  return createPostgresStore({ connectionString: config.databaseUrl, schema: config.schema });
+}
+
+export interface ServerOptions {
+  /** Hodiny serveru; testy je podstrčí, aby šly zkoušet změny dne. */
+  now?: () => number;
+}
+
+export function buildServer(store: Store = defaultStore(), options: ServerOptions = {}) {
+  const now = options.now ?? Date.now;
   const app = Fastify({
     logger: config.isProduction ? true : { transport: undefined },
     // Chrání proti zahlcení tělem požadavku.
@@ -73,7 +88,9 @@ export function buildServer(store: Store = createMemoryStore()) {
 
   app.get('/api/online', async () => ({}));
 
-  registerRunRoutes(app, store);
+  registerRunRoutes(app, store, now);
+  registerXpRoutes(app, store, now);
+  registerAuthRoutes(app, store);
   registerDailyRoutes(app, store);
   registerLeaderboardRoutes(app, store);
 
@@ -103,6 +120,11 @@ export function buildServer(store: Store = createMemoryStore()) {
     const check = validateNickname(request.body?.nickname ?? '');
     if (!check.ok) return reply.code(400).send({ error: check.reason });
     return reply.send({ nickname: check.value });
+  });
+
+  app.addHook('onClose', async () => {
+    const closable = store as Store & { close?: () => Promise<void> };
+    await closable.close?.();
   });
 
   app.setNotFoundHandler(async (_request, reply) =>

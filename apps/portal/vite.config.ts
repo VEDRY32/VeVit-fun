@@ -57,5 +57,7 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+    // Vývojové API (apps/api, `pnpm --filter @vevit-games/api dev`).
+    proxy: { '/api': 'http://localhost:3001' },
   },
 });

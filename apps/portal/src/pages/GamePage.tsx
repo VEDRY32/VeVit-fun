@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { SubmitResponse } from '@vevit-games/engine';
 import {
   createAudioBus, createInput, createRng, createStorage, dailySeed,
   getSong, renderSong, createLevelProgress, type LevelProgressData, CATEGORY_SONG, SONG_SPECS, type SongName,
@@ -57,6 +58,7 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
     return requested && available.includes(requested) ? requested : available[0] ?? 'klasik';
   });
   const [score, setScore] = useState(0);
+  const [submission, setSubmission] = useState<SubmitResponse | null>(null);
   const [result, setResult] = useState<{ score: number; won: boolean; stats?: Record<string, number> } | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardData>(EMPTY_LEADERBOARD);
   const [myEntry] = useState<LeaderboardEntry | null>(null);
@@ -149,6 +151,7 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
     host.replaceChildren();
     setPhase('loading');
     setResult(null);
+    setSubmission(null);
     setScore(0);
     setUsedActions(new Set());
 
@@ -169,7 +172,9 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
     const scoringByMode = Object.fromEntries(
       entry.manifest.modes.map((m) => [m.id, m.scoring]),
     ) as Record<string, 'high' | 'low'>;
-    const scores = createScoreApi(entry.manifest.slug, storage, scoringByMode);
+    const scores = createScoreApi(entry.manifest.slug, storage, scoringByMode, (response) => {
+      if (run.current) setSubmission(response);
+    });
 
     // Denní výzva má seed odvozený z data, ostatní režimy od serveru.
     const handle = mode === 'denni'
@@ -619,6 +624,7 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
         unit={modeSpec?.unit}
         personalBest={null}
         isNewBest={false}
+        submission={submission}
         stats={Object.entries(result?.stats ?? {}).map(([label, value]) => ({
           label,
           value: String(value),

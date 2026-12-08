@@ -26,6 +26,37 @@ export function formatScore(value: number, unit: ResultScreenProps['unit'] = 'po
   return value.toLocaleString('cs-CZ');
 }
 
+function XpBlock({ xp }: { xp: NonNullable<SubmitResponse['xp']> }): JSX.Element {
+  const percent = Math.round((xp.maxed ? 1 : xp.fraction) * 100);
+  return (
+    <div className="vysledek__xp" aria-label="Zkušenosti">
+      <p className="vysledek__xp-hlavni tabular">
+        {xp.awarded > 0 ? `+${xp.awarded.toLocaleString('cs-CZ')} XP` : '0 XP'}
+        <span> · Level {xp.level}</span>
+      </p>
+      {xp.leveledUp && <p className="vysledek__xp-level">Nový level: {xp.level}!</p>}
+      <div className="vysledek__xp-pruh" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <div style={{ width: `${percent}%` }} />
+      </div>
+      {!xp.maxed && (
+        <p className="vysledek__xp-pod tabular">
+          {xp.xpIntoLevel.toLocaleString('cs-CZ')} / {xp.xpForNext.toLocaleString('cs-CZ')} XP do dalšího levelu
+        </p>
+      )}
+      {(xp.bonuses.firstPlay > 0 || xp.bonuses.dailyMode > 0) && (
+        <p className="vysledek__xp-pod">
+          {xp.bonuses.firstPlay > 0 && `První hra: +${xp.bonuses.firstPlay} XP `}
+          {xp.bonuses.dailyMode > 0 && `Denní výzva: +${xp.bonuses.dailyMode} XP`}
+        </p>
+      )}
+      {xp.capped && <p className="vysledek__xp-pod">Dnešní strop XP je vyčerpaný, zítra se obnoví.</p>}
+      {xp.awarded === 0 && !xp.capped && xp.reason === 'kratky-beh' && (
+        <p className="vysledek__xp-pod">Krátká partie XP nedává.</p>
+      )}
+    </div>
+  );
+}
+
 export function ResultScreen({
   open, title, score, unit = 'points', personalBest, isNewBest,
   submission, shareText, stats = [], onRestart, onLeave,
@@ -71,6 +102,8 @@ export function ResultScreen({
             Skóre se nepodařilo zapsat. {submission.reason ?? 'Zkus to znovu.'}
           </p>
         )}
+
+        {submission?.xp && <XpBlock xp={submission.xp} />}
 
         {stats.length > 0 && (
           <dl className="vysledek__statistiky">

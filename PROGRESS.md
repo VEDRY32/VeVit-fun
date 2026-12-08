@@ -284,3 +284,18 @@ Mahjong páskování), karty a deskovky (Prší, Oko bere, Žolíky, Člověče,
 Lodě, Dáma, Reversi, Mlýn), arkády (Planetky, Obrana města, Bublinář,
 Přes silnici, Buchtárna, Rytmoskok), Obrana věže, Ježčí dělostřelci
 a originály VeVit (Ozvěna, Sopka, Ovčák, Semafor, Čára).
+
+
+### XP a levely (8. 12. 2026)
+
+Hotovo: čistá pravidla (`packages/rules/src/xp`), tabulky a úložiště
+(`migrations/0002_xp.sql`, `PostgresStore`), připisování v `runs/submit`,
+`GET /api/xp/me`, zobrazení po hře a karta na profilu. Popis v `docs/XP.md`,
+rozhodnutí D-021.
+
+Testy: 33 testů API proti paměti i skutečnému Postgresu (`TEST_DATABASE_URL`),
+simulace kalibrace v portálu. Piškvorky, Čtyři v řadě a Odpal teď odesílají
+výsledek (dřív ho jen hlásily portálu).
+
+Zbývá: produkční přihlášení (SSO vevit.cz), aplikace migrace 0002 na ostrou
+databázi, ochrana proti víc účtům jednoho člověka.

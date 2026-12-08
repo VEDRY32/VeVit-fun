@@ -341,3 +341,30 @@ kameny, rozdvojení, skok, šachovnice, zúžení) s testem projízdnosti a
 vykreslení přes tento renderer. Nic z dema podle D-019 v kódu nezůstalo,
 riziko z D-019 je tím uzavřené. `rulesVersion` hry se zvedl na 2, staré
 replaye se proto už nepřehrávají.
+
+
+## D-021 — XP a levely
+
+**Stav:** přijato
+
+XP je hodnotná měna, takže ji server počítá sám a dá se vydělat jen
+reálným časem u her. Cíl: level 100 (820 000 XP) za zhruba 7 let
+průměrného hraní (5 dní v týdnu, 40 minut denně).
+
+Křivka `820 000 · ((L − 1) / 99)^1,6` je mírná na začátku (level 2 po
+prvním dni), aby hráč brzy viděl postup, a strmější k vrcholu.
+
+XP je úměrné **času změřenému serverem**, ne skóre — skóre by šlo
+vylepšovat podvodem a hry by si navzájem nebyly rovné. Doplňují ho
+jednorázové bonusy (první hra, denní výzva). Proti farmení stojí denní
+stropy s klesající výnosností (hra 300 → 15 %, celek 600 → 20 %, tvrdý
+strop 700 XP/den), odečet překrývajícího se času, minimální doba a skóre,
+a zámek na hráči při výpočtu. Podrobně v `docs/XP.md`.
+
+Ledger je tabulka `games.xp_events` (jeden řádek na běh, `run_id`
+unikátní), `games.user_xp.total_xp` je z ní odvozený součet. Klient XP
+nikdy neposílá a nemůže je ovlivnit jinak než odehráním běhu.
+
+Neřešeno: **víc účtů jednoho člověka**. Vyřeší až produkční přihlášení.
+Do té doby je přihlášení jen vývojové (`POST /api/auth/dev`, v produkci
+vypnuté), protože smlouva se SSO vevit.cz v repu není.

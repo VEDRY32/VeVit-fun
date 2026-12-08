@@ -8,8 +8,10 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { validateRun, REPLAYABLE } from '@vevit-games/rules';
-import type { Store } from '../db/store.js';
+import type { RunRecord, Store, UserRecord } from '../db/store.js';
 import { userFromRequest } from '../auth/session.js';
+import { KNOWN_GAMES } from '@vevit-games/rules/xp';
+import { grantRunXp, type XpAward } from './xp.js';
 
 /** Maximální velikost replaye. Delší běh je buď chyba, nebo pokus o zahlcení. */
 const MAX_REPLAY_BYTES = 512 * 1024;
@@ -40,11 +42,34 @@ interface SubmitBody {
   stats?: Record<string, number>;
 }
 
-export function registerRunRoutes(app: FastifyInstance, store: Store): void {
+export function registerRunRoutes(app: FastifyInstance, store: Store, now: () => number = Date.now): void {
+  /**
+   * XP se připisuje jen uznanému běhu. Selhání výpočtu nesmí shodit odeslání
+   * skóre — hráč by přišel o výsledek kvůli vedlejší věci.
+   */
+  const award = async (
+    user: UserRecord,
+    run: RunRecord,
+    score: number,
+    durationMs: number,
+  ): Promise<XpAward | undefined> => {
+    try {
+      return await grantRunXp(store, user, run, { score, durationMs }, now());
+    } catch (error) {
+      app.log.error({ err: error, runId: run.id }, 'XP se nepodařilo připsat');
+      return undefined;
+    }
+  };
+
   app.post('/api/runs/start', async (request, reply) => {
     const body = (request.body ?? {}) as StartBody;
     if (!body.gameSlug || !body.mode) {
       return reply.code(400).send({ error: 'Chybí gameSlug nebo mode.' });
+    }
+
+    // Hru si klient nesmí vymýšlet — slug míří do databáze i do XP tabulky.
+    if (!KNOWN_GAMES.has(body.gameSlug)) {
+      return reply.code(400).send({ error: 'Takovou hru neznáme.' });
     }
 
     const user = await userFromRequest(store, request.headers.cookie);
@@ -64,18 +89,41 @@ export function registerRunRoutes(app: FastifyInstance, store: Store): void {
     // Seed obsahuje run_id, takže ho nejde znovu použít v jiném běhu.
     const seed = `run:${body.gameSlug}:${body.mode}:${runId}`;
 
-    await store.createRun({
-      id: runId,
-      userId: user.id,
-      gameSlug: body.gameSlug,
-      mode: body.mode,
-      seed,
-      score: 0,
-      durationMs: 0,
-      status: 'pending',
-    });
+    try {
+      await store.createRun({
+        id: runId,
+        userId: user.id,
+        gameSlug: body.gameSlug,
+        mode: body.mode,
+        seed,
+        score: 0,
+        durationMs: 0,
+        status: 'pending',
+      });
+    } catch (error) {
+      // Dva souběžné starty: unikátní index v databázi je pustil jen jeden.
+      if ((error as { code?: string }).code === '23505') {
+        return reply.code(409).send({
+          error: 'Máš rozehraný jiný hodnocený běh. Dohraj ho, nebo počkej, než vyprší.',
+        });
+      }
+      throw error;
+    }
 
     return reply.send({ runId, seed });
+  });
+
+  /**
+   * Hráč hru opustil (restart, odchod ze stránky). Bez toho by rozehraný běh
+   * blokoval nový až do vypršení a hráč by mezitím nedostával XP ani skóre.
+   */
+  app.post('/api/runs/abandon', async (request, reply) => {
+    const body = (request.body ?? {}) as { runId?: string };
+    if (!body.runId) return reply.code(400).send({ error: 'Chybí runId.' });
+    const user = await userFromRequest(store, request.headers.cookie);
+    if (!user) return reply.code(401).send({ error: 'Chybí přihlášení.' });
+    const done = await store.abandonRun(body.runId, user.id);
+    return reply.send({ abandoned: done });
   });
 
   app.post('/api/runs/submit', async (request, reply) => {
@@ -151,7 +199,8 @@ export function registerRunRoutes(app: FastifyInstance, store: Store): void {
         );
         const board = await store.leaderboard(run.gameSlug, run.mode, 'dnes', 100);
         const rank = board.find((row) => row.userId === user.id)?.rank;
-        return reply.send({ accepted: true, personalBest: true, rank });
+        const xp = await award(user, run, verdict.score, body.durationMs);
+        return reply.send({ accepted: true, personalBest: true, rank, xp });
       }
     }
 
@@ -181,10 +230,12 @@ export function registerRunRoutes(app: FastifyInstance, store: Store): void {
       run.gameSlug, run.mode, user.id, user.nickname, body.score, 'high',
     );
     const board = await store.leaderboard(run.gameSlug, run.mode, 'dnes', 100);
+    const xp = await award(user, run, body.score, body.durationMs);
     return reply.send({
       accepted: true,
       personalBest: true,
       rank: board.find((row) => row.userId === user.id)?.rank,
+      xp,
     });
   });
 }

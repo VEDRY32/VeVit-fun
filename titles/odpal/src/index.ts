@@ -111,10 +111,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     finished = true;
     const playerWon = game.state.winner === 'vlevo';
     ctx.audio.play(playerWon ? 'win' : 'lose');
+    const score = game.state.paddles.find((p) => p.side === 'vlevo')?.score ?? 0;
+    const durationMs = Math.round((game.state.tick * 1000) / 60);
+    void ctx.scores.submit({ runId: null, mode: ctx.mode, score, durationMs });
     ctx.emit({
       type: playerWon ? 'win' : 'gameover',
-      score: game.state.paddles.find((p) => p.side === 'vlevo')?.score ?? 0,
-      durationMs: Math.round((game.state.tick * 1000) / 60),
+      score,
+      durationMs,
     });
   };
 

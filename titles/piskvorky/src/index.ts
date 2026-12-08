@@ -134,6 +134,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 
   let game = createPiskvorky(ctx.seed);
   let finished = false;
+  /** Počet kroků smyčky — z něj se počítá délka partie pro server. */
+  let playTicks = 0;
   let aiTimer = 0;
   // Střed pohledu v herních souřadnicích.
   let cameraX = 0;
@@ -160,11 +162,14 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     finished = true;
     const playerWon = game.state.winner === 'x';
     ctx.audio.play(game.state.draw ? 'tick' : playerWon ? 'win' : 'lose');
+    const durationMs = Math.round((playTicks * 1000) / 60);
+    const stats = { tahy: game.state.moves.length };
+    void ctx.scores.submit({ runId: null, mode: ctx.mode, score: game.state.moves.length, durationMs, stats });
     ctx.emit({
       type: playerWon || game.state.draw ? 'win' : 'gameover',
       score: game.state.moves.length,
-      durationMs: 0,
-      stats: { tahy: game.state.moves.length },
+      durationMs,
+      stats,
     });
   };
 
@@ -307,6 +312,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     {
       update() {
         input.sample();
+        if (!finished) playTicks++;
 
         if (aiTimer > 0) {
           if (--aiTimer === 0) {

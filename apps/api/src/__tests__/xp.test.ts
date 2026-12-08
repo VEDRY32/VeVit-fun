@@ -1,0 +1,306 @@
+/**
+ * XP v API: připisování, denní stropy a pokusy o farmení.
+ *
+ * Stejná sada běží nad pamětí i nad skutečným Postgresem (když je nastavená
+ * `TEST_DATABASE_URL`) — kontrola, že obě úložiště se chovají stejně.
+ */
+
+import { describe, it, expect, beforeEach, afterAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { buildServer } from '../server.js';
+import { createMemoryStore, type Store } from '../db/store.js';
+import { createPostgresStore } from '../db/postgres.js';
+import { MAX_XP_PER_DAY } from '@vevit-games/rules/xp';
+
+const MIN = 60_000;
+
+interface Harness {
+  app: ReturnType<typeof buildServer>;
+  store: Store;
+  clock: { now: number };
+  cookie: string;
+  /** Odehraje běh: start, uplyne `minutes`, odeslání. */
+  play(opts: { game: string; mode?: string; minutes: number; score?: number; claimMinutes?: number }): Promise<{ status: number; body: Record<string, any> }>;
+}
+
+type StoreFactory = () => Promise<{ store: Store; setCreatedAt(runId: string, ms: number): Promise<void>; cleanup?: () => Promise<void> }>;
+
+async function harness(factory: StoreFactory, nickname = 'Farmář'): Promise<Harness & { cleanup?: () => Promise<void> }> {
+  const { store, setCreatedAt, cleanup } = await factory();
+  const clock = { now: Date.now() };
+  const app = buildServer(store, { now: () => clock.now });
+
+  const login = await app.inject({ method: 'POST', url: '/api/auth/dev', payload: { nickname } });
+  expect(login.statusCode).toBe(200);
+  const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+
+  return {
+    app, store, clock, cookie, cleanup,
+    async play({ game, mode = 'klasik', minutes, score = 500, claimMinutes = minutes }) {
+      const start = await app.inject({ method: 'POST', url: '/api/runs/start', headers: { cookie }, payload: { gameSlug: game, mode } });
+      expect(start.statusCode, start.body).toBe(200);
+      const { runId } = start.json() as { runId: string };
+      await setCreatedAt(runId, clock.now);
+      clock.now += minutes * MIN;
+      const response = await app.inject({
+        method: 'POST', url: '/api/runs/submit', headers: { cookie },
+        payload: { runId, score, durationMs: claimMinutes * MIN },
+      });
+      return { status: response.statusCode, body: response.json() as Record<string, any> };
+    },
+  };
+}
+
+function suite(name: string, factory: StoreFactory): void {
+  describe(`XP přes API — ${name}`, { timeout: 30_000 }, () => {
+    let h: Awaited<ReturnType<typeof harness>>;
+
+    beforeEach(async () => { h = await harness(factory); });
+    afterAll(async () => { await h?.cleanup?.(); });
+
+    const total = async (): Promise<number> => {
+      const r = await h.app.inject({ method: 'GET', url: '/api/xp/me', headers: { cookie: h.cookie } });
+      return (r.json() as { total: number }).total;
+    };
+
+    it('běh připíše XP za čas a bonus za první hru', async () => {
+      const { body } = await h.play({ game: 'sudoku', minutes: 5 });
+      expect(body.accepted).toBe(true);
+      // 5 min × 10 XP × váha 1.2 = 60, plus 100 za první hru.
+      expect(body.xp.awarded).toBe(160);
+      expect(body.xp.bonuses.firstPlay).toBe(100);
+      expect(body.xp.total).toBe(160);
+      expect(await total()).toBe(160);
+    });
+
+    it('bonus za první hru je jen jednou', async () => {
+      await h.play({ game: 'sudoku', minutes: 5 });
+      const second = await h.play({ game: 'sudoku', minutes: 5 });
+      expect(second.body.xp.awarded).toBe(60);
+      expect(second.body.xp.bonuses.firstPlay).toBe(0);
+    });
+
+    it('hostovi stav XP neprozradí', async () => {
+      const r = await h.app.inject({ method: 'GET', url: '/api/xp/me' });
+      expect(r.json()).toEqual({ guest: true });
+    });
+
+    it('neznámá hra se nezaloží', async () => {
+      const r = await h.app.inject({
+        method: 'POST', url: '/api/runs/start', headers: { cookie: h.cookie },
+        payload: { gameSlug: 'vymyslena-hra', mode: 'klasik' },
+      });
+      expect(r.statusCode).toBe(400);
+    });
+
+    it('příliš krátký běh nedá nic a bonus za první hru nespotřebuje', async () => {
+      const tiny = await h.play({ game: 'sudoku', minutes: 0.1 });
+      expect(tiny.body.xp.awarded).toBe(0);
+      expect(tiny.body.xp.reason).toBe('kratky-beh');
+      const real = await h.play({ game: 'sudoku', minutes: 5 });
+      expect(real.body.xp.bonuses.firstPlay).toBe(100);
+    });
+
+    it('klient nemůže tvrdit víc času, než uplynulo', async () => {
+      // Hodina podle klienta, ve skutečnosti dvě minuty.
+      const { body } = await h.play({ game: 'sudoku', minutes: 2, claimMinutes: 60 });
+      // (2 min + 3 s tolerance) × 12 XP/min = 24, plus první hra.
+      expect(body.xp.awarded).toBe(124);
+    });
+
+    it('režim bez XP (editor) nic nedá', async () => {
+      const { body } = await h.play({ game: 'pruchody', mode: 'editor', minutes: 5 });
+      expect(body.xp.awarded).toBe(0);
+      expect(body.xp.reason).toBe('rezim-bez-xp');
+    });
+
+    it('běh bez bodů ve hře, kde skóre znamená aktivitu, nic nedá', async () => {
+      const { body } = await h.play({ game: 'mavnik', minutes: 3, score: 0 });
+      expect(body.xp.awarded).toBe(0);
+      expect(body.xp.reason).toBe('bez-bodu');
+    });
+
+    it('víc her naráz nevydělá víc: překrývající se čas se nepočítá dvakrát', async () => {
+      const start = async (game: string) => {
+        const r = await h.app.inject({ method: 'POST', url: '/api/runs/start', headers: { cookie: h.cookie }, payload: { gameSlug: game, mode: 'klasik' } });
+        return (r.json() as { runId: string }).runId;
+      };
+      const a = await start('sudoku');
+      const b = await start('zdvojka');
+      const origin = h.clock.now;
+      const set = (h.store as any).__setCreatedAt as (id: string, ms: number) => Promise<void>;
+      await set(a, origin);
+      await set(b, origin);
+      h.clock.now += 10 * MIN;
+
+      const submit = (runId: string) => h.app.inject({
+        method: 'POST', url: '/api/runs/submit', headers: { cookie: h.cookie },
+        payload: { runId, score: 500, durationMs: 10 * MIN },
+      });
+      const first = (await submit(a)).json() as any;
+      const second = (await submit(b)).json() as any;
+      expect(first.xp.awarded).toBe(120 + 100); // 10 min × 12 + první hra
+      // Druhá karta: čas už je započítaný, zbývá jen jednorázový bonus.
+      expect(second.xp.awarded).toBe(100);
+    });
+
+    it('denní strop jedné hry utne další běhy a další den se obnoví', async () => {
+      const first = await h.play({ game: 'sudoku', minutes: 40 });
+      // 480 + 100 bonus = 580 surových, po stropu hry 300 + 15 % z dalších 200.
+      expect(first.body.xp.awarded).toBe(330);
+      const second = await h.play({ game: 'sudoku', minutes: 40 });
+      expect(second.body.xp.awarded).toBe(0);
+      expect(second.body.xp.capped).toBe(true);
+
+      h.clock.now += 24 * 60 * MIN;
+      const nextDay = await h.play({ game: 'sudoku', minutes: 10 });
+      expect(nextDay.body.xp.awarded).toBe(120);
+    });
+
+    it('celkový denní strop drží, ať hráč střídá hry jak chce', async () => {
+      const games = ['sudoku', 'kostka', 'tocenka', 'mosty', 'paprsek', 'skladnik', 'ozvena', 'cara'];
+      let sum = 0;
+      for (const game of games) {
+        const { body } = await h.play({ game, minutes: 25 });
+        sum += body.xp.awarded;
+      }
+      expect(sum).toBeLessThanOrEqual(MAX_XP_PER_DAY);
+      expect(sum).toBeGreaterThan(600);
+      expect(await total()).toBe(sum);
+    });
+
+    it('denní výzva dá bonus jednou za den a hru', async () => {
+      const first = await h.play({ game: 'mavnik', mode: 'denni', minutes: 2 });
+      expect(first.body.xp.bonuses.dailyMode).toBe(50);
+      const again = await h.play({ game: 'mavnik', mode: 'denni', minutes: 2 });
+      expect(again.body.xp.bonuses.dailyMode).toBe(0);
+    });
+
+    it('označený běh XP nedostane', async () => {
+      // 1 000 000 bodů za minutu u Zdvojky je mimo meze → ruční kontrola.
+      const { body } = await h.play({ game: 'zdvojka', minutes: 1, score: 1_000_000 });
+      expect(body.accepted).toBe(false);
+      expect(body.xp).toBeUndefined();
+      expect(await total()).toBe(0);
+    });
+
+    it('opuštěný běh jde nahradit novým, cizí běh ne', async () => {
+      const start = await h.app.inject({ method: 'POST', url: '/api/runs/start', headers: { cookie: h.cookie }, payload: { gameSlug: 'had', mode: 'klasik' } });
+      const { runId } = start.json() as { runId: string };
+
+      const blocked = await h.app.inject({ method: 'POST', url: '/api/runs/start', headers: { cookie: h.cookie }, payload: { gameSlug: 'had', mode: 'klasik' } });
+      expect(blocked.statusCode).toBe(409);
+
+      const other = await h.app.inject({ method: 'POST', url: '/api/auth/dev', payload: { nickname: 'Cizinec' } });
+      const otherCookie = String(other.headers['set-cookie']).split(';')[0]!;
+      const stolen = await h.app.inject({ method: 'POST', url: '/api/runs/abandon', headers: { cookie: otherCookie }, payload: { runId } });
+      expect((stolen.json() as any).abandoned).toBe(false);
+
+      const mine = await h.app.inject({ method: 'POST', url: '/api/runs/abandon', headers: { cookie: h.cookie }, payload: { runId } });
+      expect((mine.json() as any).abandoned).toBe(true);
+      const again = await h.app.inject({ method: 'POST', url: '/api/runs/start', headers: { cookie: h.cookie }, payload: { gameSlug: 'had', mode: 'klasik' } });
+      expect(again.statusCode).toBe(200);
+    });
+
+    it('stav hráče ukazuje level, postup i dnešní strop', async () => {
+      await h.play({ game: 'sudoku', minutes: 40 });
+      const r = await h.app.inject({ method: 'GET', url: '/api/xp/me', headers: { cookie: h.cookie } });
+      const me = r.json() as any;
+      expect(me.total).toBe(330);
+      expect(me.level).toBe(1);
+      expect(me.xpIntoLevel).toBe(330);
+      expect(me.today.awarded).toBe(330);
+      expect(me.today.max).toBe(MAX_XP_PER_DAY);
+      expect(me.fraction).toBeGreaterThanOrEqual(0);
+      expect(me.fraction).toBeLessThanOrEqual(1);
+    });
+
+    it('stejný výsledek nejde odeslat dvakrát', async () => {
+      const start = await h.app.inject({ method: 'POST', url: '/api/runs/start', headers: { cookie: h.cookie }, payload: { gameSlug: 'sudoku', mode: 'klasik' } });
+      const { runId } = start.json() as { runId: string };
+      await (h.store as any).__setCreatedAt(runId, h.clock.now);
+      h.clock.now += 5 * MIN;
+      const payload = { runId, score: 500, durationMs: 5 * MIN };
+      const first = await h.app.inject({ method: 'POST', url: '/api/runs/submit', headers: { cookie: h.cookie }, payload });
+      expect(first.statusCode).toBe(200);
+      const second = await h.app.inject({ method: 'POST', url: '/api/runs/submit', headers: { cookie: h.cookie }, payload });
+      expect(second.statusCode).toBe(409);
+      expect(await total()).toBe(160);
+    });
+  });
+}
+
+const memory: StoreFactory = async () => {
+  const store = createMemoryStore();
+  const setCreatedAt = async (id: string, ms: number): Promise<void> => {
+    const run = await store.getRun(id);
+    if (run) run.createdAt = ms;
+  };
+  (store as any).__setCreatedAt = setCreatedAt;
+  return { store, setCreatedAt };
+};
+
+suite('paměť', memory);
+
+// --- Skutečný Postgres (jen s TEST_DATABASE_URL) ---------------------------
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+
+if (databaseUrl) {
+  const migrations = ['0001_games_schema.sql', '0002_xp.sql'].map((file) =>
+    readFileSync(fileURLToPath(new URL(`../../migrations/${file}`, import.meta.url)), 'utf8'));
+
+  const postgres: StoreFactory = async () => {
+    const store = createPostgresStore({ connectionString: databaseUrl, schema: 'games', max: 4 });
+    // Migrace počítají se Supabase rolemi; v holém Postgresu je vytvoříme.
+    await store.pool.query(`do $$ begin
+      if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+      if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+    end $$`);
+    // Čisté schéma pro každý test.
+    await store.pool.query('drop schema if exists games cascade');
+    for (const sql of migrations) await store.pool.query(sql);
+    const setCreatedAt = async (id: string, ms: number): Promise<void> => {
+      await store.pool.query('update games.score_runs set created_at = to_timestamp($2 / 1000.0) where id::text = $1', [id, ms]);
+    };
+    (store as any).__setCreatedAt = setCreatedAt;
+    return { store, setCreatedAt, cleanup: () => store.close() };
+  };
+
+  suite('Postgres', postgres);
+
+  describe('Postgres — souběh', () => {
+    it('dvě souběžná odeslání nepřekročí denní strop', async () => {
+      const store = createPostgresStore({ connectionString: databaseUrl, schema: 'games', max: 6 });
+      await store.pool.query('drop schema if exists games cascade');
+      for (const sql of migrations) await store.pool.query(sql);
+      const clock = { now: Date.now() };
+      const app = buildServer(store, { now: () => clock.now });
+      const login = await app.inject({ method: 'POST', url: '/api/auth/dev', payload: { nickname: 'Souběh' } });
+      const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+
+      // Deset různých her rozehraných najednou, odeslaných naráz.
+      const games = ['sudoku', 'kostka', 'tocenka', 'mosty', 'paprsek', 'skladnik', 'ozvena', 'cara', 'pruchody', 'naklon'];
+      const ids: string[] = [];
+      for (const game of games) {
+        const r = await app.inject({ method: 'POST', url: '/api/runs/start', headers: { cookie }, payload: { gameSlug: game, mode: 'klasik' } });
+        ids.push((r.json() as { runId: string }).runId);
+      }
+      for (const id of ids) {
+        await store.pool.query('update games.score_runs set created_at = to_timestamp($2 / 1000.0) where id::text = $1', [id, clock.now]);
+      }
+      clock.now += 30 * MIN;
+      const results = await Promise.all(ids.map((runId) => app.inject({
+        method: 'POST', url: '/api/runs/submit', headers: { cookie },
+        payload: { runId, score: 500, durationMs: 30 * MIN },
+      })));
+      const awarded = results.map((r) => (r.json() as any).xp?.awarded ?? 0);
+      const sum = awarded.reduce((a: number, b: number) => a + b, 0);
+      expect(sum).toBeLessThanOrEqual(MAX_XP_PER_DAY);
+      const me = await app.inject({ method: 'GET', url: '/api/xp/me', headers: { cookie } });
+      expect((me.json() as any).total).toBe(sum);
+      await app.close();
+    }, 30_000);
+  });
+}

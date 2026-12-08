@@ -111,12 +111,32 @@ export interface SubmitResult {
   stats?: Record<string, number>;
 }
 
+/** XP připsané serverem za běh (D-021). Klient XP nikdy nepočítá, jen je ukazuje. */
+export interface XpAward {
+  awarded: number;
+  total: number;
+  level: number;
+  levelBefore: number;
+  leveledUp: boolean;
+  /** 0–1 v rámci aktuálního levelu. */
+  fraction: number;
+  xpIntoLevel: number;
+  xpForNext: number;
+  maxed: boolean;
+  /** Denní strop utnul část vydělaného. */
+  capped: boolean;
+  bonuses: { firstPlay: number; dailyMode: number };
+  reason?: string;
+}
+
 export interface SubmitResponse {
   accepted: boolean;
   personalBest: boolean;
   /** Pořadí v denním žebříčku, pokud ho server spočítal. */
   rank?: number;
   reason?: string;
+  /** Jen u přihlášeného hráče a uznaného běhu. */
+  xp?: XpAward;
 }
 
 export interface I18nApi {

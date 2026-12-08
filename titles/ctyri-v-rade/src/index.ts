@@ -85,6 +85,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 
   let game = createCtyriVRade(ctx.seed);
   let finished = false;
+  /** Počet kroků smyčky — z něj se počítá délka partie pro server. */
+  let playTicks = 0;
   let cursor = Math.floor(CTYRI_COLS / 2);
   let aiTimer = 0;
   /** Padající žeton: sloupec, cíl a postup animace. */
@@ -107,11 +109,15 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     finished = true;
     const humanWon = game.state.winner === 1;
     ctx.audio.play(game.state.draw ? 'tick' : humanWon ? 'win' : 'lose');
+    const durationMs = Math.round((playTicks * 1000) / 60);
+    const score = game.state.winner === 1 ? 1 : 0;
+    const stats = { tahy: game.state.moves };
+    void ctx.scores.submit({ runId: null, mode: ctx.mode, score, durationMs, stats });
     ctx.emit({
       type: humanWon || game.state.draw ? 'win' : 'gameover',
-      score: game.state.winner === 1 ? 1 : 0,
-      durationMs: 0,
-      stats: { tahy: game.state.moves },
+      score,
+      durationMs,
+      stats,
     });
   };
 
@@ -228,6 +234,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     {
       update() {
         input.sample();
+        if (!finished) playTicks++;
 
         if (falling) {
           falling.progress += ctx.theme.reducedMotion ? 1 : 0.12;

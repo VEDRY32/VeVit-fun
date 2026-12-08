@@ -915,6 +915,97 @@
   font-size: var(--fs-xs);
 }
 
+.vysledek__xp {
+  margin-top: var(--s-md);
+  padding: var(--s-md);
+  background: var(--pult);
+  border: 1px solid var(--linka);
+  border-radius: var(--r-tile);
+}
+
+.vysledek__xp-hlavni {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--zelena);
+}
+
+.vysledek__xp-hlavni span {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.vysledek__xp-level {
+  margin: var(--s-xs) 0 0;
+  font-weight: 600;
+}
+
+.vysledek__xp-pruh {
+  height: 8px;
+  margin-top: var(--s-sm);
+  border-radius: 4px;
+  background: var(--linka);
+  overflow: hidden;
+}
+
+.vysledek__xp-pruh > div {
+  height: 100%;
+  background: var(--zelena);
+  transition: width 600ms ease-out;
+}
+
+.vysledek__xp-pod {
+  margin: var(--s-xs) 0 0;
+  font-size: var(--fs-xs);
+  color: var(--text-tlumeny);
+}
+
+.xp-karta {
+  background: var(--pult);
+  border: 1px solid var(--linka);
+  border-radius: var(--r-tile);
+  padding: var(--s-md);
+  margin-bottom: var(--s-lg);
+}
+
+.xp-karta__hlava {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-md);
+}
+
+.xp-karta__level {
+  font-family: var(--font-display);
+  font-size: var(--fs-xl, var(--fs-lg));
+  font-weight: 700;
+  color: var(--zelena);
+}
+
+.xp-karta__pruh {
+  height: 10px;
+  margin: var(--s-sm) 0;
+  border-radius: 5px;
+  background: var(--linka);
+  overflow: hidden;
+}
+
+.xp-karta__pruh > div {
+  height: 100%;
+  background: var(--zelena);
+}
+
+.xp-karta__dnes {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-tlumeny);
+}
+
+.xp-karta form {
+  display: flex;
+  gap: var(--s-sm);
+  margin-top: var(--s-sm);
+}
+
 .vysledek__chyba {
   margin-top: var(--s-sm);
   font-size: var(--fs-xs);

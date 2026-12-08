@@ -5,7 +5,7 @@
  * a skóre zůstane jen v lokálních rekordech. Žádná hra se kvůli síti nezastaví.
  */
 
-import type { ScoreApi, ScoreHandle, SubmitResult, SubmitResponse, GameStorage } from '@vevit-games/engine';
+import type { ScoreApi, ScoreHandle, SubmitResult, SubmitResponse, GameStorage, XpAward } from '@vevit-games/engine';
 import type { LeaderboardEntry, LeaderboardPeriod } from '@vevit-games/ui';
 
 const BASE = '/api';
@@ -40,15 +40,40 @@ function localSeed(slug: string, mode: string): string {
   return `local:${slug}:${mode}:${random[0]!.toString(36)}${random[1]!.toString(36)}`;
 }
 
+const PENDING_KEY = 'vv:pendingRun';
+
+/**
+ * Rozehraný hodnocený běh. Když hráč hru restartuje, zavře kartu nebo
+ * odejde, běh by blokoval další start; při příštím startu ho proto
+ * pošleme serveru jako opuštěný.
+ */
+async function abandonPending(): Promise<void> {
+  let id: string | null = null;
+  try { id = localStorage.getItem(PENDING_KEY); } catch { /* úložiště nemusí být k dispozici */ }
+  if (!id) return;
+  try { localStorage.removeItem(PENDING_KEY); } catch { /* nevadí */ }
+  await request('/runs/abandon', { method: 'POST', body: JSON.stringify({ runId: id }) });
+}
+
+function rememberPending(runId: string | null): void {
+  try {
+    if (runId) localStorage.setItem(PENDING_KEY, runId);
+    else localStorage.removeItem(PENDING_KEY);
+  } catch { /* nevadí */ }
+}
+
 export function createScoreApi(
   slug: string,
   storage: GameStorage,
   scoringByMode: Record<string, 'high' | 'low'>,
+  /** Zavolá se s odpovědí serveru (např. s XP), i když hra `submit` sama nečeká. */
+  onResponse?: (response: SubmitResponse) => void,
 ): ScoreApi {
   let handle: ScoreHandle | null = null;
 
   return {
     async start(mode) {
+      await abandonPending();
       const result = await request<{ runId: string; seed: string }>(`/runs/start`, {
         method: 'POST',
         body: JSON.stringify({ gameSlug: slug, mode }),
@@ -56,6 +81,7 @@ export function createScoreApi(
       handle = result
         ? { runId: result.runId, seed: result.seed }
         : { runId: null, seed: localSeed(slug, mode) };
+      rememberPending(handle.runId);
       return handle;
     },
 
@@ -83,13 +109,18 @@ export function createScoreApi(
       });
 
       if (!response) {
-        return {
+        const offline = {
           accepted: false,
           personalBest,
           reason: 'Server je nedostupný. Rekord máme uložený u tebe.',
         };
+        onResponse?.(offline);
+        return offline;
       }
-      return { ...response, personalBest: response.personalBest || personalBest };
+      rememberPending(null);
+      const merged = { ...response, personalBest: response.personalBest || personalBest };
+      onResponse?.(merged);
+      return merged;
     },
 
     localBest: (mode) => storage.getBest(mode),
@@ -124,3 +155,30 @@ export interface OnlineCounts {
 export async function fetchOnlineCounts(): Promise<OnlineCounts> {
   return (await request<OnlineCounts>('/online')) ?? {};
 }
+
+
+/** Stav XP přihlášeného hráče; `null` pro hosta nebo když API neodpoví. */
+export interface XpMe {
+  total: number;
+  level: number;
+  fraction: number;
+  xpIntoLevel: number;
+  xpForNext: number;
+  maxed: boolean;
+  today: { awarded: number; max: number; fraction: number };
+}
+
+export async function fetchXpMe(): Promise<XpMe | null> {
+  const result = await request<XpMe | { guest: true }>('/xp/me');
+  return result && !('guest' in result) ? result : null;
+}
+
+/** Vývojové přihlášení (API ho v produkci nenabízí). */
+export async function devLogin(nickname: string): Promise<boolean> {
+  return (await request<{ id: string }>('/auth/dev', {
+    method: 'POST',
+    body: JSON.stringify({ nickname }),
+  })) != null;
+}
+
+export type { XpAward };

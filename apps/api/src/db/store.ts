@@ -34,18 +34,91 @@ export interface LeaderboardRow {
 
 export type Period = 'dnes' | 'tyden' | 'navzdy';
 
+/** Jak dlouho smí hodnocený běh čekat na odeslání, než ho server přestane počítat. */
+export const RUN_TTL_MS = 90 * 60_000;
+
+// --- XP (D-021) ------------------------------------------------------------
+
+/** Stav hráče, který čte výpočet XP uvnitř zámku (viz `awardXp`). */
+export interface XpState {
+  totalXp: number;
+  /** Do kdy už je hráči započítán čas hraní (ms od epochy). */
+  creditedUntil: number | null;
+  /** Surová XP dnešního dne v téhle hře. */
+  gameRawToday: number;
+  /** Součet XP po herních stropech přes všechny dnešní hry. */
+  globalPositionToday: number;
+  /** Už nárokované jednorázové odměny (`first-play:…`, `daily-mode:…`). */
+  claimed: ReadonlySet<string>;
+}
+
+/** Co se má zapsat po výpočtu XP za jeden běh. */
+export interface XpGrant {
+  raw: number;
+  /** Po stropu hry — posouvá pozici v globálním stropu. */
+  capped: number;
+  awarded: number;
+  /** Rozpis pro účetní knihu. */
+  details: Record<string, unknown>;
+  /** Nové `creditedUntil`. */
+  creditedUntil: number;
+  /** Jednorázové odměny, které tímhle během hráč spotřeboval. */
+  claims: string[];
+}
+
+export interface XpScope {
+  runId: string;
+  gameSlug: string;
+  /** Den v Praze, `YYYY-MM-DD`. */
+  day: string;
+  /** Odkazy jednorázových odměn, které výpočet může potřebovat. */
+  claimRefs: string[];
+}
+
+export interface XpOutcome {
+  /** Běh už XP dostal dřív — nic se nezměnilo. */
+  duplicate: boolean;
+  totalBefore: number;
+  totalAfter: number;
+}
+
+export interface XpSummary {
+  totalXp: number;
+  /** Co hráč dnes celkem dostal. */
+  todayAwarded: number;
+  /** Pozice v globálním denním stropu. */
+  todayPosition: number;
+}
+
 export interface Store {
   getUserBySession(tokenHash: string): Promise<UserRecord | null>;
+  /** Založí nebo aktualizuje hráče (přihlášení). */
+  upsertUser(user: UserRecord): Promise<void>;
+  createSession(tokenHash: string, userId: string, expiresAt: number): Promise<void>;
   createRun(run: Omit<RunRecord, 'createdAt'>): Promise<void>;
   getRun(id: string): Promise<RunRecord | null>;
   finishRun(id: string, patch: Pick<RunRecord, 'score' | 'durationMs' | 'status' | 'rejectReason'>): Promise<void>;
-  /** Počet čekajících běhů hráče v dané hře — brání hromadění seedů. */
+  /**
+   * Počet čekajících běhů hráče v dané hře — brání hromadění seedů.
+   * Běhy starší než `RUN_TTL_MS` se nepočítají (opuštěná hra).
+   */
   countPendingRuns(userId: string, gameSlug: string, mode: string): Promise<number>;
+  /** Opuštěný běh uzavře, aby hráč mohl začít nový. Cizí běh se nedotkne. */
+  abandonRun(id: string, userId: string): Promise<boolean>;
   leaderboard(gameSlug: string, mode: string, period: Period, limit: number): Promise<LeaderboardRow[]>;
   recordLeaderboardEntry(gameSlug: string, mode: string, userId: string, nickname: string, score: number, scoring: 'high' | 'low'): Promise<void>;
   /** Odpověď denní slovní hry. Nikdy se neposílá klientovi. */
   dailyAnswer(gameSlug: string, date: string): Promise<string | null>;
   setDailyAnswer(gameSlug: string, date: string, answer: string): Promise<void>;
+
+  /**
+   * Připíše XP za běh. Celé běží pod zámkem hráče (v Postgresu transakce
+   * s `for update`), aby dva souběžné odeslání nemohly oba číst starý stav
+   * denního stropu. `decide` vidí stav a vrátí, co zapsat (nebo `null`,
+   * když běh XP nedává).
+   */
+  awardXp(userId: string, scope: XpScope, decide: (state: XpState) => XpGrant | null): Promise<XpOutcome>;
+  xpSummary(userId: string, day: string): Promise<XpSummary>;
 }
 
 interface BoardEntry {
@@ -55,8 +128,19 @@ interface BoardEntry {
   at: number;
 }
 
+interface MemoryXp {
+  totalXp: number;
+  creditedUntil: number | null;
+  /** `den:hra` → počitadla */
+  daily: Map<string, { raw: number; capped: number; awarded: number }>;
+  claims: Set<string>;
+  runs: Set<string>;
+}
+
 export function createMemoryStore(): Store {
   const sessions = new Map<string, UserRecord>();
+  const users = new Map<string, UserRecord>();
+  const xp = new Map<string, MemoryXp>();
   const runs = new Map<string, RunRecord>();
   const boards = new Map<string, BoardEntry[]>();
   const answers = new Map<string, string>();
@@ -75,6 +159,16 @@ export function createMemoryStore(): Store {
       return sessions.get(tokenHash) ?? null;
     },
 
+    async upsertUser(user) {
+      users.set(user.id, user);
+    },
+
+    async createSession(tokenHash, userId, expiresAt) {
+      const user = users.get(userId);
+      if (!user || expiresAt <= Date.now()) return;
+      sessions.set(tokenHash, user);
+    },
+
     async createRun(run) {
       runs.set(run.id, { ...run, createdAt: Date.now() });
     },
@@ -91,11 +185,22 @@ export function createMemoryStore(): Store {
     async countPendingRuns(userId, gameSlug, mode) {
       let count = 0;
       for (const run of runs.values()) {
-        if (run.userId === userId && run.gameSlug === gameSlug && run.mode === mode && run.status === 'pending') {
+        if (
+          run.userId === userId && run.gameSlug === gameSlug && run.mode === mode
+          && run.status === 'pending' && Date.now() - run.createdAt < RUN_TTL_MS
+        ) {
           count++;
         }
       }
       return count;
+    },
+
+    async abandonRun(id, userId) {
+      const run = runs.get(id);
+      if (!run || run.userId !== userId || run.status !== 'pending') return false;
+      run.status = 'rejected';
+      run.rejectReason = 'Opuštěný běh.';
+      return true;
     },
 
     async leaderboard(gameSlug, mode, period, limit) {
@@ -133,6 +238,56 @@ export function createMemoryStore(): Store {
 
     async setDailyAnswer(gameSlug, date, answer) {
       answers.set(`${gameSlug}:${date}`, answer);
+    },
+
+    async awardXp(userId, scope, decide) {
+      const account = xp.get(userId) ?? {
+        totalXp: 0, creditedUntil: null, daily: new Map(), claims: new Set(), runs: new Set(),
+      };
+      xp.set(userId, account);
+      if (account.runs.has(scope.runId)) {
+        return { duplicate: true, totalBefore: account.totalXp, totalAfter: account.totalXp };
+      }
+
+      let globalPosition = 0;
+      for (const [key, row] of account.daily) {
+        if (key.startsWith(`${scope.day}:`)) globalPosition += row.capped;
+      }
+      const gameKey = `${scope.day}:${scope.gameSlug}`;
+      const today = account.daily.get(gameKey) ?? { raw: 0, capped: 0, awarded: 0 };
+
+      const grant = decide({
+        totalXp: account.totalXp,
+        creditedUntil: account.creditedUntil,
+        gameRawToday: today.raw,
+        globalPositionToday: globalPosition,
+        claimed: new Set(scope.claimRefs.filter((ref) => account.claims.has(ref))),
+      });
+      const before = account.totalXp;
+      if (!grant) return { duplicate: false, totalBefore: before, totalAfter: before };
+
+      today.raw += grant.raw;
+      today.capped += grant.capped;
+      today.awarded += grant.awarded;
+      account.daily.set(gameKey, today);
+      account.totalXp += grant.awarded;
+      account.creditedUntil = Math.max(account.creditedUntil ?? 0, grant.creditedUntil);
+      for (const claim of grant.claims) account.claims.add(claim);
+      account.runs.add(scope.runId);
+      return { duplicate: false, totalBefore: before, totalAfter: account.totalXp };
+    },
+
+    async xpSummary(userId, day) {
+      const account = xp.get(userId);
+      if (!account) return { totalXp: 0, todayAwarded: 0, todayPosition: 0 };
+      let awarded = 0;
+      let position = 0;
+      for (const [key, row] of account.daily) {
+        if (!key.startsWith(`${day}:`)) continue;
+        awarded += row.awarded;
+        position += row.capped;
+      }
+      return { totalXp: account.totalXp, todayAwarded: awarded, todayPosition: position };
     },
   };
 }
