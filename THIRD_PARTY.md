@@ -1,7 +1,8 @@
 # Licence třetích stran
 
 Pravidlo: **žádná NC (nekomerční) licence**, žádné cizí assety, každá položka
-ověřená před použitím. GPL jen jako izolovaný worker s atribucí.
+ověřená před použitím. GPL jen jako izolovaný worker s atribucí. Výjimka z cizích
+assetů: hudba v Rytmoskoku (D-031).
 
 ## Běhové závislosti
 
@@ -25,7 +26,9 @@ ověřená před použitím. GPL jen jako izolovaný worker s atribucí.
 | Komponenta | Licence | Poznámka |
 |---|---|---|
 | ZzFX (algoritmus) | MIT | vlastní TypeScript reimplementace v `packages/engine/src/audio/zzfx.ts` |
-| Hudba | vlastní | procedurální sekvencer, skladby jsou data v repu |
+| Hudba | vlastní | procedurální sekvencer, skladby jsou data v repu (kromě Rytmoskoku) |
+| Hudba v Rytmoskoku: Flying Temple, Ascend, Lost Utopia (Tricks & Traps) | CC0 1.0 | [Free Rhythm Game Music Pack 1](https://opengameart.org/content/free-rhythm-game-music-pack-1), ověřeno 29. 12. 2026; výřez 32 taktů, tempo upravené na 128 BPM |
+| Hudba v Rytmoskoku: Drama (Tricks & Traps) | CC0 1.0 | [Free Rhythm Game Music Pack 2](https://opengameart.org/content/free-rhythm-game-music-pack-2), ověřeno 29. 12. 2026; stejná úprava |
 
 ## Písma
 
@@ -65,5 +68,5 @@ jako `OFL-*.txt` a servírují se ze stejné domény.
 
 Veškerá grafika, sprity, úrovně, motivy nonogramů, sady pexesa, postavy Rvačky,
 zvuky a hudba jsou vytvořené v tomto repu procedurálně nebo jako data. Jedinou
-výjimkou je mechanika Kuličkodráhy zaznamenaná výše — žádný jiný asset ani
-algoritmus nepochází z cizí hry.
+výjimkou jsou nahrávky v Rytmoskoku (CC0, výše v části Zvuk a hudba) — žádný jiný
+asset ani algoritmus nepochází odjinud.

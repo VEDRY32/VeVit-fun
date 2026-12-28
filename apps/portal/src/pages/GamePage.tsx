@@ -3,7 +3,7 @@ import type { SubmitResponse } from '@vevit-games/engine';
 import {
   createAudioBus, createInput, createRng, createStorage, dailySeed,
   getSong, renderSong, createLevelProgress, type LevelProgressData, CATEGORY_SONG, SONG_SPECS, type SongName,
-  DEFAULT_KEYMAP, PLAYER2_KEYMAP, isTouchDevice,
+  DEFAULT_KEYMAP, PLAYER2_KEYMAP, isEditableTarget, isTouchDevice,
   type GameEvent, type GameInstance, type GameModule, type Action,
   type InputManager, type Keymap,
 } from '@vevit-games/engine';
@@ -119,11 +119,14 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
   // Zvuk smí nastartovat až po první interakci hráče — prohlížeč to vyžaduje.
   useEffect(() => {
     const unlock = (): void => audio.unlock();
-    window.addEventListener('pointerdown', unlock, { once: true });
-    window.addEventListener('keydown', unlock, { once: true });
+    // Kdo přišel kliknutím z menu, už s portálem pracoval a na další stisk se
+    // nečeká. Posluchače zůstávají: dotyk povolí zvuk až při puštění prstu
+    // a systém může zvuk během hry uspat.
+    if (navigator.userActivation?.hasBeenActive) unlock();
+    const events = ['pointerdown', 'pointerup', 'keydown'] as const;
+    for (const name of events) window.addEventListener(name, unlock);
     return () => {
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
+      for (const name of events) window.removeEventListener(name, unlock);
     };
   }, [audio]);
 
@@ -445,11 +448,28 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
     void fetchLeaderboard(entry.manifest.slug, mode).then(setLeaderboard);
   }, [entry, mode]);
 
+  // Mezerník na stránce hry nikdy neposouvá stránku, ani když ho hra nepoužívá,
+  // teprve se načítá nebo už skončila. Šipky jen během partie, jinak se jimi
+  // dá dojet k režimům a žebříčku pod hrou.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const arrows = event.code.startsWith('Arrow') && (phaseRef.current === 'playing' || phaseRef.current === 'loading');
+      if (event.code !== 'Space' && !arrows) return;
+      if (isEditableTarget(event.target)) return;
+      // Zaměřené tlačítko se mezerníkem mačká.
+      if (event.target instanceof Element && event.target.closest('button, summary, [role="button"]')) return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // Escape je jediná klávesa, kterou portál hrám bere: přepíná pauzu.
   // Pokračování řeší překryv pauzy sám, tady se jen pauzuje.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
+      // Stisk, kterým překryv pauzu právě zrušil, ji nesmí hned zapnout znovu.
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       pauseGame();
     };
     window.addEventListener('keydown', onKey);

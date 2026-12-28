@@ -324,6 +324,14 @@ Zbývá: nasadit podle „Nasazení oprav z 28. 12. 2026“ v `docs/NASAZENI-VER
 Známý limit: u her, které vyhodnocuje klient, server neověřuje, jestli není čas
 nebo počet tahů podezřele nízký.
 
+### Mezerník a hudba (29. 12. 2026)
+
+- Držený mezerník ani šipky už během hry neposouvají stránku.
+- Hudba se spustí i tehdy, když prohlížeč povolí zvuk až po startu hry (dřív se
+  první pokus zahodil a hra zůstala bez hudby).
+- Druhý Escape hru opravdu pustí dál (dřív ji hned znovu zapauzoval).
+- Rytmoskok má čtyři nahrávky a při každém spuštění hraje další (D-031).
+
 ### Vlna 1: vylepšení 23 her (29. 12. 2026)
 
 - Nová grafika, fyzika a animace arkád a akčních her, společná sada z D-030.

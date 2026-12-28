@@ -1,14 +1,16 @@
 /**
  * Rytmoskok — mezerník / šipka nahoru / ťuknutí = skok. Skákej na dobu
  * (svítící značky na zemi), překážka je vždy v půlce mezi nimi.
- * Hudbu si hra pouští sama, aby seděla na doby i po pauze.
+ * Hudbu si hra pouští sama, aby seděla na doby i po pauze. Při každém
+ * spuštění přijde na řadu další skladba.
  */
 
 import {
-  mountCanvasGame, drawHeader, createParticles, herniPaleta, withAlpha, getSong,
+  mountCanvasGame, drawHeader, createParticles, herniPaleta, withAlpha, getSong, renderSong,
   type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createRytmoskok, JUMP_H, LIVES, TICKS_PER_BEAT, type Judge } from '@vevit-games/rules/rytmoskok';
+import { SKLADBY, beatsToSeconds, needsSync } from './hudba.js';
 import { manifest } from './manifest.js';
 import { drawScene, drawTiming, GROUND, H, PLAYER_X, PX, W, type Look } from './render.js';
 
@@ -39,7 +41,11 @@ const MAX_DELAY = 15;
 const heightAt = (b: number, start: number): number => { const u = b - start; return u >= 0 && u < 1 ? 4 * JUMP_H * u * (1 - u) : 0; };
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
-  let musicPending = true;
+  const track = SKLADBY[ctx.storage.get('skladba', 0) % SKLADBY.length]!;
+  ctx.storage.set('skladba', (SKLADBY.indexOf(track) + 1) % SKLADBY.length);
+  // Bez sítě se nahrávka nestáhne; pak zahraje skladba, kterou si hra složí sama.
+  let fallback = false;
+  void ctx.audio.loadTrack(track.url).then((ok) => { if (!ok) { renderSong(getSong('rytmus')); fallback = true; } });
   const inner = mountCanvasGame(el, ctx, { width: W, height: H }, (api) => {
     const g = createRytmoskok(ctx.seed, Math.max(-MAX_DELAY, Math.min(MAX_DELAY, ctx.storage.get('zpozdeni', 0))));
     const look: Look = { trail: [], spin: 0, combo: 0, calm: ctx.theme.reducedMotion };
@@ -69,8 +75,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         for (const ev of g.step(jump)) {
           if (ev.type === 'doba') {
             pulse = 1;
-            // Skladba začíná na dobu — po startu i po pauze naskočí přesně do rytmu.
-            if (musicPending && ev.beat % 4 === 0) { ctx.audio.playMusic(getSong('rytmus'), true); musicPending = false; }
+            // Zvuk naskočí, až ho prohlížeč povolí a nahrávka je stažená, a vždycky na místě,
+            // které odpovídá době ve hře. Když se počítač zasekne, hudba se s hrou srovná.
+            if (fallback) { if (ev.beat % 4 === 0 && ctx.audio.unlocked && ctx.audio.musicPosition() === null) ctx.audio.playMusic(getSong('rytmus'), true); }
+            else if (needsSync(ctx.audio.musicPosition(), g.beatNow())) ctx.audio.playTrack(track.url, { offset: beatsToSeconds(g.beatNow()), loopSeconds: beatsToSeconds(track.bars * 4) });
             if (ev.beat >= 4 && ev.beat < 8) api.juice.float(W / 2, 120, ev.beat === 7 ? 'Teď!' : String(7 - ev.beat), '#F0ABFC', 40);
           }
           if (ev.type === 'skok') {
@@ -117,13 +125,18 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           c.font = '600 15px Inter, system-ui, sans-serif';
           c.textAlign = 'center';
           c.fillText('Skákej na svítící značky — přesně do rytmu.', W / 2, H - 34);
+        } else if (g.beatNow() < 12 && !fallback) {
+          c.fillStyle = withAlpha('#E9D5FF', 0.8);
+          c.font = '600 13px Inter, system-ui, sans-serif';
+          c.textAlign = 'center';
+          c.fillText(`♪ ${track.name} · ${track.author}`, W / 2, H - 38);
         }
       },
     };
   });
   return {
     ...inner,
-    pause() { inner.pause(); ctx.audio.stopMusic(150); musicPending = true; },
+    pause() { inner.pause(); ctx.audio.stopMusic(150); },
     resume() { inner.resume(); },
     destroy() { ctx.audio.stopMusic(0); inner.destroy(); },
   };
@@ -148,4 +161,7 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
 
 export const hintAnchor = 'vpravo-nahore' as const;
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, music: false, touchControls, touchHints, hintAnchor };
+/** Portál čte přímo exporty modulu; bez tohohle by přes hru pustil skladbu kategorie. */
+export const music = false;
+
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, music, touchControls, touchHints, hintAnchor };

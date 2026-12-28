@@ -22,7 +22,17 @@ export interface AudioBus {
   play(name: SfxName, rate?: number): void;
   /** Přehraje vlastní parametry — pro zvuky specifické pro jednu hru. */
   playCustom(params: ZzfxParams, rate?: number): void;
+  /** Dokud prohlížeč zvuk nepovolí, skladba počká a spustí se při `unlock`. */
   playMusic(song: Song, loop?: boolean): void;
+  /** Stáhne a dekóduje nahrávku. `false` = nepovedlo se (třeba bez sítě). */
+  loadTrack(url: string): Promise<boolean>;
+  /**
+   * Pustí staženou nahrávku od `offset` sekund a po `loopSeconds` ji opakuje.
+   * `false` = ještě není stažená nebo prohlížeč zvuk nepovolil.
+   */
+  playTrack(url: string, options: { offset: number; loopSeconds: number }): boolean;
+  /** Kolik sekund hudby už uběhlo (počítá se i `offset`), `null` = nehraje. */
+  musicPosition(): number | null;
   stopMusic(fadeMs?: number): void;
   setSettings(settings: Partial<AudioSettings>): void;
   getSettings(): AudioSettings;
@@ -48,6 +58,11 @@ export function createAudioBus(initial: Partial<AudioSettings> = {}): AudioBus {
    * hlasitosti klesající k nule a pak by hlasitost skokem naskočila.
    */
   let musicFade: GainNode | null = null;
+  /** Čas zvukových hodin, kdy by hrající skladba začínala od nuly. */
+  let musicStart = 0;
+  /** Skladba, která čeká, až prohlížeč zvuk povolí. */
+  let waiting: { song: Song; loop: boolean } | null = null;
+  const tracks = new Map<string, AudioBuffer>();
 
   // Vygenerované efekty se cachují — přepočítávat je při každém výstřelu
   // by na mobilu shazovalo snímkovou frekvenci.
@@ -99,6 +114,7 @@ export function createAudioBus(initial: Partial<AudioSettings> = {}): AudioBus {
   };
 
   const stopMusic = (fadeMs = 300): void => {
+    waiting = null;
     if (!musicSource || !ctx) return;
     const source = musicSource;
     const fade = musicFade;
@@ -124,6 +140,22 @@ export function createAudioBus(initial: Partial<AudioSettings> = {}): AudioBus {
     window.setTimeout(stop, fadeMs);
   };
 
+  const playMusic = (song: Song, loop = true): void => {
+    // Předchozí skladba končí hned; dvě hudby přes sebe jsou vždycky chyba.
+    stopMusic(0);
+    if (!ctx || !musicGain) {
+      waiting = { song, loop };
+      return;
+    }
+    const buffer = toBuffer(`song:${song.id}`, renderSong(song));
+    if (!buffer) return;
+    const fade = ctx.createGain();
+    fade.connect(musicGain);
+    musicFade = fade;
+    musicStart = ctx.currentTime;
+    musicSource = playBuffer(buffer, fade, 1, loop);
+  };
+
   return {
     play(name, rate = 1) {
       if (settings.muted || !ctx || !sfxGain) return;
@@ -137,17 +169,43 @@ export function createAudioBus(initial: Partial<AudioSettings> = {}): AudioBus {
       if (buffer) playBuffer(buffer, sfxGain, rate);
     },
 
-    playMusic(song, loop = true) {
-      if (!ctx || !musicGain) return;
-      // Předchozí skladba končí hned; dvě hudby přes sebe jsou vždycky chyba.
-      stopMusic(0);
-      const buffer = toBuffer(`song:${song.id}`, renderSong(song));
-      if (!buffer) return;
-      const fade = ctx.createGain();
-      fade.connect(musicGain);
-      musicFade = fade;
-      musicSource = playBuffer(buffer, fade, 1, loop);
+    playMusic,
+
+    async loadTrack(url) {
+      if (tracks.has(url)) return true;
+      try {
+        const response = await fetch(url);
+        if (!response.ok) return false;
+        // Offline kontext umí dekódovat i dřív, než hráč zvuk povolí.
+        const decoder = new OfflineAudioContext(1, 1, ZZFX_SAMPLE_RATE);
+        tracks.set(url, await decoder.decodeAudioData(await response.arrayBuffer()));
+        return true;
+      } catch {
+        return false;
+      }
     },
+
+    playTrack(url, { offset, loopSeconds }) {
+      const buffer = tracks.get(url);
+      if (!buffer || !ctx || !musicGain || ctx.state !== 'running') return false;
+      stopMusic(0);
+      const fade = ctx.createGain();
+      fade.gain.setValueAtTime(0, ctx.currentTime);
+      fade.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.02);
+      fade.connect(musicGain);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.loopEnd = loopSeconds;
+      source.connect(fade);
+      source.start(0, offset % loopSeconds);
+      musicFade = fade;
+      musicSource = source;
+      musicStart = ctx.currentTime - offset;
+      return true;
+    },
+
+    musicPosition: () => (musicSource && ctx ? ctx.currentTime - musicStart : null),
 
     stopMusic,
 
@@ -160,6 +218,7 @@ export function createAudioBus(initial: Partial<AudioSettings> = {}): AudioBus {
     unlock() {
       const audioCtx = ensureContext();
       if (audioCtx?.state === 'suspended') void audioCtx.resume();
+      if (waiting) playMusic(waiting.song, waiting.loop);
     },
     get unlocked() {
       return ctx?.state === 'running';
@@ -168,6 +227,7 @@ export function createAudioBus(initial: Partial<AudioSettings> = {}): AudioBus {
     destroy() {
       stopMusic(0);
       bufferCache.clear();
+      tracks.clear();
       void ctx?.close();
       ctx = null;
       masterGain = null;
@@ -184,6 +244,9 @@ export function createSilentAudioBus(): AudioBus {
     play() {},
     playCustom() {},
     playMusic() {},
+    loadTrack: () => Promise.resolve(false),
+    playTrack: () => false,
+    musicPosition: () => null,
     stopMusic() {},
     setSettings(next) {
       Object.assign(settings, next);

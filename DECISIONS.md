@@ -513,3 +513,14 @@ z nich nevrací, dřívější výsledky zůstávají v databázi. XP se neměn�
   nemění.
 - Hry, kterým se změnila pravidla, mají vyšší `rulesVersion`. Web a API se nasazují
   najednou.
+
+## D-031 — Nahrávky v Rytmoskoku (2026-12-29)
+
+**Stav:** přijato
+
+- Zadavatel chtěl do Rytmoskoku stažené písničky. Jsou čtyři, všechny CC0
+  (zdroje v `THIRD_PARTY.md`). Ostatní hry dál hrají hudbu skládanou v prohlížeči.
+- Soubory jsou předem převedené přesně na `BPM` z pravidel, začínají na první dobu
+  a mají 32 taktů. Pravidla, `rulesVersion` ani žebříček se proto nemění.
+- Hra při každé době porovná polohu hudby s dobou a při rozdílu nad 60 ms ji srovná.
+  Když se nahrávka nestáhne, zahraje původní skládaná skladba.

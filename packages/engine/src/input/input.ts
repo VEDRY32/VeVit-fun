@@ -142,11 +142,13 @@ export function createInput(options: InputOptions): InputManager {
     ACTIONS.filter((a) => keymap[a].includes(code));
 
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (e.repeat || isEditableTarget(e.target)) return;
+    if (isEditableTarget(e.target)) return;
     const hit = actionsForKey(e.code);
     if (hit.length === 0) return;
-    // Šipky a mezerník by jinak scrollovaly stránku pod hrou.
+    // Šipky a mezerník by jinak scrollovaly stránku pod hrou. Platí to i pro
+    // opakování držené klávesy, to ale hra jako nový stisk nebere.
     e.preventDefault();
+    if (e.repeat) return;
     for (const a of hit) {
       rawDown.add(a);
       pendingPress.add(a);

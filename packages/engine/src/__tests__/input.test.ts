@@ -35,6 +35,20 @@ describe('createInput', () => {
     input = createInput({ target, logicalWidth: 200, logicalHeight: 100 });
   });
 
+  it('držený mezerník neposouvá stránku a hře se nepočítá jako nové stisky', () => {
+    const press = (repeat: boolean): KeyboardEvent => {
+      const event = new KeyboardEvent('keydown', { code: 'Space', repeat, cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
+    expect(press(false).defaultPrevented).toBe(true);
+    input.sample();
+    expect(input.pressed('a')).toBe(true);
+    expect(press(true).defaultPrevented).toBe(true);
+    input.sample();
+    expect(input.pressed('a')).toBe(false);
+  });
+
   it('bere klávesy pro akce hry', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowLeft' }));
     input.sample();
