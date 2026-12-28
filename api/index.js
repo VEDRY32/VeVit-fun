@@ -45404,6 +45404,7 @@ function registerDailyRoutes(app2, store, now = Date.now) {
     if ([...guess].length !== WORD_LENGTH) {
       return reply.code(400).send({ error: `Tip mus\xED m\xEDt ${WORD_LENGTH} znak\u016F.` });
     }
+    if (!ALLOWED.has(guess)) return reply.code(400).send({ error: "Tohle slovo nezn\xE1me." });
     const at = now();
     const date = pragueDate(at);
     const { user, player } = await identify(request, reply, date);

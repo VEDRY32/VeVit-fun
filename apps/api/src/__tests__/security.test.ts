@@ -174,7 +174,7 @@ describe('API — denní slovní hra', () => {
 
     const early = await app.inject({
       method: 'POST', url: '/api/daily/petipismenka/guess', headers: { cookie },
-      payload: { guess: 'stolek'.slice(0, 5), attempt: 0 },
+      payload: { guess: 'barva', attempt: 0 },
     });
     expect(early.statusCode).toBe(200);
     const body = early.json() as { results: string[]; answer?: string };

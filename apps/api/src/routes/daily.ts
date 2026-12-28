@@ -11,7 +11,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { evaluateGuess, normalizeWord, MAX_GUESSES, WORD_LENGTH } from '@vevit-games/rules/petipismenka';
 import { GAME_XP } from '@vevit-games/rules/xp';
 import { scoringFor } from '@vevit-games/rules/skore';
-import { ANSWERS } from '@titles/petipismenka/src/data/words-cs.js';
+import { ALLOWED, ANSWERS } from '@titles/petipismenka/src/data/words-cs.js';
 import type { RunRecord, Store, UserRecord } from '../db/store.js';
 import { isFinished, isWin, type DailyGuess, type DailyPlay, type DailyPlayer } from '../db/daily-guesses.js';
 import { parseCookie, sign, userFromRequest, verifySignature } from '../auth/session.js';
@@ -178,6 +178,8 @@ export function registerDailyRoutes(app: FastifyInstance, store: Store, now: () 
     if ([...guess].length !== WORD_LENGTH) {
       return reply.code(400).send({ error: `Tip musí mít ${WORD_LENGTH} znaků.` });
     }
+    // Bez barev a bez ztráty pokusu, jinak by šlo písmena zkoušet na nesmyslech.
+    if (!ALLOWED.has(guess)) return reply.code(400).send({ error: 'Tohle slovo neznáme.' });
 
     const at = now();
     const date = pragueDate(at);

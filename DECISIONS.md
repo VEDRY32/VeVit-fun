@@ -470,7 +470,8 @@ Pokusy hráče počítá server až od D-027.
 
 - Tipy jsou v `games.daily_guesses` (migrace 0007), nejvýš šest na hráče a pražský
   den. Pořadí určuje server pod zámkem hráče, takže limit drží i při souběhu.
-  Stejné slovo podruhé vrátí uložený výsledek a pokus nestojí.
+  Stejné slovo podruhé vrátí uložený výsledek a pokus nestojí. Slovo mimo slovník
+  server odmítne bez barev.
 - Přihlášeného určuje účet, hosta náhodné id v podepsané HttpOnly cookie platné
   jeden den. Host, který smaže cookie nebo vezme jiné zařízení, začne znovu; to
   je přijaté omezení.

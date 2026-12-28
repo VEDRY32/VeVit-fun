@@ -106,6 +106,14 @@ describe.each(stores)('denní slovo — %s', (name, make) => {
     expect(words((await b.state()).body)).toEqual(MISSES.slice(0, 6));
   });
 
+  it('slovo mimo slovník nevrátí barvy ani nestojí pokus', async () => {
+    const b = browser();
+    const r = await b.guess('aeiou');
+    expect(r.status).toBe(400);
+    expect(r.body.results).toBeUndefined();
+    expect(words((await b.state()).body)).toEqual([]);
+  });
+
   it('souběžné tipy limit nepřekročí', async () => {
     const b = browser();
     await b.state(); // host dostane cookie
