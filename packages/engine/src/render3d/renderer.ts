@@ -1,20 +1,25 @@
 /**
  * Malý WebGL2 renderer pro 3D hry portálu (D-020).
  *
- * Umí jen to, co low-poly hry potřebují: sítě s plochým stínováním,
- * jedno směrové světlo + okolní světlo z polokoule, lineární mlhu
- * do barvy pozadí, průhlednost (stíny pod objekty) a instancing.
+ * Základ jsou sítě s plochým stínováním, jedno směrové světlo + okolní světlo
+ * z polokoule, lineární mlha do barvy pozadí, průhlednost a instancing.
+ *
+ * Kdo použije `renderScene`, dostane navíc vržené stíny (hloubková mapa ze
+ * světla), zrcadlení vodorovné roviny, lesk a odraz oblohy. Hry, které volají
+ * jen `begin` + `draw`, vypadají jako dřív a nic navíc neplatí.
+ *
  * HUD se kreslí ve 2D vrstvě nad ním (`createView3D`).
  */
 
-import { lookAt, mat4, multiply, perspective, rgb, type Mat4, type Vec3 } from './math3d.js';
+import { invert, lookAt, mat4, multiply, orthographic, perspective, rgb, type Mat4, type Vec3 } from './math3d.js';
 import type { Geometry } from './geometry.js';
 
+/** Zdroje GPU se po ztrátě kontextu vytvoří znovu, proto nejsou `readonly`. */
 export interface Mesh {
-  readonly vao: WebGLVertexArrayObject;
+  vao: WebGLVertexArrayObject;
   readonly count: number;
   readonly hasColors: boolean;
-  readonly buffers: WebGLBuffer[];
+  buffers: WebGLBuffer[];
 }
 
 export interface Camera3D {
@@ -33,7 +38,28 @@ export interface DrawOptions {
   alpha?: number;
   /** Svítí sám (bez stínování) — kurzory, efekty, cíle. */
   emissive?: boolean;
+  /** Sčítá se s tím, co je pod ním (záře). Bere se jako průhledný a nevrhá stín. */
+  additive?: boolean;
+  /** Síla odlesku světla 0..1. */
+  gloss?: number;
+  /** Ostrost odlesku; 8 je mat, 120 leštěný kov. */
+  shininess?: number;
+  /** Jak moc se v povrchu odráží obloha, 0..1; na hraně obrysu víc (Fresnel). */
+  reflect?: number;
+  /** Jak moc povrch zrcadlí scénu, 0..1; jen v rovině `mirrorY` a v `renderScene`. */
+  mirror?: number;
+  /** `false` = nevrhá stín. */
+  castShadow?: boolean;
 }
+
+export interface SceneOptions {
+  /** Vržené stíny v kouli kolem `center`; menší `radius` = ostřejší stín. */
+  shadows?: { center: Vec3; radius: number; size?: number };
+  /** Výška vodorovné roviny, ve které se scéna zrcadlí. */
+  mirrorY?: number;
+}
+
+export interface Sky { zenith: string; horizon: string; ground: string }
 
 export interface Renderer3D {
   readonly gl: WebGL2RenderingContext;
@@ -41,12 +67,19 @@ export interface Renderer3D {
   deleteMesh(mesh: Mesh): void;
   /** Začátek snímku: vyčistí plochu a nastaví kameru. */
   begin(camera: Camera3D, aspect: number): void;
+  /**
+   * Snímek se stíny a zrcadlením. `scene` se zavolá víckrát (stíny, odraz,
+   * obraz), takže smí jen kreslit a nesmí měnit stav hry.
+   */
+  renderScene(camera: Camera3D, aspect: number, options: SceneOptions, scene: () => void): void;
   draw(mesh: Mesh, model: Mat4, options?: DrawOptions): void;
   /** Stejná síť mnohokrát (`models` = n × 16 čísel). */
   drawInstanced(mesh: Mesh, models: Float32Array, options?: DrawOptions): void;
   setLight(direction: Vec3, intensity?: number): void;
   setFog(near: number, far: number): void;
   setBackground(hex: string): void;
+  /** Přechod oblohy; `null` = jednobarevné pozadí. */
+  setSky(sky: Sky | null): void;
   /** Aktuální view × projection (pro promítání HUD popisků a výběr myší). */
   readonly viewProj: Mat4;
   destroy(): void;
@@ -62,20 +95,35 @@ uniform mat4 uModel;
 uniform bool uInstanced;
 out vec3 vNormal;
 out vec3 vColor;
+out vec3 vWorld;
 out float vDepth;
 void main() {
   mat4 model = uInstanced ? aInstance : uModel;
   vec4 world = model * vec4(aPos, 1.0);
-  vNormal = mat3(model) * aNormal;
+  // Matice kofaktorů: normála je správně i při nestejném měřítku os.
+  vec3 a = model[0].xyz, b = model[1].xyz, c = model[2].xyz;
+  vNormal = mat3(cross(b, c), cross(c, a), cross(a, b)) * aNormal;
   vColor = aColor;
+  vWorld = world.xyz;
   gl_Position = uViewProj * world;
   vDepth = gl_Position.w;
 }`;
 
+const SKY_GLSL = `
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uGround;
+vec3 sky(vec3 d) {
+  vec3 up = mix(uHorizon, uZenith, smoothstep(0.0, 0.55, d.y));
+  return mix(up, uGround, smoothstep(0.0, 0.35, -d.y));
+}`;
+
 const FS = `#version 300 es
-precision mediump float;
+precision highp float;
+precision highp sampler2DShadow;
 in vec3 vNormal;
 in vec3 vColor;
+in vec3 vWorld;
 in float vDepth;
 uniform vec3 uColor;
 uniform float uAlpha;
@@ -84,21 +132,88 @@ uniform vec3 uLightDir;
 uniform float uLight;
 uniform vec3 uFogColor;
 uniform vec2 uFog;
+uniform vec3 uEye;
+uniform vec4 uMaterial; // odlesk, ostrost, odraz oblohy, zrcadlení
+uniform mat4 uShadowProj;
+uniform float uShadowTexel; // 0 = stíny vypnuté
+uniform sampler2DShadow uShadowMap;
+uniform sampler2D uMirror;
+uniform vec2 uScreen;
+uniform vec2 uClip; // znaménko strany a výška roviny; 0 = neořezává
 out vec4 outColor;
+${SKY_GLSL}
+float shadowAt(vec3 n, float facing) {
+  if (uShadowTexel == 0.0) return 1.0;
+  vec4 p = uShadowProj * vec4(vWorld + n * 0.02, 1.0);
+  vec3 q = p.xyz / p.w * 0.5 + 0.5;
+  if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) return 1.0;
+  q.z -= 0.0008 + 0.0022 * (1.0 - facing);
+  float sum = 0.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+    sum += texture(uShadowMap, vec3(q.xy + vec2(x, y) * uShadowTexel * 1.3, q.z));
+  }
+  // Na okraji mapy stín plynule zmizí, ať není vidět její hrana.
+  vec2 edge = smoothstep(0.42, 0.5, abs(q.xy - 0.5));
+  return mix(sum / 9.0, 1.0, max(edge.x, edge.y));
+}
 void main() {
+  if (uClip.x * (vWorld.y - uClip.y) < 0.0) discard;
   vec3 base = uColor * vColor;
   vec3 n = normalize(vNormal);
   vec3 lit = base;
   if (!uEmissive) {
     float diff = max(dot(n, -uLightDir), 0.0);
     // Okolní světlo z polokoule: shora světlejší, zespodu tmavší.
-    float sky = 0.5 + 0.5 * n.y;
-    float ambient = mix(0.28, 0.5, sky);
-    lit = base * (ambient + diff * uLight * 0.75);
+    float skyLight = 0.5 + 0.5 * n.y;
+    float ambient = mix(0.28, 0.5, skyLight);
+    float shadow = diff > 0.0 ? shadowAt(n, diff) : 1.0;
+    lit = base * (ambient + diff * uLight * 0.75 * shadow);
+    if (uMaterial.x + uMaterial.z + uMaterial.w > 0.0) {
+      vec3 v = normalize(uEye - vWorld);
+      vec3 r = reflect(-v, n);
+      float edge = pow(1.0 - max(dot(n, v), 0.0), 5.0);
+      vec3 around = sky(r);
+      float amount = uMaterial.z > 0.0 ? uMaterial.z + (1.0 - uMaterial.z) * edge * 0.6 : 0.0;
+      if (uMaterial.w > 0.0 && n.y > 0.9) {
+        vec2 uv = gl_FragCoord.xy / uScreen;
+        // Čtyři vzorky kolem: leštěný kámen, ne dokonalé zrcadlo.
+        vec2 o = vec2(1.5) / uScreen;
+        vec4 m = 0.25 * (texture(uMirror, uv + o) + texture(uMirror, uv - o)
+          + texture(uMirror, uv + vec2(o.x, -o.y)) + texture(uMirror, uv + vec2(-o.x, o.y)));
+        around = mix(around, m.rgb / max(m.a, 0.001), m.a);
+        amount = max(amount, mix(amount, uMaterial.w + (1.0 - uMaterial.w) * edge, m.a));
+      }
+      lit = mix(lit, around, clamp(amount, 0.0, 1.0));
+      vec3 h = normalize(v - uLightDir);
+      lit += vec3(uMaterial.x * pow(max(dot(n, h), 0.0), uMaterial.y) * shadow * step(0.0001, diff));
+    }
   }
   float fog = clamp((vDepth - uFog.x) / max(uFog.y - uFog.x, 0.001), 0.0, 1.0);
   outColor = vec4(mix(lit, uFogColor, fog), uAlpha);
 }`;
+
+const DEPTH_FS = `#version 300 es
+precision mediump float;
+void main() {}`;
+
+const SKY_VS = `#version 300 es
+uniform mat4 uInverse;
+out vec3 vDir;
+void main() {
+  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  vec4 near = uInverse * vec4(p, -1.0, 1.0);
+  vec4 far = uInverse * vec4(p, 1.0, 1.0);
+  // Násobení w zachová přímou interpolaci směru přes trojúhelník.
+  vDir = far.xyz / far.w - near.xyz / near.w;
+  gl_Position = vec4(p, 1.0, 1.0);
+}`;
+
+const SKY_FS = `#version 300 es
+precision highp float;
+in vec3 vDir;
+out vec4 outColor;
+${SKY_GLSL}
+void main() { outColor = vec4(sky(normalize(vDir)), 1.0); }`;
 
 function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader {
   const shader = gl.createShader(type)!;
@@ -110,53 +225,265 @@ function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLSh
   return shader;
 }
 
-export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias?: boolean } = {}): Renderer3D {
-  const gl = canvas.getContext('webgl2', { antialias: options.antialias ?? true, alpha: false });
-  if (!gl) throw new Error('Tahle hra potřebuje WebGL2, který prohlížeč nenabízí.');
+interface Program {
+  handle: WebGLProgram;
+  u(name: string): WebGLUniformLocation | null;
+}
 
-  const program = gl.createProgram()!;
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VS));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FS));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(`Program: ${gl.getProgramInfoLog(program) ?? ''}`);
+function link(gl: WebGL2RenderingContext, vs: string, fs: string): Program {
+  const handle = gl.createProgram()!;
+  gl.attachShader(handle, compile(gl, gl.VERTEX_SHADER, vs));
+  gl.attachShader(handle, compile(gl, gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(handle);
+  if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) {
+    throw new Error(`Program: ${gl.getProgramInfoLog(handle) ?? ''}`);
   }
-  gl.useProgram(program);
-  const u = (name: string): WebGLUniformLocation | null => gl.getUniformLocation(program, name);
-  const loc = {
-    viewProj: u('uViewProj'), model: u('uModel'), instanced: u('uInstanced'),
-    color: u('uColor'), alpha: u('uAlpha'), emissive: u('uEmissive'),
-    lightDir: u('uLightDir'), light: u('uLight'), fogColor: u('uFogColor'), fog: u('uFog'),
+  const cache = new Map<string, WebGLUniformLocation | null>();
+  return {
+    handle,
+    u(name) {
+      let found = cache.get(name);
+      if (found === undefined) { found = gl.getUniformLocation(handle, name); cache.set(name, found); }
+      return found;
+    },
   };
+}
 
-  gl.enable(gl.DEPTH_TEST);
-  gl.enable(gl.CULL_FACE);
-  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+interface Target { fbo: WebGLFramebuffer; texture: WebGLTexture; depth: WebGLRenderbuffer | null; w: number; h: number }
+
+/** Co se právě kreslí: běžný obraz, hloubka ze světla, nebo zrcadlený obraz. */
+type Pass = 'obraz' | 'stin' | 'zrcadlo';
+
+export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias?: boolean } = {}): Renderer3D {
+  const context = canvas.getContext('webgl2', { antialias: options.antialias ?? true, alpha: false });
+  if (!context) throw new Error('Tahle hra potřebuje WebGL2, který prohlížeč nenabízí.');
+  const gl = context;
+
+  let main!: Program;
+  let depthOnly!: Program;
+  let skyProgram!: Program;
+  let instanceBuffer!: WebGLBuffer;
+  let emptyVao!: WebGLVertexArrayObject;
+  let blankShadow!: WebGLTexture;
+  let blankMirror!: WebGLTexture;
+  let shadowTarget: Target | null = null;
+  let mirrorTarget: Target | null = null;
+  /** Geometrie zůstává v paměti kvůli obnově po ztrátě kontextu. */
+  const meshes = new Map<Mesh, Geometry>();
 
   let background: Vec3 = [0.03, 0.035, 0.047];
+  let sky: { zenith: Vec3; horizon: Vec3; ground: Vec3 } | null = null;
   let fogRange: [number, number] = [30, 80];
   let lightDir: Vec3 = [-0.4, -1, -0.3];
   let lightIntensity = 1;
+  let pass: Pass = 'obraz';
+  let program!: Program;
   const viewProj = mat4();
   const view = mat4();
   const proj = mat4();
-  const instanceBuffer = gl.createBuffer()!;
+  const passProj = mat4();
+  const shadowProj = mat4();
+  const scratch = mat4();
 
   const normalize = (v: Vec3): Vec3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
-  const setColor = (options: DrawOptions): void => {
-    const c = options.color == null ? [1, 1, 1] : typeof options.color === 'string' ? rgb(options.color) : options.color;
-    gl.uniform3f(loc.color, c[0]!, c[1]!, c[2]!);
-    const alpha = options.alpha ?? 1;
-    gl.uniform1f(loc.alpha, alpha);
-    gl.uniform1i(loc.emissive, options.emissive ? 1 : 0);
-    if (alpha < 1) {
+  const texture = (w: number, h: number, depth: boolean): WebGLTexture => {
+    const t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    if (depth) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  };
+
+  const dropTarget = (t: Target | null): void => {
+    if (!t) return;
+    gl.deleteFramebuffer(t.fbo);
+    gl.deleteTexture(t.texture);
+    if (t.depth) gl.deleteRenderbuffer(t.depth);
+  };
+
+  const makeTarget = (w: number, h: number, depthMap: boolean): Target => {
+    const tex = texture(w, h, depthMap);
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    let depth: WebGLRenderbuffer | null = null;
+    if (depthMap) {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+      gl.drawBuffers([gl.NONE]);
+      gl.readBuffer(gl.NONE);
+    } else {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      depth = gl.createRenderbuffer()!;
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fbo, texture: tex, depth, w, h };
+  };
+
+  const upload = (geometry: Geometry): { vao: WebGLVertexArrayObject; buffers: WebGLBuffer[] } => {
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    const buffers: WebGLBuffer[] = [];
+    const attr = (index: number, data: Float32Array): void => {
+      const buffer = gl.createBuffer()!;
+      buffers.push(buffer);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(index);
+      gl.vertexAttribPointer(index, 3, gl.FLOAT, false, 0, 0);
+    };
+    attr(0, geometry.positions);
+    attr(1, geometry.normals);
+    if (geometry.colors) attr(2, geometry.colors);
+    else {
+      gl.disableVertexAttribArray(2);
+      gl.vertexAttrib3f(2, 1, 1, 1);
+    }
+    // Instanční matice: 4 atributy po vec4.
+    gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
+    for (let i = 0; i < 4; i++) {
+      gl.enableVertexAttribArray(3 + i);
+      gl.vertexAttribPointer(3 + i, 4, gl.FLOAT, false, 64, i * 16);
+      gl.vertexAttribDivisor(3 + i, 1);
+    }
+    gl.bindVertexArray(null);
+    return { vao, buffers };
+  };
+
+  /** Vytvoří všechno na GPU; volá se na začátku a po obnově kontextu. */
+  const build = (): void => {
+    main = link(gl, VS, FS);
+    depthOnly = link(gl, VS, DEPTH_FS);
+    skyProgram = link(gl, SKY_VS, SKY_FS);
+    program = main;
+    instanceBuffer = gl.createBuffer()!;
+    emptyVao = gl.createVertexArray()!;
+    blankShadow = texture(1, 1, true);
+    blankMirror = texture(1, 1, false);
+    shadowTarget = null;
+    mirrorTarget = null;
+    gl.useProgram(main.handle);
+    gl.uniform1i(main.u('uShadowMap'), 0);
+    gl.uniform1i(main.u('uMirror'), 1);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    for (const [mesh, geometry] of meshes) Object.assign(mesh, upload(geometry));
+  };
+  build();
+
+  const onLost = (e: Event): void => e.preventDefault();
+  const onRestored = (): void => build();
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
+
+  const setMaterial = (o: DrawOptions): void => {
+    const c = o.color == null ? [1, 1, 1] : typeof o.color === 'string' ? rgb(o.color) : o.color;
+    gl.uniform3f(main.u('uColor'), c[0]!, c[1]!, c[2]!);
+    const alpha = o.alpha ?? 1;
+    gl.uniform1f(main.u('uAlpha'), alpha);
+    gl.uniform1i(main.u('uEmissive'), o.emissive ? 1 : 0);
+    gl.uniform4f(main.u('uMaterial'), o.gloss ?? 0, o.shininess ?? 40, o.reflect ?? 0, pass === 'obraz' && mirrorOn ? o.mirror ?? 0 : 0);
+    if (alpha < 1 || o.additive) {
       gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, o.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
     } else {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
     }
+  };
+
+  /** Patří objekt do právě kresleného průchodu? */
+  const visible = (o: DrawOptions): boolean => {
+    if (pass === 'stin') return o.castShadow !== false && !o.emissive && !o.additive && (o.alpha ?? 1) >= 1;
+    if (pass === 'zrcadlo') return !o.mirror;
+    return true;
+  };
+
+  let mirrorOn = false;
+
+  const setCamera = (camera: Camera3D, aspect: number): void => {
+    perspective(proj, ((camera.fov ?? 55) * Math.PI) / 180, aspect, camera.near ?? 0.1, camera.far ?? 200);
+    lookAt(view, camera.eye, camera.target, camera.up ?? [0, 1, 0]);
+    multiply(viewProj, proj, view);
+  };
+
+  const skyUniforms = (p: Program): void => {
+    const s = sky ?? { zenith: background, horizon: background, ground: background };
+    gl.uniform3f(p.u('uZenith'), ...s.zenith);
+    gl.uniform3f(p.u('uHorizon'), ...s.horizon);
+    gl.uniform3f(p.u('uGround'), ...s.ground);
+  };
+
+  /** Nastaví hlavní program pro kreslení z dané kamery. */
+  const startPass = (matrix: Mat4, eye: Vec3, w: number, h: number, clearAlpha: number): void => {
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(background[0], background[1], background[2], clearAlpha);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (sky && pass === 'obraz' && invert(scratch, matrix)) {
+      gl.useProgram(skyProgram.handle);
+      skyUniforms(skyProgram);
+      gl.uniformMatrix4fv(skyProgram.u('uInverse'), false, scratch);
+      gl.disable(gl.DEPTH_TEST);
+      gl.bindVertexArray(emptyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+      gl.enable(gl.DEPTH_TEST);
+    }
+    program = main;
+    gl.useProgram(main.handle);
+    gl.uniformMatrix4fv(main.u('uViewProj'), false, matrix);
+    const l = normalize(lightDir);
+    gl.uniform3f(main.u('uLightDir'), l[0], l[1], l[2]);
+    gl.uniform1f(main.u('uLight'), lightIntensity);
+    gl.uniform3f(main.u('uFogColor'), background[0], background[1], background[2]);
+    gl.uniform2f(main.u('uFog'), fogRange[0], fogRange[1]);
+    gl.uniform3f(main.u('uEye'), eye[0], eye[1], eye[2]);
+    gl.uniform2f(main.u('uScreen'), w, h);
+    gl.uniform2f(main.u('uClip'), 0, 0);
+    skyUniforms(main);
+  };
+
+  const bindMaps = (shadow: Target | null, mirror: Target | null): void => {
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, mirror?.texture ?? blankMirror);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, shadow?.texture ?? blankShadow);
+    gl.uniform1f(main.u('uShadowTexel'), shadow ? 1 / shadow.w : 0);
+    if (shadow) gl.uniformMatrix4fv(main.u('uShadowProj'), false, shadowProj);
+  };
+
+  /** Pohled světla na kouli kolem středu, přichycený na texely mapy, ať se stín nechvěje. */
+  const aimShadow = (center: Vec3, radius: number, size: number): void => {
+    const l = normalize(lightDir);
+    const up: Vec3 = Math.abs(l[1]) > 0.95 ? [0, 0, 1] : [0, 1, 0];
+    lookAt(scratch, [-l[0], -l[1], -l[2]], [0, 0, 0], up);
+    const texel = (2 * radius) / size;
+    const at = (row: number): number => scratch[row]! * center[0] + scratch[4 + row]! * center[1] + scratch[8 + row]! * center[2];
+    const x = Math.round(at(0) / texel) * texel;
+    const y = Math.round(at(1) / texel) * texel;
+    const z = at(2);
+    orthographic(passProj, x - radius, x + radius, y - radius, y + radius, -(z + radius * 2) - 1, -(z - radius * 2) + 1);
+    multiply(shadowProj, passProj, scratch);
+  };
+
+  const submit = (mesh: Mesh, count: number): void => {
+    gl.bindVertexArray(mesh.vao);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.count, count);
+    gl.bindVertexArray(null);
   };
 
   return {
@@ -166,76 +493,95 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
     },
 
     createMesh(geometry) {
-      const vao = gl.createVertexArray()!;
-      gl.bindVertexArray(vao);
-      const buffers: WebGLBuffer[] = [];
-      const attr = (index: number, data: Float32Array): void => {
-        const buffer = gl.createBuffer()!;
-        buffers.push(buffer);
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(index);
-        gl.vertexAttribPointer(index, 3, gl.FLOAT, false, 0, 0);
-      };
-      attr(0, geometry.positions);
-      attr(1, geometry.normals);
-      if (geometry.colors) attr(2, geometry.colors);
-      else {
-        gl.disableVertexAttribArray(2);
-        gl.vertexAttrib3f(2, 1, 1, 1);
-      }
-      // Instanční matice: 4 atributy po vec4.
-      gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
-      for (let i = 0; i < 4; i++) {
-        gl.enableVertexAttribArray(3 + i);
-        gl.vertexAttribPointer(3 + i, 4, gl.FLOAT, false, 64, i * 16);
-        gl.vertexAttribDivisor(3 + i, 1);
-      }
-      gl.bindVertexArray(null);
-      return { vao, count: geometry.positions.length / 3, hasColors: !!geometry.colors, buffers };
+      const mesh: Mesh = { ...upload(geometry), count: geometry.positions.length / 3, hasColors: !!geometry.colors };
+      meshes.set(mesh, geometry);
+      return mesh;
     },
 
     deleteMesh(mesh) {
+      meshes.delete(mesh);
       gl.deleteVertexArray(mesh.vao);
       for (const b of mesh.buffers) gl.deleteBuffer(b);
     },
 
     begin(camera, aspect) {
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(background[0], background[1], background[2], 1);
-      gl.depthMask(true);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      perspective(proj, ((camera.fov ?? 55) * Math.PI) / 180, aspect, camera.near ?? 0.1, camera.far ?? 200);
-      lookAt(view, camera.eye, camera.target, camera.up ?? [0, 1, 0]);
-      multiply(viewProj, proj, view);
-      gl.useProgram(program);
-      gl.uniformMatrix4fv(loc.viewProj, false, viewProj);
-      const l = normalize(lightDir);
-      gl.uniform3f(loc.lightDir, l[0], l[1], l[2]);
-      gl.uniform1f(loc.light, lightIntensity);
-      gl.uniform3f(loc.fogColor, background[0], background[1], background[2]);
-      gl.uniform2f(loc.fog, fogRange[0], fogRange[1]);
+      pass = 'obraz';
+      mirrorOn = false;
+      setCamera(camera, aspect);
+      startPass(viewProj, camera.eye, canvas.width, canvas.height, 1);
+      bindMaps(null, null);
     },
 
-    draw(mesh, model, options = {}) {
-      setColor(options);
-      gl.uniform1i(loc.instanced, 0);
-      gl.uniformMatrix4fv(loc.model, false, model);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.count, 1);
-      gl.bindVertexArray(null);
+    renderScene(camera, aspect, { shadows, mirrorY }, scene) {
+      if (gl.isContextLost()) return;
+      setCamera(camera, aspect);
+
+      if (shadows) {
+        const size = shadows.size ?? 1024;
+        if (!shadowTarget || shadowTarget.w !== size) {
+          dropTarget(shadowTarget);
+          shadowTarget = makeTarget(size, size, true);
+        }
+        aimShadow(shadows.center, shadows.radius, size);
+        pass = 'stin';
+        program = depthOnly;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, shadowTarget.fbo);
+        gl.viewport(0, 0, size, size);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.useProgram(depthOnly.handle);
+        gl.uniformMatrix4fv(depthOnly.u('uViewProj'), false, shadowProj);
+        scene();
+      }
+      const shadow = shadows ? shadowTarget : null;
+
+      if (mirrorY != null) {
+        const w = Math.max(1, canvas.width >> 1);
+        const h = Math.max(1, canvas.height >> 1);
+        if (!mirrorTarget || mirrorTarget.w !== w || mirrorTarget.h !== h) {
+          dropTarget(mirrorTarget);
+          mirrorTarget = makeTarget(w, h, false);
+        }
+        pass = 'zrcadlo';
+        // Zrcadlení podle roviny y = mirrorY; tím se obrátí pořadí vrcholů.
+        const flip = mat4();
+        flip[5] = -1;
+        flip[13] = 2 * mirrorY;
+        multiply(passProj, viewProj, flip);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, mirrorTarget.fbo);
+        startPass(passProj, [camera.eye[0], 2 * mirrorY - camera.eye[1], camera.eye[2]], w, h, 0);
+        bindMaps(shadow, null);
+        gl.uniform2f(main.u('uClip'), 1, mirrorY);
+        gl.cullFace(gl.FRONT);
+        scene();
+        gl.cullFace(gl.BACK);
+      }
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      pass = 'obraz';
+      mirrorOn = mirrorY != null;
+      startPass(viewProj, camera.eye, canvas.width, canvas.height, 1);
+      bindMaps(shadow, mirrorOn ? mirrorTarget : null);
+      scene();
     },
 
-    drawInstanced(mesh, models, options = {}) {
+    draw(mesh, model, o = {}) {
+      if (!visible(o)) return;
+      if (pass !== 'stin') setMaterial(o);
+      gl.uniform1i(program.u('uInstanced'), 0);
+      gl.uniformMatrix4fv(program.u('uModel'), false, model);
+      submit(mesh, 1);
+    },
+
+    drawInstanced(mesh, models, o = {}) {
       const n = Math.floor(models.length / 16);
-      if (n === 0) return;
-      setColor(options);
-      gl.uniform1i(loc.instanced, 1);
+      if (n === 0 || !visible(o)) return;
+      if (pass !== 'stin') setMaterial(o);
+      gl.uniform1i(program.u('uInstanced'), 1);
       gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, models, gl.DYNAMIC_DRAW);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.count, n);
-      gl.bindVertexArray(null);
+      submit(mesh, n);
     },
 
     setLight(direction, intensity = 1) {
@@ -247,10 +593,23 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
     },
     setBackground(hex) {
       background = rgb(hex);
+      sky = null;
+    },
+    setSky(next) {
+      sky = next && { zenith: rgb(next.zenith), horizon: rgb(next.horizon), ground: rgb(next.ground) };
     },
 
     destroy() {
-      gl.deleteProgram(program);
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+      dropTarget(shadowTarget);
+      dropTarget(mirrorTarget);
+      for (const mesh of meshes.keys()) {
+        gl.deleteVertexArray(mesh.vao);
+        for (const b of mesh.buffers) gl.deleteBuffer(b);
+      }
+      meshes.clear();
+      for (const p of [main, depthOnly, skyProgram]) gl.deleteProgram(p.handle);
       gl.deleteBuffer(instanceBuffer);
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     },

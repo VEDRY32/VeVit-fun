@@ -436,3 +436,17 @@ jen server; `runs/start` i `runs/submit` tyto hry odmítnou.
   hádanky; jinak by nešlo „stejné pro všechny“). Hodnocený pokus dohraný po
   půlnoci se do žebříčku nezapíše. Kolik jich je: tip do 20 s od stažení
   obrázku; skript počítající pixely tím nezastavíme.
+
+## D-026 — Stíny a odrazy ve vlastním rendereru, skutečný čas snímku (2026-12-28)
+
+**Stav:** navrženo
+
+- Shelly předávají hře `FrameInfo { alpha, dt }`. Poloha se dopočítává podle
+  `alpha`, efekty běží podle `dt`, takže na 60 i 240 Hz trvají stejně dlouho.
+  Logika zůstává na pevném kroku 60 Hz a hry, které `FrameInfo` neberou, fungují dál.
+- `renderer3d` má navíc `renderScene`: stínová mapa z jednoho směrového světla,
+  rovinný odraz a lesk. Původní `begin` + `draw` kreslí stejně jako dřív.
+- Žádná nová závislost ani obrázky (D-020). Při `lowQuality` se stínová mapa
+  a odraz vypínají a zůstane jen tmavý kruh pod míčkem.
+- Pohyb v Kuličkodráze a Cihlobijci, bodování v Útěku a drobná pravidla
+  v Odpalu, Minigolfu a Vlaštovce se změnily, proto mají novou `rulesVersion`.

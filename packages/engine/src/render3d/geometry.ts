@@ -116,6 +116,40 @@ export function sphere(radius = 0.5, detail = 1): Geometry {
   return b.build();
 }
 
+/**
+ * Hladká koule z poledníků a rovnoběžek, normály po vrcholech. Barva podle
+ * dílku, takže je na ní vidět, jak se valí.
+ */
+export function globe(radius: number, segments: number, rings: number, colorAt: (segment: number, ring: number) => Vec3): Geometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const point = (i: number, j: number): Vec3 => {
+    const a = (i / segments) * Math.PI * 2;
+    const b = (j / rings) * Math.PI;
+    return [Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b)];
+  };
+  for (let j = 0; j < rings; j++) for (let i = 0; i < segments; i++) {
+    const color = colorAt(i, j);
+    const a = point(i, j), b = point(i + 1, j), c = point(i + 1, j + 1), d = point(i, j + 1);
+    const corners = j === 0 ? [a, c, d] : j === rings - 1 ? [a, b, c] : [a, b, c, a, c, d];
+    for (const v of corners) {
+      positions.push(v[0] * radius, v[1] * radius, v[2] * radius);
+      normals.push(...v);
+      colors.push(...color);
+    }
+  }
+  return { positions: new Float32Array(positions), normals: new Float32Array(normals), colors: new Float32Array(colors) };
+}
+
+/** Kruh se světlým středem a tmavým okrajem; při sčítání světla vypadá jako záře. */
+export function glowDisc(radius = 0.5, segments = 24): Geometry {
+  const g = disc(radius, segments);
+  const colors = new Float32Array(g.positions.length);
+  for (let i = 0; i < colors.length; i += 9) colors[i] = colors[i + 1] = colors[i + 2] = 1;
+  return { ...g, colors };
+}
+
 /** Vodorovná rovina v rovině xz, normála nahoru. */
 export function plane(w = 1, d = 1): Geometry {
   const b = new Builder();

@@ -3,12 +3,14 @@
  */
 
 import {
-  createLoop, createView3D, createReplayRecorder, createJuice,
+  createLoop, createView3D, createReplayRecorder, createJuice, createRng,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import { createKulickodraha } from '@vevit-games/rules/kulickodraha';
 import { manifest } from './manifest.js';
-import { renderAttract, createTrackMeshes, drawTrack, cameraFor, VIEW_WIDTH, VIEW_HEIGHT } from './render.js';
+import {
+  renderAttract, createTrackMeshes, createBallView, drawTrack, prepareRenderer, VIEW_WIDTH, VIEW_HEIGHT,
+} from './render.js';
 
 export { manifest, renderAttract };
 
@@ -26,7 +28,7 @@ export const touchButtons = [
 
 export const controlHints = [
   { action: 'left', label: 'Řízení do stran', keys: '← →' },
-  { action: 'a', label: 'Skok', keys: 'mezerník' },
+  { action: 'a', label: 'Skok (držením výš)', keys: 'mezerník' },
 ];
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
@@ -35,9 +37,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     lowQuality: ctx.theme.lowQuality,
   });
   const r = view.renderer;
-  r.setBackground(ctx.theme.background);
-  r.setLight([-0.3, -1, -0.4], 1);
-  r.setFog(18, 45);
+  prepareRenderer(r);
   const meshes = createTrackMeshes(r);
   const juice = createJuice({ reducedMotion: ctx.theme.reducedMotion, lowQuality: ctx.theme.lowQuality });
   let time = 0;
@@ -48,6 +48,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     gameSlug: manifest.slug, mode: ctx.mode, seed: ctx.seed,
     rulesVersion: manifest.rulesVersion, clientVersion: __APP_VERSION__,
   });
+  const ball = createBallView(createRng(`${ctx.seed}:jiskry`), { sparks: !ctx.theme.lowQuality });
   let finished = false;
   let lastScore = 0;
   const best = ctx.scores.localBest(ctx.mode);
@@ -77,6 +78,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         const mask = input.snapshot();
         recorder.record(mask);
         game.step(mask);
+        const { impact } = ball.tick(game);
+        if (impact > 0.1) {
+          ctx.audio.play('tick');
+        }
 
         if (game.state.score !== lastScore) {
           lastScore = game.state.score;
@@ -84,11 +89,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         }
         if (game.state.over) finish();
       },
-      render() {
-        time += 1 / 60;
-        juice.update(1 / 60);
-        r.begin(cameraFor(game), view.aspect);
-        drawTrack(r, meshes, game, time);
+      frozen: juice.frozen,
+      render(alpha, dt) {
+        time += dt;
+        juice.update(dt);
+        drawTrack(r, meshes, game, ball.frame(game, finished ? 1 : alpha), time, view.aspect, {
+          effects: !ctx.theme.lowQuality, speedZoom: !ctx.theme.reducedMotion,
+        });
         view.beginHud();
         const c = view.hud;
         c.textBaseline = 'top';
@@ -100,12 +107,6 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           c.font = '500 13px Inter, system-ui, sans-serif';
           c.fillStyle = ctx.theme.textMuted;
           c.fillText(`Rekord ${best}`, 16, 46);
-        }
-        if (game.state.tick < 150) {
-          c.textAlign = 'center';
-          c.font = '500 14px Inter, system-ui, sans-serif';
-          c.fillStyle = ctx.theme.textMuted;
-          c.fillText('← → řízení · mezerník skok (držením výš)', VIEW_WIDTH / 2, VIEW_HEIGHT - 30);
         }
         if (finished) {
           c.textAlign = 'center';

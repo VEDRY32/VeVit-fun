@@ -8,7 +8,7 @@
 
 import { HOLES, type Hole } from './holes.js';
 
-export const MINIGOLF_RULES_VERSION = 1;
+export const MINIGOLF_RULES_VERSION = 2;
 export const BALL_R = 0.14;
 export const MAX_POWER = 0.34;
 export const MAX_STROKES = 8;
@@ -60,6 +60,13 @@ export function createGolf(startHole = 0): Golf {
     state.moving = false;
   };
   reset();
+
+  /** Po vyčerpání ran jamka končí — i když poslední rána skončila ve vodě. */
+  const capStrokes = (): void => {
+    if (state.moving || state.inHole || state.strokes < MAX_STROKES) return;
+    state.inHole = true;
+    state.card[state.hole] = MAX_STROKES + 1;
+  };
 
   const golf: Golf = {
     state,
@@ -139,6 +146,7 @@ export function createGolf(startHole = 0): Golf {
           state.moving = false;
           state.strokes++;
           events.push('voda');
+          capStrokes();
           return events;
         }
       }
@@ -150,10 +158,7 @@ export function createGolf(startHole = 0): Golf {
           events.push('stop');
         }
       }
-      if (!state.moving && !state.inHole && state.strokes >= MAX_STROKES) {
-        state.inHole = true;
-        state.card[state.hole] = MAX_STROKES + 1;
-      }
+      capStrokes();
       return events;
     },
     nextHole() {

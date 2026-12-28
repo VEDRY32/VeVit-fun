@@ -557,8 +557,11 @@
 
 .hra__otoc {
   position: absolute;
-  inset: auto var(--s-md) var(--s-md);
-  padding: var(--s-md);
+  /* Nahoře pod skóre: dole by zakrývala hráče i dotyková tlačítka. */
+  inset: 44px var(--s-md) auto;
+  margin: 0;
+  padding: var(--s-xs) var(--s-sm);
+  pointer-events: none;
   background: var(--pult);
   border: 1px solid var(--akcent);
   border-radius: var(--r-button);

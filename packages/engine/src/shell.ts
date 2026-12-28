@@ -29,10 +29,18 @@ export interface CanvasGameApi {
   score(value: number): void;
 }
 
+/** Údaje o snímku pro plynulé vykreslení na jakémkoli displeji. */
+export interface FrameInfo {
+  /** 0..1 mezi předchozím a současným krokem logiky. */
+  alpha: number;
+  /** Skutečný čas od minulého snímku v sekundách. */
+  dt: number;
+}
+
 export interface CanvasGameHooks {
   /** Jeden krok logiky. Ukazatel je v `ctx.input.pointer` v logických souřadnicích. */
   update?(): void;
-  draw(c: CanvasRenderingContext2D, time: number): void;
+  draw(c: CanvasRenderingContext2D, time: number, frame: FrameInfo): void;
   destroy?(): void;
 }
 
@@ -90,14 +98,15 @@ export function mountCanvasGame(
         if (clock && !finished) clockTicks++;
         hooks.update?.();
       },
-      render() {
-        time += 1 / 60;
-        juice.update(1 / 60);
+      frozen: juice.frozen,
+      render(alpha, dt) {
+        time += dt;
+        juice.update(dt);
         surface.begin();
         const c = surface.ctx;
         c.save();
         juice.apply(c);
-        hooks.draw(c, time);
+        hooks.draw(c, time, { alpha, dt });
         c.restore();
         juice.drawOverlay(c, size.width, size.height);
       },

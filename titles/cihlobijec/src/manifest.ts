@@ -19,6 +19,6 @@ export const manifest: GameManifest = {
   orientation: 'portrait',
   avgSessionMin: 6,
   difficulty: 3,
-  rulesVersion: 2,
+  rulesVersion: 3,
   levels: { count: 20 },
 };

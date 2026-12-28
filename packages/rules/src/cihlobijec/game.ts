@@ -8,7 +8,7 @@
 
 import { createRng, type Rng } from '@vevit-games/engine/core';
 
-export const CIHLOBIJEC_RULES_VERSION = 2;
+export const CIHLOBIJEC_RULES_VERSION = 3;
 
 /**
  * Dojíždění pádla. Vysoký koeficient drží pádlo prakticky pod myší,
@@ -32,7 +32,17 @@ export const PADDLE_H = 12;
 const PADDLE_BASE_W = 88;
 const BALL_RADIUS = 6;
 const BALL_SPEED_START = 4.6;
+const BALL_SPEED_SERVE = 4.95;
 const BALL_SPEED_MAX = 9.5;
+/** Násobek rychlosti, dokud platí vylepšení „zpomalení". */
+export const SLOW_FACTOR = 0.72;
+/** Rozptyl podání na obě strany od svislice (radiány). */
+const SERVE_SPREAD = 0.6;
+/**
+ * Nejmenší svislý díl rychlosti. Téměř vodorovný míček by se mezi stěnami
+ * odrážel i minutu, aniž by se vrátil k pádlu.
+ */
+const MIN_VERTICAL = 0.16;
 /** Nejostřejší úhel odrazu od pádla — kolmý odraz by hru zasekl. */
 const MAX_BOUNCE_ANGLE = (Math.PI / 180) * 62;
 
@@ -48,6 +58,8 @@ export interface Brick {
   solid: boolean;
   powerup: PowerupKind | null;
 }
+
+interface Hit { t: number; nx: number; ny: number }
 
 export interface Ball {
   x: number;
@@ -66,7 +78,16 @@ export interface FallingPowerup {
   kind: PowerupKind;
 }
 
+/** Co se v posledním kroku stalo — jen pro obraz a zvuk, pravidla to nečtou. */
+export type CihlobijecEvent =
+  | { type: 'cihla'; x: number; y: number; col: number; row: number; layer: number; broken: boolean; solid: boolean }
+  | { type: 'padlo'; x: number; y: number }
+  | { type: 'stena'; x: number; y: number }
+  | { type: 'vylepseni'; x: number; y: number; kind: PowerupKind }
+  | { type: 'ztrata' };
+
 export interface CihlobijecState {
+  events: CihlobijecEvent[];
   bricks: Brick[];
   balls: Ball[];
   powerups: FallingPowerup[];
@@ -101,9 +122,9 @@ export interface CihlobijecGame {
 const LEVELS: string[][] = [
   [
     '..........',
-    '.111111111',
-    '.1P1111P11',
-    '.111111111',
+    '.11111111.',
+    '.1P1111P1.',
+    '.11111111.',
     '..........',
   ],
   [
@@ -294,6 +315,7 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
   const rng: Rng = createRng(seed);
 
   const state: CihlobijecState = {
+    events: [],
     bricks: [],
     balls: [],
     powerups: [],
@@ -355,14 +377,28 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
     h: BRICK_H,
   });
 
+  /** Spojitá kolize kruhu s bodem (rohem cihly nebo pádla). */
+  function sweepCorner(ball: Ball, cornerX: number, cornerY: number): Hit | null {
+    const dx = ball.x - cornerX;
+    const dy = ball.y - cornerY;
+    const a = ball.vx * ball.vx + ball.vy * ball.vy;
+    const b = dx * ball.vx + dy * ball.vy;
+    const disc = b * b - a * (dx * dx + dy * dy - BALL_RADIUS * BALL_RADIUS);
+    if (a === 0 || b >= 0 || disc < 0) return null;
+    const t = (-b - Math.sqrt(disc)) / a;
+    if (t < 0 || t > 1) return null;
+    return { t, nx: (dx + ball.vx * t) / BALL_RADIUS, ny: (dy + ball.vy * t) / BALL_RADIUS };
+  }
+
   /**
    * Spojitá kolize kruhu s obdélníkem: vrací podíl kroku, ve kterém
-   * k nárazu došlo, a osu odrazu. `null`, když k nárazu nedošlo.
+   * k nárazu došlo, a normálu odrazu. `null`, když k nárazu nedošlo.
+   * Rohy jsou zaoblené, takže se od nich míček odráží podle místa dotyku.
    */
   function sweepBall(
     ball: Ball,
     rect: { x: number; y: number; w: number; h: number },
-  ): { t: number; axis: 'x' | 'y' } | null {
+  ): Hit | null {
     // Rozšíříme obdélník o poloměr míčku a řešíme paprsek vs. obdélník.
     const left = rect.x - BALL_RADIUS;
     const right = rect.x + rect.w + BALL_RADIUS;
@@ -376,9 +412,25 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
     const insideX = ball.x > left && ball.x < right;
     const insideY = ball.y > top && ball.y < bottom;
     if (insideX && insideY) {
-      const penetrationX = Math.min(ball.x - left, right - ball.x);
-      const penetrationY = Math.min(ball.y - top, bottom - ball.y);
-      return { t: 0, axis: penetrationX < penetrationY ? 'x' : 'y' };
+      const nearX = Math.max(rect.x, Math.min(ball.x, rect.x + rect.w));
+      const nearY = Math.max(rect.y, Math.min(ball.y, rect.y + rect.h));
+      const dx = ball.x - nearX;
+      const dy = ball.y - nearY;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      let nx = 0;
+      let ny = 0;
+      if (distance > 0) {
+        // U rohu ještě nemusí být dotyk, i když je střed ve čtverci okolo.
+        if (distance >= BALL_RADIUS) return sweepCorner(ball, nearX, nearY);
+        nx = dx / distance;
+        ny = dy / distance;
+      } else if (Math.min(ball.x - left, right - ball.x) < Math.min(ball.y - top, bottom - ball.y)) {
+        nx = ball.x < rect.x + rect.w / 2 ? -1 : 1;
+      } else {
+        ny = ball.y < rect.y + rect.h / 2 ? -1 : 1;
+      }
+      // Míček, který už ven letí, se nechá doletět.
+      return ball.vx * nx + ball.vy * ny < 0 ? { t: 0, nx, ny } : null;
     }
 
     let tMin = 0;
@@ -405,12 +457,40 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
     }
 
     if (tMin < 0 || tMin > 1) return null;
-    return { t: tMin, axis };
+
+    const hitX = ball.x + ball.vx * tMin;
+    const hitY = ball.y + ball.vy * tMin;
+    const besideX = hitX < rect.x || hitX > rect.x + rect.w;
+    const besideY = hitY < rect.y || hitY > rect.y + rect.h;
+    if (besideX && besideY) {
+      return sweepCorner(
+        ball,
+        hitX < rect.x ? rect.x : rect.x + rect.w,
+        hitY < rect.y ? rect.y : rect.y + rect.h,
+      );
+    }
+    return axis === 'x'
+      ? { t: tMin, nx: ball.vx > 0 ? -1 : 1, ny: 0 }
+      : { t: tMin, nx: 0, ny: ball.vy > 0 ? -1 : 1 };
   }
 
   const speedOf = (ball: Ball): number => Math.hypot(ball.vx, ball.vy);
+  const slow = (): number => (state.effects.zpomaleni ? SLOW_FACTOR : 1);
 
-  const hitBrick = (brick: Brick): void => {
+  /** Srovná téměř vodorovný let, rychlost zachová. */
+  const steepen = (ball: Ball): void => {
+    const speed = speedOf(ball);
+    const least = speed * MIN_VERTICAL;
+    if (speed === 0 || Math.abs(ball.vy) >= least) return;
+    ball.vy = ball.vy < 0 ? -least : least;
+    ball.vx = Math.sign(ball.vx) * Math.sqrt(speed * speed - least * least);
+  };
+
+  const hitBrick = (brick: Brick, x: number, y: number): void => {
+    state.events.push({
+      type: 'cihla', x, y, col: brick.col, row: brick.row,
+      layer: brick.solid ? 0 : brick.hits, broken: !brick.solid && brick.hits <= 1, solid: brick.solid,
+    });
     if (brick.solid) return;
     brick.hits--;
     state.score += 10;
@@ -428,6 +508,8 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
   };
 
   const applyPowerup = (kind: PowerupKind): void => {
+    // Druhé zpomalení jen prodlouží čas; násobit znovu by míček zastavilo.
+    const alreadySlow = state.effects.zpomaleni != null;
     state.effects[kind] = EFFECT_TICKS;
     switch (kind) {
       case 'siroke-padlo':
@@ -438,7 +520,7 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
         const source = state.balls[0];
         if (!source || state.balls.length >= 6) break;
         for (const angle of [-0.5, 0.5]) {
-          const speed = Math.max(BALL_SPEED_START, speedOf(source));
+          const speed = Math.max(BALL_SPEED_START * slow(), speedOf(source));
           const base = Math.atan2(source.vy, source.vx) + angle;
           state.balls.push({
             x: source.x, y: source.y,
@@ -451,9 +533,10 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
         break;
       }
       case 'zpomaleni':
+        if (alreadySlow) break;
         for (const ball of state.balls) {
-          ball.vx *= 0.72;
-          ball.vy *= 0.72;
+          ball.vx *= SLOW_FACTOR;
+          ball.vy *= SLOW_FACTOR;
         }
         break;
       case 'prurazny':
@@ -465,6 +548,7 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
   };
 
   const loseBall = (): void => {
+    state.events.push({ type: 'ztrata' });
     state.lives--;
     if (state.lives <= 0) {
       state.over = true;
@@ -485,6 +569,7 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
     step(paddleTarget, release, fire) {
       if (state.over || state.won) return;
       state.tick++;
+      state.events = [];
 
       // Pádlo dojíždí k cíli, aby myš i klávesnice působily stejně.
       // Dřívější koeficient 0,45 znamenal zhruba osm kroků na dojetí, tedy
@@ -505,6 +590,12 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
         if (left <= 0) {
           delete state.effects[kind as PowerupKind];
           if (kind === 'siroke-padlo') state.paddleW = PADDLE_BASE_W;
+          if (kind === 'zpomaleni') {
+            for (const ball of state.balls) {
+              ball.vx /= SLOW_FACTOR;
+              ball.vy /= SLOW_FACTOR;
+            }
+          }
           if (kind === 'prurazny') for (const ball of state.balls) ball.piercing = false;
         } else {
           state.effects[kind as PowerupKind] = left;
@@ -525,7 +616,7 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
           const rect = brickRect(brick);
           if (laser.x >= rect.x && laser.x <= rect.x + rect.w
             && laser.y >= rect.y && laser.y <= rect.y + rect.h) {
-            hitBrick(brick);
+            hitBrick(brick, laser.x, rect.y + rect.h);
             return false;
           }
         }
@@ -538,8 +629,10 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
           ball.y = PADDLE_Y - BALL_RADIUS - 2;
           if (release) {
             ball.stuck = false;
-            ball.vx = BALL_SPEED_START * 0.4;
-            ball.vy = -BALL_SPEED_START;
+            const angle = rng.range(-SERVE_SPREAD, SERVE_SPREAD);
+            const speed = BALL_SPEED_SERVE * slow();
+            ball.vx = Math.sin(angle) * speed;
+            ball.vy = -Math.cos(angle) * speed;
           }
           continue;
         }
@@ -548,7 +641,7 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
         let remainingStep = 1;
         let guard = 0;
         while (remainingStep > 0 && guard++ < 8) {
-          let nearest: { t: number; axis: 'x' | 'y'; brick: Brick | null } | null = null;
+          let nearest: (Hit & { brick: Brick | null }) | null = null;
 
           for (const brick of state.bricks) {
             if (brick.hits <= 0) continue;
@@ -557,7 +650,7 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
               brickRect(brick),
             );
             if (hit && (!nearest || hit.t < nearest.t)) {
-              nearest = { t: hit.t, axis: hit.axis, brick };
+              nearest = { ...hit, brick };
             }
           }
 
@@ -574,7 +667,7 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
               paddleRect,
             );
             if (hit && (!nearest || hit.t < nearest.t)) {
-              nearest = { t: hit.t, axis: hit.axis, brick: null };
+              nearest = { ...hit, brick: null };
             }
           }
 
@@ -591,16 +684,22 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
           remainingStep -= travel;
 
           if (nearest.brick) {
-            hitBrick(nearest.brick);
+            const { nx, ny } = nearest;
+            hitBrick(nearest.brick, ball.x - nx * BALL_RADIUS, ball.y - ny * BALL_RADIUS);
             if (!ball.piercing || nearest.brick.solid) {
-              if (nearest.axis === 'x') ball.vx = -ball.vx;
-              else ball.vy = -ball.vy;
+              const into = ball.vx * nx + ball.vy * ny;
+              if (into < 0) {
+                ball.vx -= 2 * into * nx;
+                ball.vy -= 2 * into * ny;
+              }
+              steepen(ball);
             }
           } else {
             // Úhel odrazu podle místa dopadu na pádlo.
             const offset = (ball.x - state.paddleX) / (state.paddleW / 2);
             const angle = Math.max(-1, Math.min(1, offset)) * MAX_BOUNCE_ANGLE;
-            const speed = Math.min(BALL_SPEED_MAX, speedOf(ball) * 1.02);
+            const speed = Math.min(BALL_SPEED_MAX * slow(), speedOf(ball) * 1.02);
+            state.events.push({ type: 'padlo', x: ball.x, y: PADDLE_Y });
             ball.vx = Math.sin(angle) * speed;
             ball.vy = -Math.cos(angle) * speed;
             if (state.effects.lepidlo) {
@@ -615,6 +714,8 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
         }
 
         // Stěny
+        const wallVx = ball.vx;
+        const wallVy = ball.vy;
         if (ball.x - BALL_RADIUS < 0) {
           ball.x = BALL_RADIUS;
           ball.vx = Math.abs(ball.vx);
@@ -625,6 +726,10 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
         if (ball.y - BALL_RADIUS < 0) {
           ball.y = BALL_RADIUS;
           ball.vy = Math.abs(ball.vy);
+        }
+        if (ball.vx !== wallVx || ball.vy !== wallVy) {
+          state.events.push({ type: 'stena', x: ball.x, y: ball.y });
+          steepen(ball);
         }
       }
 
@@ -643,6 +748,7 @@ export function createCihlobijec(seed: string, startLevel = 0): CihlobijecGame {
           && Math.abs(powerup.x - state.paddleX) <= state.paddleW / 2 + 8;
         if (caught) {
           applyPowerup(powerup.kind);
+          state.events.push({ type: 'vylepseni', x: powerup.x, y: powerup.y, kind: powerup.kind });
           state.score += 50;
           return false;
         }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  createCihlobijec, FIELD_W, FIELD_H, PADDLE_Y, BRICK_TOP, BRICK_H, BRICK_W, PADDLE_MAX_SPEED,
+  createCihlobijec, CIHLOBIJEC_LEVEL_COUNT, SLOW_FACTOR, FIELD_W, FIELD_H, PADDLE_Y, BRICK_TOP, BRICK_H, BRICK_W, PADDLE_MAX_SPEED,
   type CihlobijecGame,
 } from '../game.js';
 
@@ -294,5 +294,102 @@ describe('pádlo', () => {
     const start = game.state.paddleX;
     game.step(FIELD_W, false, false);
     expect(Math.abs(game.state.paddleX - start)).toBeLessThanOrEqual(PADDLE_MAX_SPEED + 0.001);
+  });
+});
+
+describe('Cihlobijec — zpomalení', () => {
+  const speed = (game: CihlobijecGame): number => {
+    const ball = game.state.balls[0]!;
+    return Math.hypot(ball.vx, ball.vy);
+  };
+  const lone = (): CihlobijecGame => {
+    const game = createCihlobijec('zpomaleni');
+    release(game);
+    // Jediná vzdálená cihla: míček lítá volně a úroveň neskončí.
+    game.state.bricks = [{ col: 0, row: 0, hits: 1, solid: false, powerup: null }];
+    game.state.balls[0] = { x: 300, y: 300, vx: 3, vy: -4, stuck: false, piercing: false };
+    return game;
+  };
+  const take = (game: CihlobijecGame): void => {
+    game.state.powerups = [{ x: game.state.paddleX, y: PADDLE_Y - 6, kind: 'zpomaleni' }];
+    game.step(game.state.paddleX, false, false);
+  };
+
+  it('po vypršení se rychlost vrátí', () => {
+    const game = lone();
+    take(game);
+    expect(speed(game)).toBeCloseTo(5 * SLOW_FACTOR, 9);
+    game.state.effects.zpomaleni = 1;
+    game.step(240, false, false);
+    expect(speed(game)).toBeCloseTo(5, 9);
+  });
+
+  it('dvě zpomalení po sobě se nenásobí', () => {
+    const game = lone();
+    take(game);
+    take(game);
+    expect(speed(game)).toBeCloseTo(5 * SLOW_FACTOR, 9);
+    game.state.effects.zpomaleni = 1;
+    game.step(240, false, false);
+    expect(speed(game)).toBeCloseTo(5, 9);
+  });
+});
+
+describe('Cihlobijec — fyzika odrazu', () => {
+  const one = (ball: { x: number; y: number; vx: number; vy: number }): CihlobijecGame => {
+    const game = createCihlobijec('roh', 2);
+    release(game);
+    game.state.bricks = [
+      { col: 4, row: 2, hits: Number.POSITIVE_INFINITY, solid: true, powerup: null },
+      { col: 0, row: 7, hits: 1, solid: false, powerup: null },
+    ];
+    game.state.balls[0] = { ...ball, stuck: false, piercing: false };
+    return game;
+  };
+  const right = 5 * BRICK_W;
+  const bottom = BRICK_TOP + 3 * BRICK_H;
+
+  it('odraz od rohu míří pryč od rohu a zachová rychlost', () => {
+    const game = one({ x: right + 12, y: bottom + 12, vx: -8, vy: -8 });
+    run(game, 3);
+    const ball = game.state.balls[0]!;
+    expect(ball.vx).toBeGreaterThan(0);
+    expect(ball.vy).toBeGreaterThan(0);
+    expect(Math.hypot(ball.vx, ball.vy)).toBeCloseTo(Math.hypot(8, 8), 6);
+  });
+
+  it('míček, který roh těsně mine, se neodrazí', () => {
+    // Střed projde 7 bodů od rohu, míček má poloměr 6.
+    const off = 7 / Math.SQRT2;
+    const game = one({ x: right + off - 10, y: bottom + off + 10, vx: 5, vy: -5 });
+    run(game, 4);
+    expect(game.state.balls[0]!.vx).toBeCloseTo(5, 9);
+    expect(game.state.balls[0]!.vy).toBeCloseTo(-5, 9);
+  });
+
+  it('téměř vodorovný míček se srovná a neuvízne mezi stěnami', () => {
+    const game = one({ x: 240, y: 400, vx: 6, vy: 0.01 });
+    run(game, 80);
+    const ball = game.state.balls[0]!;
+    expect(Math.abs(ball.vy)).toBeGreaterThan(0.8);
+    expect(Math.hypot(ball.vx, ball.vy)).toBeCloseTo(6, 3);
+  });
+});
+
+describe('Cihlobijec — úrovně', () => {
+  it('všechny úrovně jdou vyčistit', () => {
+    for (let level = 0; level < CIHLOBIJEC_LEVEL_COUNT; level++) {
+      const game = createCihlobijec('dohratelnost', level);
+      let ticks = 0;
+      while (game.state.level === level && !game.state.won && ticks < 60 * 60 * 12) {
+        game.state.lives = 3;
+        // Pádlo jde za nejnižším míčkem a mění místo dopadu.
+        const ball = game.state.balls.reduce((a, b) => (b.y > a.y ? b : a));
+        const aim = ball.x + Math.sin(ticks * 0.013) * game.state.paddleW * 0.42;
+        game.step(aim, true, true);
+        ticks++;
+      }
+      expect(game.state.level > level || game.state.won, `úroveň ${level + 1}`).toBe(true);
+    }
   });
 });

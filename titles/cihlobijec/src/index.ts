@@ -1,38 +1,17 @@
 /** Cihlobijec — pádlo se ovládá myší, dotykem i klávesnicí. */
 
 import {
-  paleta, herniPaleta,
-  createLoop, createSurface, createParticles, createRng, starsFor,
-  roundRect, centerText, withAlpha, shade,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  createJuice, createLoop, createSurface, createParticles, createRng, paleta, shade, starsFor,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type ThemeContext,
 } from '@vevit-games/engine';
 import {
   createCihlobijec, FIELD_W, FIELD_H, BRICK_W, BRICK_H, BRICK_TOP,
-  PADDLE_Y, PADDLE_H, BALL_RADIUS, type PowerupKind,
+  type CihlobijecGame, type CihlobijecState,
 } from '@vevit-games/rules/cihlobijec';
 import { manifest } from './manifest.js';
-
-/** Barva cihly podle zbývajících vrstev; nerozbitná má vlastní odstín. */
-const LAYER_COLORS = [herniPaleta.tyrkys, herniPaleta.zelena, herniPaleta.zluta];
-const SOLID_COLOR = herniPaleta.kamen;
-
-const POWERUP_LABELS: Record<PowerupKind, string> = {
-  'siroke-padlo': 'Š',
-  'vic-micku': '3',
-  laser: 'L',
-  lepidlo: 'G',
-  zpomaleni: 'Z',
-  prurazny: 'P',
-};
-
-const POWERUP_COLORS: Record<PowerupKind, string> = {
-  'siroke-padlo': herniPaleta.zelena,
-  'vic-micku': herniPaleta.indigo,
-  laser: herniPaleta.ruzova,
-  lepidlo: herniPaleta.zluta,
-  zpomaleni: herniPaleta.tyrkys,
-  prurazny: herniPaleta.fialova,
-};
+import {
+  brickColor, brickKey, createPainter, snapshot, POWERUP_COLORS, SOLID_COLOR, type Painter,
+} from './render.js';
 
 export { manifest };
 
@@ -48,43 +27,47 @@ export const controlHints = [
   { action: 'a', label: 'Vystřelit / laser', keys: 'mezerník' },
 ];
 
+const originalLayers = (state: CihlobijecState): Map<number, number> =>
+  new Map(state.bricks.map((b) => [brickKey(b.col, b.row), b.hits]));
+
+/** Ukázka je skutečná hra, kterou hraje jednoduchý automat. */
+interface Attract { game: CihlobijecGame; painter: Painter; layers: Map<number, number>; t: number; ticks: number }
+let attract: Attract | null = null;
+const ATTRACT_THEME: ThemeContext = {
+  accent: paleta.oranzova, background: paleta.noc, surface: paleta.pult, text: paleta.text, textMuted: paleta.textTlumeny,
+  reducedMotion: false, colorblind: false, lowQuality: false,
+};
+
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
+  if (!attract || t < attract.t || attract.game.state.over || attract.game.state.level !== 1) {
+    const game = createCihlobijec('ukazka', 1);
+    attract = { game, painter: attract?.painter ?? createPainter(), layers: originalLayers(game.state), t, ticks: 0 };
+  }
+  const a = attract;
+  const steps = Math.min(5, Math.round((t - a.t) * 60));
+  a.t = t;
+  for (let i = 0; i < steps; i++) {
+    const s = a.game.state;
+    if (s.level !== 1 || s.over) break;
+    const low = s.balls.reduce((x, y) => (y.y > x.y ? y : x));
+    a.game.step(low.x + Math.sin(a.ticks++ * 0.02) * 28, true, true);
+  }
   const { width, height } = canvas;
   c.fillStyle = paleta.noc;
   c.fillRect(0, 0, width, height);
-
   const scale = Math.min(width / FIELD_W, height / FIELD_H);
   c.save();
   c.translate((width - FIELD_W * scale) / 2, (height - FIELD_H * scale) / 2);
   c.scale(scale, scale);
-
-  // Cihly ubývají a zase se doplňují.
-  const phase = (Math.sin(t * 0.5) + 1) / 2;
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 10; col++) {
-      const noise = Math.abs(Math.sin(col * 12.9898 + row * 78.233) * 43758.5453) % 1;
-      if (noise > 0.25 + phase * 0.6) continue;
-      const x = col * BRICK_W + 2;
-      const y = BRICK_TOP + row * BRICK_H + 2;
-      c.fillStyle = LAYER_COLORS[(col + row) % LAYER_COLORS.length]!;
-      roundRect(c, x, y, BRICK_W - 4, BRICK_H - 4, 3);
-      c.fill();
-    }
-  }
-
-  const paddleX = FIELD_W / 2 + Math.sin(t * 1.6) * 120;
-  c.fillStyle = paleta.text;
-  roundRect(c, paddleX - 44, PADDLE_Y, 88, PADDLE_H, 6);
-  c.fill();
-
-  const ballY = 300 + Math.sin(t * 3.1) * 160;
-  c.fillStyle = herniPaleta.zluta;
   c.beginPath();
-  c.arc(paddleX + Math.cos(t * 3.1) * 90, ballY, BALL_RADIUS, 0, Math.PI * 2);
-  c.fill();
-
+  c.rect(0, 0, FIELD_W, FIELD_H);
+  c.clip();
+  a.painter.draw(c, a.game.state, ATTRACT_THEME, {
+    previous: snapshot(a.game.state), alpha: 1, time: t, particles: null,
+    original: a.layers, flashes: new Map(), trail: [], press: 0,
+  });
   c.restore();
 }
 
@@ -94,15 +77,22 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   });
   const { input } = ctx;
 
-  let game = createCihlobijec(ctx.seed, ctx.mode === 'kampan' ? ctx.startLevel ?? 0 : 0);
+  const game = createCihlobijec(ctx.seed, ctx.mode === 'kampan' ? ctx.startLevel ?? 0 : 0);
   let lastLevel = game.state.level;
   const particles = ctx.theme.lowQuality
     ? null
-    : createParticles(createRng(`${ctx.seed}:castice`), 250);
+    : createParticles(createRng(`${ctx.seed}:castice`), 400);
 
   let finished = false;
   let lastScore = 0;
-  let lastBrickCount = game.remaining();
+  const painter = createPainter();
+  const juice = createJuice({ reducedMotion: ctx.theme.reducedMotion, lowQuality: ctx.theme.lowQuality });
+  let previous = snapshot(game.state);
+  let original = originalLayers(game.state);
+  const flashes = new Map<number, number>();
+  const trail: Array<{ x: number; y: number }> = [];
+  let press = 0;
+  let time = 0;
   // Cíl pádla drží ukazatel; klávesnice ho posouvá po krocích.
   let paddleTarget = FIELD_W / 2;
 
@@ -126,80 +116,39 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     });
   };
 
-  const draw = (): void => {
-    const c = surface.ctx;
-    c.fillStyle = ctx.theme.background;
-    c.fillRect(0, 0, FIELD_W, FIELD_H);
-
-    // Hlavička: skóre, úroveň, životy.
-    c.font = '500 14px system-ui, sans-serif';
-    c.textBaseline = 'middle';
-    c.textAlign = 'left';
-    c.fillStyle = ctx.theme.textMuted;
-    c.fillText(`Úroveň ${game.state.level + 1}`, 14, 24);
-    c.textAlign = 'center';
-    c.fillStyle = ctx.theme.text;
-    c.font = '600 20px system-ui, sans-serif';
-    c.fillText(String(game.state.score), FIELD_W / 2, 24);
-    c.textAlign = 'right';
-    c.fillStyle = ctx.theme.accent;
-    c.fillText('●'.repeat(Math.max(0, game.state.lives)), FIELD_W - 14, 24);
-
-    for (const brick of game.state.bricks) {
-      const x = brick.col * BRICK_W;
-      const y = BRICK_TOP + brick.row * BRICK_H;
-      const color = brick.solid
-        ? SOLID_COLOR
-        : LAYER_COLORS[Math.min(LAYER_COLORS.length - 1, brick.hits - 1)]!;
-
-      c.fillStyle = color;
-      roundRect(c, x + 2, y + 2, BRICK_W - 4, BRICK_H - 4, 3);
-      c.fill();
-      // Světlá horní hrana dává cihle objem bez stínu.
-      c.fillStyle = withAlpha('#ffffff', 0.16);
-      c.fillRect(x + 4, y + 4, BRICK_W - 8, 3);
-
-      if (brick.powerup) {
-        centerText(c, POWERUP_LABELS[brick.powerup], x + BRICK_W / 2, y + BRICK_H / 2,
-          '700 11px system-ui, sans-serif', paleta.noc);
+  /** Převede události z pravidel na zvuk, částice a otřes. */
+  const react = (): void => {
+    for (const e of game.state.events) {
+      if (e.type === 'cihla') {
+        const color = e.solid ? SOLID_COLOR : brickColor(e.layer, false);
+        if (e.broken) {
+          flashes.delete(brickKey(e.col, e.row));
+          const x = (e.col + 0.5) * BRICK_W;
+          const y = BRICK_TOP + (e.row + 0.5) * BRICK_H;
+          particles?.emit({ x, y, count: 12, color, speed: 2.4, speedVariance: 1.4, life: 46, size: 9, gravity: 0.16, shape: 'ulomek' });
+          particles?.emit({ x, y, count: 5, color: shade(color, -0.35), speed: 1.6, life: 38, size: 7, gravity: 0.16, shape: 'ulomek' });
+          juice.float(x, y, '+50', '#FFFFFF', 13);
+          juice.freeze(0.02);
+          ctx.audio.play('hit');
+        } else {
+          flashes.set(brickKey(e.col, e.row), 1);
+          ctx.audio.play('tick');
+        }
+        particles?.emit({ x: e.x, y: e.y, count: e.solid ? 7 : 5, color: e.solid ? '#FFE3B0' : shade(color, 0.4), speed: 3, life: 14, size: 4, gravity: 0.05, shape: 'jiskra', glow: true });
+      } else if (e.type === 'padlo') {
+        press = 1;
+        ctx.audio.play('click');
+        particles?.emit({ x: e.x, y: e.y, count: 5, color: ctx.theme.accent, speed: 2.2, life: 14, size: 4, angle: -Math.PI / 2, spread: 2, shape: 'jiskra', glow: true });
+      } else if (e.type === 'stena') {
+        particles?.emit({ x: e.x, y: e.y, count: 3, color: '#9FB2E8', speed: 1.6, life: 10, size: 3, gravity: 0, shape: 'jiskra', glow: true });
+      } else if (e.type === 'vylepseni') {
+        ctx.audio.play('pickup');
+        particles?.emit({ x: e.x, y: e.y, count: 18, color: POWERUP_COLORS[e.kind], speed: 3, life: 26, size: 5, gravity: 0.02, shape: 'kruh', glow: true });
+      } else {
+        ctx.audio.play('error');
+        juice.shake(8, 0.3);
+        juice.freeze(0.08);
       }
-    }
-
-    particles?.render(c);
-
-    for (const powerup of game.state.powerups) {
-      c.fillStyle = POWERUP_COLORS[powerup.kind];
-      roundRect(c, powerup.x - 13, powerup.y - 9, 26, 18, 5);
-      c.fill();
-      centerText(c, POWERUP_LABELS[powerup.kind], powerup.x, powerup.y,
-        '700 12px system-ui, sans-serif', paleta.noc);
-    }
-
-    for (const laser of game.state.lasers) {
-      c.fillStyle = herniPaleta.ruzova;
-      c.fillRect(laser.x - 2, laser.y - 12, 4, 12);
-    }
-
-    // Pádlo: s aktivním lepidlem má jiný okraj, aby bylo poznat proč míček drží.
-    c.fillStyle = ctx.theme.text;
-    roundRect(c, game.state.paddleX - game.state.paddleW / 2, PADDLE_Y, game.state.paddleW, PADDLE_H, 6);
-    c.fill();
-    if (game.state.effects.lepidlo) {
-      c.strokeStyle = POWERUP_COLORS.lepidlo;
-      c.lineWidth = 2;
-      c.stroke();
-    }
-
-    for (const ball of game.state.balls) {
-      c.fillStyle = ball.piercing ? POWERUP_COLORS.prurazny : ctx.theme.accent;
-      c.beginPath();
-      c.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2);
-      c.fill();
-    }
-
-    if (game.state.balls.some((b) => b.stuck)) {
-      centerText(c, 'Mezerník nebo tap vystřelí', FIELD_W / 2, PADDLE_Y - 48,
-        '500 14px system-ui, sans-serif', ctx.theme.textMuted);
     }
   };
 
@@ -226,24 +175,27 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (input.held('right')) paddleTarget += 9;
 
         const action = input.pressed('a');
+        previous = snapshot(game.state);
+        const levelBefore = game.state.level;
         game.step(paddleTarget, action, input.held('a'));
+        react();
         particles?.update();
+        press = Math.max(0, press - 0.12);
+        for (const [key, value] of flashes) {
+          if (value <= 0.12) flashes.delete(key);
+          else flashes.set(key, value - 0.12);
+        }
+        if (game.state.level !== levelBefore) {
+          original = originalLayers(game.state);
+          flashes.clear();
+        }
+        const lead = game.state.balls[0];
+        if (!lead || lead.stuck) trail.length = 0;
+        else trail.push({ x: lead.x, y: lead.y });
+        if (trail.length > 9) trail.shift();
         if (ctx.mode === 'kampan' && game.state.level !== lastLevel) {
           ctx.emit({ type: 'level', index: lastLevel, stars: starsFor(3 - game.state.lives, 0, 1) });
           lastLevel = game.state.level;
-        }
-
-        // Zásah cihly rozsype částice v barvě, kterou cihla měla.
-        const remaining = game.remaining();
-        if (remaining !== lastBrickCount) {
-          lastBrickCount = remaining;
-          ctx.audio.play('hit');
-          const ball = game.state.balls[0];
-          particles?.emit({
-            x: ball?.x ?? FIELD_W / 2,
-            y: ball?.y ?? FIELD_H / 2,
-            count: 8, color: ctx.theme.accent, speed: 2.6, life: 22, size: 4,
-          });
         }
 
         if (game.state.score !== lastScore) {
@@ -252,9 +204,19 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         }
         if (game.state.over || game.state.won) finish();
       },
-      render() {
+      frozen: juice.frozen,
+      render(alpha, dt) {
+        time += dt;
+        juice.update(dt);
         surface.begin();
-        draw();
+        const c = surface.ctx;
+        c.save();
+        juice.apply(c);
+        painter.draw(c, game.state, ctx.theme, {
+          previous, alpha: finished ? 1 : alpha, time, particles, original, flashes, trail, press,
+        });
+        c.restore();
+        juice.drawOverlay(c, FIELD_W, FIELD_H);
       },
     },
     { onAutoPause: () => ctx.emit({ type: 'paused' }) },

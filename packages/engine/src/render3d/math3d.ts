@@ -38,6 +38,19 @@ export function perspective(out: Mat4, fovY: number, aspect: number, near: numbe
   return out;
 }
 
+/** Rovnoběžné promítání (pohled světla pro stíny); `near` a `far` jsou vzdálenosti před kamerou. */
+export function orthographic(out: Mat4, left: number, right: number, bottom: number, top: number, near: number, far: number): Mat4 {
+  out.fill(0);
+  out[0] = 2 / (right - left);
+  out[5] = 2 / (top - bottom);
+  out[10] = -2 / (far - near);
+  out[12] = -(right + left) / (right - left);
+  out[13] = -(top + bottom) / (top - bottom);
+  out[14] = -(far + near) / (far - near);
+  out[15] = 1;
+  return out;
+}
+
 export function lookAt(out: Mat4, eye: Vec3, target: Vec3, up: Vec3 = [0, 1, 0]): Mat4 {
   let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
   let len = Math.hypot(zx, zy, zz) || 1;

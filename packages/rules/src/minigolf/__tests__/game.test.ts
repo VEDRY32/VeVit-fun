@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGolf, find, HOLES, simulate, type Golf } from '../index.js';
+import { createGolf, find, HOLES, MAX_STROKES, simulate, type Golf } from '../index.js';
 
 /** Vzdálenost k jamce po trávě (BFS přes průchozí pole). */
 function distances(rows: string[]): number[][] {
@@ -56,4 +56,27 @@ describe('Minigolf', () => {
     expect(golf.state.inHole).toBe(true);
     expect(golf.state.strokes).toBeLessThanOrEqual(HOLES[i]!.par + 2);
   }, 60_000);
+});
+
+describe('minigolf — strop ran ve vodě', () => {
+  it('kdo pořád střílí do vody, skončí jamku na stropu ran', () => {
+    let checked = 0;
+    HOLES.forEach((hole, index) => {
+      if (!hole.rows.some((row) => row.includes('~'))) return;
+      const golf = createGolf(index);
+      // Najdeme ránu, která končí ve vodě.
+      let shot: [number, number] | null = null;
+      for (let a = 0; a < 48 && !shot; a++) for (const p of [0.4, 0.7, 1]) {
+        const probe = createGolf(index);
+        if (simulate(probe, (a / 48) * Math.PI * 2, p).includes('voda')) { shot = [(a / 48) * Math.PI * 2, p]; break; }
+      }
+      if (!shot) return;
+      let shots = 0;
+      while (!golf.state.inHole && shots < 50) { simulate(golf, ...shot); shots++; }
+      expect(golf.state.strokes).toBeLessThanOrEqual(MAX_STROKES + 1);
+      expect(golf.state.card[index]).toBe(MAX_STROKES + 1);
+      checked++;
+    });
+    expect(checked).toBeGreaterThan(0);
+  });
 });

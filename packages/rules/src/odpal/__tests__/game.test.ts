@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  createOdpal, FIELD_W, FIELD_H, PADDLE_LEN, WIN_SCORE,
+  createOdpal, FIELD_W, FIELD_H, PADDLE_LEN, PADDLE_SPEED, WIN_SCORE,
   type OdpalGame, type Side,
 } from '../game.js';
 
@@ -224,5 +224,47 @@ describe('Odpal — AI', () => {
       });
     };
     expect(run()).toBe(run());
+  });
+});
+
+describe('Odpal — opravy pohybu pálek', () => {
+  it('horní a dolní AI drží jeden odhad po celý let míčku a pálka nekmitá', () => {
+    for (const seed of ['a', 'b', 'c', 'd']) {
+      const game = createOdpal(seed, 'ctyri', 'lehka');
+      const dir: Record<string, number> = {};
+      let turns = 0;
+      let sign = 0;
+      for (let i = 0; i < 3000 && !game.state.over; i++) {
+        const before = game.state.paddles.map((p) => p.position);
+        game.step({});
+        const now = Math.sign(game.state.vy);
+        if (now !== sign || game.state.serveTimer > 0) {
+          sign = now;
+          for (const k of Object.keys(dir)) delete dir[k];
+          continue;
+        }
+        game.state.paddles.forEach((p, k) => {
+          if (p.side !== 'nahore' && p.side !== 'dole') return;
+          const d = Math.sign(p.position - before[k]!);
+          if (d !== 0 && dir[p.side] && dir[p.side] !== d) turns++;
+          if (d !== 0) dir[p.side] = d;
+        });
+      }
+      // Pár obratů způsobí odraz míčku od bočních pálek; dřív jich byly stovky.
+      expect(turns).toBeLessThan(40);
+    }
+  });
+
+  it('pálka jede za myší nejvýš svou rychlostí, nepřeskočí a zůstane v poli', () => {
+    const game = createOdpal('mys', 'dva-hraci');
+    const left = game.state.paddles[0]!;
+    for (let i = 0; i < 100; i++) {
+      const before = left.position;
+      game.step({}, { vlevo: 5000 });
+      expect(Math.abs(left.position - before)).toBeLessThanOrEqual(PADDLE_SPEED + 1e-9);
+    }
+    expect(left.position).toBeLessThanOrEqual(FIELD_H);
+    for (let i = 0; i < 100; i++) game.step({}, { vlevo: 200 });
+    expect(left.position).toBeCloseTo(200, 6);
   });
 });

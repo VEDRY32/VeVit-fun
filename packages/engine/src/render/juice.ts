@@ -3,8 +3,8 @@
  * otřes obrazu, krátké zamrznutí při zásahu, záblesk a létající čísla.
  *
  * Všechno je jen vizuální a běží v čase renderu, ne v logice, takže to
- * nerozbije determinismus ani replay. `reducedMotion` vypne otřes
- * a záblesk, `lowQuality` létající texty.
+ * nerozbije determinismus ani replay. `reducedMotion` vypne otřes,
+ * zastavení a záblesk, `lowQuality` létající texty.
  */
 
 export interface JuiceOptions {
@@ -25,7 +25,7 @@ interface Floater {
 export interface Juice {
   /** Otřes obrazu; síla v pixelech, doba v sekundách. */
   shake(strength: number, duration?: number): void;
-  /** Krátké zamrznutí (hit-stop). Hra se ptá `frozen()` a logiku přeskočí. */
+  /** Krátké zamrznutí (hit-stop), nejvýš 80 ms. Smyčka se ptá `frozen()` a logiku pozdrží. */
   freeze(seconds: number): void;
   frozen(): boolean;
   /** Záblesk přes celou plochu. */
@@ -66,7 +66,8 @@ export function createJuice(options: JuiceOptions = {}): Juice {
       shakeDuration = duration;
     },
     freeze(seconds) {
-      freezeTime = Math.max(freezeTime, seconds);
+      if (options.reducedMotion) return;
+      freezeTime = Math.max(freezeTime, Math.min(0.08, seconds));
     },
     frozen: () => freezeTime > 0,
     flash(color = '#ffffff', duration = 0.12) {

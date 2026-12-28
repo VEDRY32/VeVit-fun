@@ -193,6 +193,9 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     }
   };
 
+  /** Kam má levá pálka dojet za myší nebo prstem; pohyb počítají pravidla. */
+  let pointerTarget: number | null = null;
+
   const loop = createLoop(
     {
       update() {
@@ -210,7 +213,9 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 
         const beforeScores = game.state.paddles.map((p) => p.score).join(',');
         const beforeRallies = game.state.rallies;
-        game.step(inputs);
+        // Klávesnice má přednost; po jejím použití se čeká na nový pohyb ukazatele.
+        if (inputs.vlevo) pointerTarget = null;
+        game.step(inputs, pointerTarget == null ? {} : { vlevo: pointerTarget });
 
         if (game.state.rallies > beforeRallies) ctx.audio.play('click');
         if (game.state.paddles.map((p) => p.score).join(',') !== beforeScores) {
@@ -234,8 +239,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   const onPointerMove = (e: PointerEvent): void => {
     const local = surface.toLogical(e.clientX, e.clientY);
     if (local.x > FIELD_W / 2) return;
-    const left = game.state.paddles.find((p) => p.side === 'vlevo');
-    if (left) left.position = local.y;
+    pointerTarget = local.y;
   };
   surface.canvas.addEventListener('pointermove', onPointerMove);
 

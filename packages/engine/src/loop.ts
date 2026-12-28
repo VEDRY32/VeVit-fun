@@ -11,12 +11,22 @@ export const TICK_MS = 1000 / TICK_HZ;
 
 /** Nad tuto hranici se nahromaděný čas zahodí (přepnutá záložka, breakpoint). */
 const MAX_FRAME_MS = 250;
+/** Strop `dt` pro animace; po zaškobrtnutí nesmějí efekty přeskočit. */
+const MAX_RENDER_DT = 0.05;
 
 export interface LoopCallbacks {
   /** Jeden krok logiky. `tick` je pořadové číslo od startu. */
   update(tick: number): void;
-  /** Vykreslení. `alpha` je 0..1 pozice mezi předchozím a aktuálním krokem. */
-  render(alpha: number): void;
+  /**
+   * Vykreslení. `alpha` je 0..1 pozice mezi předchozím a aktuálním krokem,
+   * `dt` skutečný čas od minulého snímku v sekundách (při pauze 0).
+   */
+  render(alpha: number, dt: number): void;
+  /**
+   * Krátké zastavení při zásahu. Dokud vrací `true`, logika neběží a čas se
+   * nehromadí — žádný krok se nepřeskočí, takže záznam hry zůstane platný.
+   */
+  frozen?(): boolean;
 }
 
 export interface LoopStats {
@@ -80,7 +90,7 @@ export function createLoop(cb: LoopCallbacks, options: LoopOptions = {}): GameLo
     if (delta > MAX_FRAME_MS) delta = TICK_MS; // po dlouhé pauze nedoháníme
     if (delta > 0) fps += (1000 / delta - fps) * 0.05;
 
-    if (!paused) {
+    if (!paused && !cb.frozen?.()) {
       accumulator += delta;
       const t0 = performance.now();
       let steps = 0;
@@ -97,7 +107,7 @@ export function createLoop(cb: LoopCallbacks, options: LoopOptions = {}): GameLo
       if (steps > 0) updateMs += ((performance.now() - t0) / steps - updateMs) * 0.1;
     }
 
-    cb.render(paused ? 1 : accumulator / TICK_MS);
+    cb.render(paused ? 1 : accumulator / TICK_MS, paused ? 0 : Math.min(MAX_RENDER_DT, Math.max(0, delta) / 1000));
   };
 
   const handleVisibility = (): void => {
@@ -145,7 +155,7 @@ export function createLoop(cb: LoopCallbacks, options: LoopOptions = {}): GameLo
     step() {
       if (!paused) return;
       cb.update(tick++);
-      cb.render(1);
+      cb.render(1, TICK_MS / 1000);
     },
     get running() {
       return running;

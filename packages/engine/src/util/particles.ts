@@ -16,7 +16,14 @@ interface Particle {
   color: string;
   gravity: number;
   drag: number;
+  shape: ParticleShape;
+  glow: boolean;
+  angle: number;
+  spin: number;
 }
+
+/** `ctverec` je původní vzhled; `jiskra` je čárka ve směru letu, `ulomek` rotující střep. */
+export type ParticleShape = 'ctverec' | 'jiskra' | 'ulomek' | 'kruh';
 
 export interface EmitOptions {
   x: number; y: number;
@@ -31,12 +38,16 @@ export interface EmitOptions {
   /** Směr výtrysku v radiánech; `undefined` = do všech stran. */
   angle?: number;
   spread?: number;
+  shape?: ParticleShape;
+  /** Sčítá světlo s pozadím — jiskry a záře. */
+  glow?: boolean;
 }
 
 export interface ParticleSystem {
   emit(options: EmitOptions): void;
   update(): void;
-  render(ctx: CanvasRenderingContext2D): void;
+  /** `alpha` je zbytek kroku ze smyčky; bez něj se kreslí poslední poloha. */
+  render(ctx: CanvasRenderingContext2D, alpha?: number): void;
   clear(): void;
   readonly activeCount: number;
 }
@@ -45,6 +56,7 @@ export function createParticles(rng: Rng, capacity = 400): ParticleSystem {
   const pool: Particle[] = Array.from({ length: capacity }, () => ({
     alive: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1,
     size: 2, color: '#fff', gravity: 0, drag: 1,
+    shape: 'ctverec', glow: false, angle: 0, spin: 0,
   }));
   let cursor = 0;
   let active = 0;
@@ -55,6 +67,7 @@ export function createParticles(rng: Rng, capacity = 400): ParticleSystem {
         x, y, count, color,
         speed = 2, speedVariance = 1, life = 30, size = 3,
         gravity = 0.08, drag = 0.98, angle, spread = Math.PI * 2,
+        shape = 'ctverec', glow = false,
       } = options;
 
       for (let i = 0; i < count; i++) {
@@ -75,6 +88,11 @@ export function createParticles(rng: Rng, capacity = 400): ParticleSystem {
         p.color = color;
         p.gravity = gravity;
         p.drag = drag;
+        p.shape = shape;
+        p.glow = glow;
+        // Náhodu navíc bere jen střep, ať se hrám s původními částicemi nezmění sekvence.
+        p.angle = shape === 'ulomek' ? rng.range(0, Math.PI) : 0;
+        p.spin = shape === 'ulomek' ? rng.range(-0.25, 0.25) : 0;
       }
     },
 
@@ -86,6 +104,7 @@ export function createParticles(rng: Rng, capacity = 400): ParticleSystem {
         p.vy *= p.drag;
         p.x += p.vx;
         p.y += p.vy;
+        p.angle += p.spin;
         if (--p.life <= 0) {
           p.alive = false;
           active--;
@@ -93,15 +112,43 @@ export function createParticles(rng: Rng, capacity = 400): ParticleSystem {
       }
     },
 
-    render(ctx) {
+    render(ctx, alpha = 1) {
       ctx.save();
+      const back = 1 - alpha;
       for (const p of pool) {
         if (!p.alive) continue;
         const t = p.life / p.maxLife;
-        ctx.globalAlpha = t;
-        ctx.fillStyle = p.color;
+        const x = p.x - p.vx * back;
+        const y = p.y - p.vy * back;
         const s = p.size * t;
-        ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+        ctx.globalAlpha = t;
+        ctx.globalCompositeOperation = p.glow ? 'lighter' : 'source-over';
+        if (p.shape === 'ctverec') {
+          ctx.fillStyle = p.color;
+          ctx.fillRect(x - s / 2, y - s / 2, s, s);
+        } else if (p.shape === 'kruh') {
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(x, y, s / 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.shape === 'jiskra') {
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = Math.max(0.6, s * 0.4);
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x - p.vx * 2.6, y - p.vy * 2.6);
+          ctx.stroke();
+        } else {
+          const cos = Math.cos(p.angle) * p.size * 0.5;
+          const sin = Math.sin(p.angle) * p.size * 0.5;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.moveTo(x + cos, y + sin);
+          ctx.lineTo(x - sin * 0.7, y + cos * 0.7);
+          ctx.lineTo(x - cos * 0.9, y - sin * 0.5);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
       ctx.restore();
     },

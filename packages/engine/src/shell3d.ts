@@ -7,6 +7,7 @@ import { createLoop } from './loop.js';
 import { createJuice, type Juice } from './render/juice.js';
 import { createView3D, type View3D } from './render3d/view.js';
 import type { Renderer3D } from './render3d/renderer.js';
+import type { FrameInfo } from './shell.js';
 import type { GameContext, GameInstance } from './types.js';
 
 export interface Game3DApi {
@@ -27,9 +28,9 @@ export interface Game3DApi {
 export interface Game3DHooks {
   update?(): void;
   /** Vykreslení scény přes `api.renderer` (begin + draw…). */
-  render(time: number): void;
+  render(time: number, frame: FrameInfo): void;
   /** HUD ve 2D v logických souřadnicích; vrstva je už vyčištěná. */
-  hud?(c: CanvasRenderingContext2D, time: number): void;
+  hud?(c: CanvasRenderingContext2D, time: number, frame: FrameInfo): void;
   destroy?(): void;
 }
 
@@ -88,15 +89,17 @@ export function mount3DGame(
         if (clock && !finished) clockTicks++;
         hooks.update?.();
       },
-      render() {
-        time += 1 / 60;
-        juice.update(1 / 60);
-        hooks.render(time);
+      frozen: juice.frozen,
+      render(alpha, dt) {
+        const frame = { alpha, dt };
+        time += dt;
+        juice.update(dt);
+        hooks.render(time, frame);
         view.beginHud();
         const c = view.hud;
         c.save();
         juice.apply(c);
-        hooks.hud?.(c, time);
+        hooks.hud?.(c, time, frame);
         c.restore();
         juice.drawOverlay(c, size.width, size.height);
       },

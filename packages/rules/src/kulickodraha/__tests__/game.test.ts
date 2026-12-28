@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   createKulickodraha, TRACK_COLS, ROWS_AHEAD, DEATH_Y, MIN_X, MAX_X, CAMERA_LOOKAHEAD,
-  columnAtX, columnCenterX,
+  columnAtX, columnCenterX, moveBall, LIP, type BallMotion,
 } from '../game.js';
 import { BIT } from '../../input-bits.js';
 
@@ -242,62 +242,6 @@ describe('Kuličkodráha — pohyb a skok', () => {
   });
 });
 
-/**
- * Hratelnost. Kdyby se kolize a vykreslování rozešly v tom, nad kterým
- * sloupcem kulička je, hráč by mířil jinam, než kam sahá kolize, a padal by
- * skrz dlaždice, na kterých podle obrazovky stojí. Takový rozchod se navenek
- * projeví jako „hra se prohrává bezdůvodně", a tenhle test ho chytí: bot,
- * který řídí podle stejného mapování, musí přežít podstatně déle než kulička
- * ponechaná bez řízení (ta spadne kolem 163. tiku).
- */
-describe('Kuličkodráha — hratelnost', () => {
-  /** Míří na nejbližší pevnou dlaždici před sebou, nad dírou skáče. */
-  const playBot = (seed: string, ticks: number): number => {
-    const game = createKulickodraha(seed);
-    for (let i = 0; i < ticks; i++) {
-      const here = Math.floor(game.state.z) + CAMERA_LOOKAHEAD;
-      const ahead = game.state.rows[here + 1] ?? game.state.rows[here];
-      const col = columnAtX(game.state.x);
-      let mask = 0;
-
-      if (ahead) {
-        const solid: number[] = [];
-        for (let j = 0; j < TRACK_COLS; j++) if (ahead[j]) solid.push(j);
-        if (solid.length > 0) {
-          let best = solid[0]!;
-          for (const j of solid) if (Math.abs(j - col) < Math.abs(best - col)) best = j;
-          const target = columnCenterX(best);
-          if (game.state.x < target - 0.05) mask |= BIT.right;
-          else if (game.state.x > target + 0.05) mask |= BIT.left;
-        } else {
-          mask |= BIT.a;
-        }
-      }
-      if (game.state.rows[here]?.[col] !== true && game.state.onGround) mask |= BIT.a;
-
-      game.step(mask);
-      if (game.state.over) return i;
-    }
-    return ticks;
-  };
-
-  it('kdo řídí, ten se na dráze udrží', () => {
-    for (const seed of ['a', 'b', 'c', 'd', 'e']) {
-      expect(playBot(seed, 5000)).toBeGreaterThan(400);
-    }
-  });
-
-  it('řízení je znát — bot vydrží násobně déle než kulička bez vstupu', () => {
-    const game = createKulickodraha('c');
-    let bezVstupu = 0;
-    while (!game.state.over && bezVstupu < 5000) {
-      game.step(0);
-      bezVstupu++;
-    }
-    expect(playBot('c', 5000)).toBeGreaterThan(bezVstupu * 2);
-  });
-});
-
 describe('vlastní generátor dráhy', () => {
   it.each(['a', 'b', 'c', 'den-1', 'den-2'])('dráha ze seedu %s jde projet (mezery i přesuny jsou v dosahu)', (seed) => {
     const game = createKulickodraha(seed);
@@ -328,4 +272,117 @@ describe('vlastní generátor dráhy', () => {
     }
     expect(rows.length).toBeGreaterThan(2500);
   });
+});
+
+describe('Kuličkodráha — propast', () => {
+  it('kulička pod hranou dráhy se už nikdy nevrátí nahoru', () => {
+    for (let n = 0; n < 20; n++) {
+      const game = createKulickodraha(`propast-${n}`);
+      let below = false;
+      for (let i = 0; i < 20000 && !game.state.over; i++) {
+        // Jen zatáčí, nikdy neskočí: dřív takhle „přežil" tisíce řádků.
+        game.step(i % 40 < 20 ? BIT.left : BIT.right);
+        if (game.state.y < -LIP) below = true;
+        if (below) expect(game.state.y).toBeLessThan(-LIP);
+      }
+      expect(game.state.over).toBe(true);
+    }
+  });
+
+  it('propadlá kulička se zastaví o čelo dlaždice a skóre jí neroste', () => {
+    const game = createKulickodraha('celo');
+    const rows = Array.from({ length: 200 }, () => Array(TRACK_COLS).fill(true) as boolean[]);
+    for (let r = 20; r < 22; r++) rows[r] = Array(TRACK_COLS).fill(false);
+    game.state.rows = rows;
+    while (!game.state.over) game.step(0);
+    expect(Math.floor(game.state.z) + CAMERA_LOOKAHEAD).toBe(21);
+  });
+
+  it('skok jde i těsně po opuštění hrany a stisk před dopadem se nezapomene', () => {
+    const late = createKulickodraha('pozde');
+    late.state.rows = Array.from({ length: 200 }, (_, i) => Array(TRACK_COLS).fill(i < 10) as boolean[]);
+    while (late.state.onGround) late.step(0);
+    late.step(0);
+    late.step(BIT.a);
+    expect(late.state.vy).toBeGreaterThan(0);
+
+    const early = createKulickodraha('brzo');
+    early.state.rows = Array.from({ length: 200 }, () => Array(TRACK_COLS).fill(true) as boolean[]);
+    early.step(BIT.a);
+    while (early.state.y > 0.25 || early.state.vy > 0) early.step(0);
+    early.step(BIT.a);
+    let jumpedAgain = false;
+    for (let i = 0; i < 12; i++) { early.step(0); if (early.state.vy > 0) jumpedAgain = true; }
+    expect(jumpedAgain).toBe(true);
+  });
+});
+
+/**
+ * Průchodnost se skutečnou fyzikou: prohledává se strom vstupů. Poloha podél
+ * dráhy závisí jen na počtu kroků, takže všechny větve jdou krok za krokem spolu.
+ *
+ * Nahrazuje dřívějšího bota, který koukal jeden řádek dopředu a přežíval jen
+ * díky tomu, že ho dráha z propasti vracela zpátky nahoru.
+ */
+const HOLD = 5;
+
+/** Vstupy (každý na `HOLD` kroků), se kterými kulička dojede na `targetRow`; `null`, když cesta není. */
+function findPath(seed: string, targetRow: number): number[] | null {
+  const game = createKulickodraha(seed);
+  /** Stačí najít jednu cestu, takže se drží jen omezený počet různých stavů. */
+  const LIMIT = 160;
+  type Node = BallMotion & { mask: number; parent: Node | null };
+  let front: Node[] = [{ ...game.state, mask: 0, parent: null }];
+  const masks = [0, BIT.left, BIT.right, BIT.a, BIT.left | BIT.a, BIT.right | BIT.a];
+  while (front.length > 0) {
+    if (front[0]!.z >= targetRow) {
+      const path: number[] = [];
+      for (let n: Node | null = front[0]!; n?.parent; n = n.parent) path.push(n.mask);
+      return path.reverse();
+    }
+    // Dráhu vygeneruje samotná hra, jen ji posouváme dopředu.
+    game.state.z = front[0]!.z;
+    game.state.y = 0; game.state.falling = false; game.state.over = false;
+    game.step(0);
+    const rows = game.state.rows;
+    const tileAt = (r: number, c: number): boolean => rows[r]?.[c] === true;
+    // Nejdřív stavy na zemi — z nich vede nejvíc cest dál.
+    front.sort((a, b) => Number(b.onGround) - Number(a.onGround) || a.x - b.x);
+    const seen = new Map<string, Node>();
+    for (const node of front) for (const mask of masks) {
+      const s: Node = {
+        x: node.x, y: node.y, vx: node.vx, vy: node.vy, onGround: node.onGround,
+        jumpHoldTicks: node.jumpHoldTicks, airTicks: node.airTicks, jumpBuffer: node.jumpBuffer,
+        falling: node.falling, z: node.z, speed: node.speed, mask, parent: node,
+      };
+      for (let k = 0; k < HOLD; k++) moveBall(s, mask, k === 0 ? node.mask : mask, tileAt);
+      if (s.falling) continue;
+      const key = `${Math.round(s.x * 4)},${Math.round(s.y * 3)},${Math.round(s.vy * 25)},${s.onGround ? 1 : 0},${mask & BIT.a}`;
+      if (!seen.has(key)) seen.set(key, s);
+    }
+    const all = [...seen.values()];
+    const stride = Math.max(1, all.length / LIMIT);
+    front = [];
+    for (let i = 0; i < all.length; i += stride) front.push(all[Math.floor(i)]!);
+  }
+  return null;
+}
+
+describe('Kuličkodráha — hratelnost', () => {
+  it.each(['a', 'b', 'c', 'den-1', 'den-2'])('dráhu %s jde projet i v nejvyšší rychlosti', (seed) => {
+    const path = findPath(seed, 1700);
+    expect(path).not.toBeNull();
+
+    // Nalezené vstupy musí projít i skutečnou hrou, ne jen ověřovačem.
+    const game = createKulickodraha(seed);
+    for (const mask of path!) for (let k = 0; k < HOLD; k++) game.step(mask);
+    expect(game.state.over).toBe(false);
+    expect(game.state.falling).toBe(false);
+    expect(game.state.z).toBeGreaterThanOrEqual(1700);
+
+    // Bez řízení se tak daleko nikdo nedostane.
+    const idle = createKulickodraha(seed);
+    for (let i = 0; i < 5000 && !idle.state.over; i++) idle.step(0);
+    expect(idle.state.z).toBeLessThan(200);
+  }, 20_000);
 });

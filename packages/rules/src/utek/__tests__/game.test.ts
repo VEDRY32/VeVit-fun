@@ -126,3 +126,25 @@ describe('Útěk', () => {
     expect(game.state.score).toBe(score);
   });
 });
+
+describe('Útěk — bonusy', () => {
+  it('sebraný předmět přidá 150 bodů a v dalších krocích nezmizí', () => {
+    const game = createUtek('bonus');
+    game.state.nextSpawn = 10_000;
+    game.state.pickups = [{ lane: game.state.lane, x: 150, taken: false }];
+    game.step(0);
+    expect(game.state.bonus).toBe(150);
+    for (let i = 0; i < 60; i++) {
+      game.step(0);
+      expect(game.state.score).toBe(Math.floor(game.state.distance / 10) + 150);
+    }
+  });
+
+  it('minutá překážka přidá 25 bodů jednou', () => {
+    const game = createUtek('minuta');
+    game.state.nextSpawn = 10_000;
+    game.state.obstacles = [{ kind: 'bedna', lane: game.state.lane === 0 ? 1 : 0, x: 160, w: 20, passed: false }];
+    for (let i = 0; i < 60; i++) game.step(0);
+    expect(game.state.bonus).toBe(25);
+  });
+});

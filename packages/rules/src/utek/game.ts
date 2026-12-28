@@ -11,7 +11,7 @@
 import { createRng, type Rng } from '@vevit-games/engine/core';
 import { BIT, justPressed } from '../input-bits.js';
 
-export const UTEK_RULES_VERSION = 1;
+export const UTEK_RULES_VERSION = 2;
 
 export const LANES = 3;
 export const WORLD_W = 720;
@@ -55,6 +55,8 @@ export interface UtekState {
   chase: number;
   /** Krátká nezranitelnost po nárazu. */
   hitTicks: number;
+  /** Body za minuté překážky a sebrané předměty; ke skóre se přičítají ke vzdálenosti. */
+  bonus: number;
   score: number;
   tick: number;
   nextSpawn: number;
@@ -96,6 +98,7 @@ export function createUtek(seed: string): UtekGame {
     pickups: [],
     chase: 0.25,
     hitTicks: 0,
+    bonus: 0,
     score: 0,
     tick: 0,
     nextSpawn: 55,
@@ -188,7 +191,6 @@ export function createUtek(seed: string): UtekGame {
 
       state.speed = Math.min(MAX_SPEED, state.speed + SPEED_GAIN);
       state.distance += state.speed;
-      state.score = Math.floor(state.distance / 10);
 
       if (state.hitTicks > 0) state.hitTicks--;
 
@@ -202,7 +204,7 @@ export function createUtek(seed: string): UtekGame {
         if (obstacle.passed) continue;
         if (obstacle.x + obstacle.w < RUNNER_X) {
           obstacle.passed = true;
-          state.score += 25;
+          state.bonus += 25;
           continue;
         }
         if (state.hitTicks === 0 && hits(obstacle)) {
@@ -217,10 +219,12 @@ export function createUtek(seed: string): UtekGame {
         if (pickup.taken || pickup.lane !== state.lane) continue;
         if (Math.abs(pickup.x - RUNNER_X) < 26) {
           pickup.taken = true;
-          state.score += 150;
+          state.bonus += 150;
           state.chase = Math.max(0, state.chase - 0.08);
         }
       }
+
+      state.score = Math.floor(state.distance / 10) + state.bonus;
 
       state.obstacles = state.obstacles.filter((o) => o.x + o.w > -60);
       state.pickups = state.pickups.filter((p) => !p.taken && p.x > -60);

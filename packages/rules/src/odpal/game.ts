@@ -8,7 +8,7 @@
 
 import { createRng, type Rng } from '@vevit-games/engine/core';
 
-export const ODPAL_RULES_VERSION = 1;
+export const ODPAL_RULES_VERSION = 2;
 
 export const FIELD_W = 640;
 export const FIELD_H = 400;
@@ -16,7 +16,7 @@ export const FIELD_H = 400;
 export const PADDLE_LEN = 76;
 export const PADDLE_THICK = 12;
 const PADDLE_MARGIN = 24;
-const PADDLE_SPEED = 6.2;
+export const PADDLE_SPEED = 6.2;
 
 export const BALL_RADIUS = 7;
 const BALL_SPEED_START = 5;
@@ -67,8 +67,12 @@ export interface OdpalGame {
   readonly state: OdpalState;
   readonly rulesVersion: number;
   readonly mode: OdpalMode;
-  /** Jeden krok logiky. `inputs` je směr pohybu pálky (-1, 0, 1) podle strany. */
-  step(inputs: Partial<Record<Side, number>>): void;
+  /**
+   * Jeden krok logiky. `inputs` je směr pohybu pálky (-1, 0, 1) podle strany.
+   * `targets` je místo, kam má pálka dojet (myš, prst); platí jen bez směru
+   * a pálka k němu jede stejnou rychlostí jako z klávesnice.
+   */
+  step(inputs: Partial<Record<Side, number>>, targets?: Partial<Record<Side, number>>): void;
   paddleRect(paddle: Paddle): { x: number; y: number; w: number; h: number };
 }
 
@@ -177,7 +181,7 @@ export function createOdpal(
     const predicted = state.ballX + state.vx * ticks * reaction;
     const bounced = Math.abs(predicted % (FIELD_W * 2));
     const folded = bounced > FIELD_W ? FIELD_W * 2 - bounced : bounced;
-    return folded + rng.range(-error, error);
+    return folded + error;
   };
 
   const bounceOff = (paddle: Paddle): void => {
@@ -231,7 +235,7 @@ export function createOdpal(
     rulesVersion: ODPAL_RULES_VERSION,
     paddleRect,
 
-    step(inputs) {
+    step(inputs, targets = {}) {
       if (state.over) return;
       state.tick++;
 
@@ -253,7 +257,13 @@ export function createOdpal(
           direction = Math.abs(diff) < 6 ? 0 : Math.sign(diff);
         }
 
-        paddle.position += direction * PADDLE_SPEED;
+        const target = targets[paddle.side];
+        if (!paddle.ai && direction === 0 && target != null) {
+          const diff = target - paddle.position;
+          paddle.position += Math.max(-PADDLE_SPEED, Math.min(PADDLE_SPEED, diff));
+        } else {
+          paddle.position += direction * PADDLE_SPEED;
+        }
         paddle.position = Math.max(
           PADDLE_LEN / 2,
           Math.min(axisLength - PADDLE_LEN / 2, paddle.position),

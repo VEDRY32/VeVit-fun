@@ -12,6 +12,7 @@ import {
   type GameContext, type GameInstance, type GameModule, type Renderer3D, type Mesh, type Vec3,
 } from '@vevit-games/engine';
 import { createRng, type Rng } from '@vevit-games/engine/core';
+import { hitsGate } from '@vevit-games/rules/vlastovka';
 import { manifest } from './manifest.js';
 
 export { manifest };
@@ -167,6 +168,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         p.pitch += (pitchTarget - p.pitch) * 0.08;
         p.vx += (turn * 0.11 - p.vx) * 0.1;
         p.roll += (turn * 0.6 - p.roll) * 0.1;
+        const from = { y: p.y, z: p.z };
         // Energie: stoupání brzdí, klesání zrychluje, odpor vzduchu bere.
         p.speed += -G * Math.sin(p.pitch) * 4 - DRAG * p.speed * p.speed;
         p.speed = Math.max(0.1, Math.min(0.75, p.speed));
@@ -189,7 +191,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         for (const o of world.obstacles) {
           const dz = Math.abs(o.z - p.z);
           if (o.kind === 'vez' && dz < 0.75 && Math.abs(o.x - p.x) < 0.8 && p.y < o.h + 0.1) { crash(); return; }
-          if (o.kind === 'brana' && dz < 0.3 && (Math.abs(p.y - o.h) < 0.3 || Math.abs(p.y - o.h - 1.7) < 0.3)) { crash(); return; }
+          if (o.kind === 'brana' && hitsGate(from, p, o.h, o.z)) { crash(); return; }
           if (o.kind === 'balon' && !o.done && Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z) < 0.7) { o.done = true; crash(); return; }
           if (o.kind === 'termika' && Math.hypot(o.x - p.x, o.z - p.z) < 1.1) lift = Math.max(lift, 0.11);
           if (o.kind === 'kruh' && !o.done && dz < 0.45 && Math.hypot(o.x - p.x, o.y - p.y) < 0.95) {
