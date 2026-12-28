@@ -11,7 +11,7 @@ import { validateRun, REPLAYABLE } from '@vevit-games/rules';
 import { RUN_IDLE_MS, lastActivity, type RunRecord, type Store, type UserRecord } from '../db/store.js';
 import { userFromRequest } from '../auth/session.js';
 import { KNOWN_GAMES } from '@vevit-games/rules/xp';
-import { scoringFor } from '@vevit-games/rules/skore';
+import { hasLeaderboard, scoringFor } from '@vevit-games/rules/skore';
 import { KVIZ_GAMES } from '@vevit-games/rules/kviz';
 import { grantRunXp, type XpAward } from './xp.js';
 
@@ -284,7 +284,7 @@ export function registerRunRoutes(app: FastifyInstance, store: Store, now: () =>
       });
     }
 
-    if (body.leaderboard === false) {
+    if (body.leaderboard === false || !hasLeaderboard(run.gameSlug, run.mode)) {
       const xp = await award(user, run, body.score, body.durationMs);
       return reply.send({ accepted: true, personalBest: false, xp });
     }

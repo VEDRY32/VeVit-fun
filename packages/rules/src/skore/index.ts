@@ -35,3 +35,17 @@ const LOW_MODES: Readonly<Record<string, readonly string[]>> = {
 export function scoringFor(gameSlug: string, mode: string): Scoring {
   return Object.hasOwn(LOW_MODES, gameSlug) && LOW_MODES[gameSlug]!.includes(mode) ? 'low' : 'high';
 }
+
+/**
+ * Režimy bez žebříčku (D-028): každá úroveň je jinak těžká, takže by ve
+ * společném pořadí vedla nejlehčí. Hodnotí se hvězdičkami, XP zůstává.
+ */
+const NO_LEADERBOARD: Readonly<Record<string, readonly string[]>> = {
+  'malovane-krizovky': ['motivy'],
+  paprsek: ['klasik'],
+  skladnik: ['klasik'],
+};
+
+export function hasLeaderboard(gameSlug: string, mode: string): boolean {
+  return !(Object.hasOwn(NO_LEADERBOARD, gameSlug) && NO_LEADERBOARD[gameSlug]!.includes(mode));
+}

@@ -7,7 +7,7 @@
 
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { KVIZ_GAMES } from '@vevit-games/rules/kviz';
-import { scoringFor } from '@vevit-games/rules/skore';
+import { hasLeaderboard, scoringFor } from '@vevit-games/rules/skore';
 import { hashToken } from '../auth/session.js';
 import { config } from '../config.js';
 import { createPostgresStore } from '../db/postgres.js';
@@ -31,6 +31,7 @@ const MODES = catalog
   .flatMap(({ manifest }) => manifest.modes.map((m) => ({ slug: manifest.slug, mode: m.id, scoring: m.scoring })))
   // Denní slovo zapisuje server sám, viz denni-slovo.test.ts.
   .filter(({ slug, mode }) => !(slug === 'petipismenka' && mode === 'denni'));
+const RANKED = MODES.filter(({ slug, mode }) => hasLeaderboard(slug, mode));
 
 const PLAYERS = ['ada', 'bob'] as const;
 
@@ -66,7 +67,7 @@ describe.each(stores)('směr žebříčků — %s', (_name, make) => {
     (await app.inject({ method: 'GET', url: `/api/leaderboards/${slug}?mode=${mode}`, remoteAddress: remote() })).json() as
       Record<'dnes' | 'tyden' | 'navzdy', { nickname: string; score: number }[]>;
 
-  it.each(MODES)('$slug $mode $scoring', async ({ slug, mode, scoring }) => {
+  it.each(RANKED)('$slug $mode $scoring', async ({ slug, mode, scoring }) => {
     await ready;
     // Ada má 100 a 300, Bob 200: v obou směrech rozhoduje, který Adin výsledek platí.
     await play('ada', slug, mode, 100);
@@ -89,6 +90,24 @@ describe.each(stores)('směr žebříčků — %s', (_name, make) => {
     expect(lost.xp).toBeDefined();
     expect(lost.rank).toBeUndefined();
     expect((await board('lode', 'zkouska')).navzdy.map((r) => r.nickname)).toEqual(['ada']);
+  });
+
+  it('Skladník, Paprsek a Obrázky dají XP, ale žebříček nemají', async () => {
+    await ready;
+    const without = MODES.filter(({ slug, mode }) => !hasLeaderboard(slug, mode));
+    expect(without.map(({ slug, mode }) => `${slug}/${mode}`).sort())
+      .toEqual(['malovane-krizovky/motivy', 'paprsek/klasik', 'skladnik/klasik']);
+    for (const { slug, mode, scoring } of without) {
+      const r = await play('bob', slug, mode, 5);
+      // Výsledek z doby před změnou: zůstane uložený, ale neukáže se.
+      await store.recordLeaderboardEntry(slug, mode, 'ada', 'ada', 7, scoring);
+      expect(r.accepted).toBe(true);
+      expect(r.xp).toBeDefined();
+      expect(r.rank).toBeUndefined();
+      expect(await board(slug, mode)).toEqual({ dnes: [], tyden: [], navzdy: [] });
+      const kept = await store.leaderboard(slug, mode, 'navzdy', 10, scoring);
+      expect(kept.map((row) => [row.nickname, row.score])).toEqual([['ada', 7]]);
+    }
   });
 
   it('nulový nebo záporný čas se do žebříčku nedostane', async () => {

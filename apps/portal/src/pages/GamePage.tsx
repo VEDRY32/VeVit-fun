@@ -12,6 +12,7 @@ import {
   categoryColors, colors, type LeaderboardEntry,
 } from '@vevit-games/ui';
 import { KVIZ_GAMES } from '@vevit-games/rules/kviz';
+import { hasLeaderboard } from '@vevit-games/rules/skore';
 import { bySlug, catalog } from '../lib/catalog.js';
 import { createScoreApi, fetchLeaderboard, EMPTY_LEADERBOARD, type LeaderboardData } from '../lib/api.js';
 import {
@@ -412,7 +413,7 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
   }, [input, phase]);
 
   useEffect(() => {
-    if (!entry) return;
+    if (!entry || !hasLeaderboard(entry.manifest.slug, mode)) return;
     void fetchLeaderboard(entry.manifest.slug, mode).then(setLeaderboard);
   }, [entry, mode]);
 
@@ -578,10 +579,12 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
             </ul>
           </section>
 
-          <section>
-            <h2>{i18n.t('game.leaderboard')}</h2>
-            <Leaderboard entries={leaderboard} myEntry={myEntry} unit={modeSpec?.unit} />
-          </section>
+          {hasLeaderboard(manifest.slug, mode) && (
+            <section>
+              <h2>{i18n.t('game.leaderboard')}</h2>
+              <Leaderboard entries={leaderboard} myEntry={myEntry} unit={modeSpec?.unit} />
+            </section>
+          )}
         </aside>
       </div>
 

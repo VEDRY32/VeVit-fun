@@ -44081,6 +44081,14 @@ var LOW_MODES = {
 function scoringFor(gameSlug, mode) {
   return Object.hasOwn(LOW_MODES, gameSlug) && LOW_MODES[gameSlug].includes(mode) ? "low" : "high";
 }
+var NO_LEADERBOARD = {
+  "malovane-krizovky": ["motivy"],
+  paprsek: ["klasik"],
+  skladnik: ["klasik"]
+};
+function hasLeaderboard(gameSlug, mode) {
+  return !(Object.hasOwn(NO_LEADERBOARD, gameSlug) && NO_LEADERBOARD[gameSlug].includes(mode));
+}
 
 // packages/rules/src/kviz/index.ts
 var KVIZ_GAMES = /* @__PURE__ */ new Set(["vic-min", "pocet", "spojky", "emojiflix"]);
@@ -44323,7 +44331,7 @@ function registerRunRoutes(app2, store, now = Date.now) {
         reason: "V\xFDsledek \u010Dek\xE1 na kontrolu."
       });
     }
-    if (body.leaderboard === false) {
+    if (body.leaderboard === false || !hasLeaderboard(run.gameSlug, run.mode)) {
       const xp2 = await award(user, run, body.score, body.durationMs);
       return reply.send({ accepted: true, personalBest: false, xp: xp2 });
     }
@@ -45421,7 +45429,7 @@ function registerLeaderboardRoutes(app2, store) {
       const entries = Object.fromEntries(
         await Promise.all(
           PERIODS.map(async (period) => {
-            const rows = await store.leaderboard(slug, mode, period, LIMIT, scoringFor(slug, mode));
+            const rows = hasLeaderboard(slug, mode) ? await store.leaderboard(slug, mode, period, LIMIT, scoringFor(slug, mode)) : [];
             return [
               period,
               // userId se ven neposílá — ven jde jen přezdívka a příznak „to jsem já".

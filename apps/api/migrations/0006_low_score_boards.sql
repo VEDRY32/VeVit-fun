@@ -14,6 +14,8 @@ lock table games.leaderboards in share row exclusive mode;
 create temporary table low_modes (game_slug text, mode text, prepocitat boolean) on commit drop;
 -- `prepocitat = false`: u starých běhů nejde poznat prohra (lode) nebo start
 -- od pozdější úrovně (ostatní). Tyhle žebříčky začnou od nuly.
+-- Chybí tu skladnik/klasik, paprsek/klasik a malovane-krizovky/motivy: žebříček
+-- už nemají (D-028) a jejich uložené výsledky se nemají měnit.
 insert into low_modes values
   ('cara', 'postup', false),
   ('hledac-min', 'zacatecnik', true), ('hledac-min', 'pokrocily', true), ('hledac-min', 'expert', true), ('hledac-min', 'bez-hadani', true), ('hledac-min', 'denni', true),
@@ -21,18 +23,16 @@ insert into low_modes values
   ('kostkopad', 'sprint40', true),
   ('lode', 'stredni', false), ('lode', 'lehka', false), ('lode', 'tezka', false), ('lode', 'dva', false),
   ('mahjong-paskovani', 'klasik', true), ('mahjong-paskovani', 'denni', true),
-  ('malovane-krizovky', 'motivy', true), ('malovane-krizovky', 'male', true), ('malovane-krizovky', 'stredni', true), ('malovane-krizovky', 'velke', true), ('malovane-krizovky', 'denni', true),
+  ('malovane-krizovky', 'male', true), ('malovane-krizovky', 'stredni', true), ('malovane-krizovky', 'velke', true), ('malovane-krizovky', 'denni', true),
   ('minigolf', 'hriste', false),
   ('mosty', 'stredni', true), ('mosty', 'male', true), ('mosty', 'velke', true), ('mosty', 'denni', true),
   ('okruh', 'mestsky', true), ('okruh', 'lesni', true), ('okruh', 'denni', true),
   ('osmismerka', 'klasik', true), ('osmismerka', 'denni', true),
   ('ovcak', 'postup', false),
   ('ozvena', 'postup', false),
-  ('paprsek', 'klasik', true),
   ('pasiansy', 'freecell', true),
   ('petipismenka', 'denni', true), ('petipismenka', 'nekonecny', true), ('petipismenka', 'tezky', true),
   ('pexeso', 'mala', true), ('pexeso', 'stredni', true), ('pexeso', 'velka', true),
-  ('skladnik', 'klasik', true),
   ('spojovacka', 'stredni', true), ('spojovacka', 'male', true), ('spojovacka', 'velke', true), ('spojovacka', 'denni', true),
   ('sudoku', 'velmi-lehka', true), ('sudoku', 'lehka', true), ('sudoku', 'stredni', true), ('sudoku', 'tezka', true), ('sudoku', 'velmi-tezka', true), ('sudoku', 'soucty-lehke', true), ('sudoku', 'soucty', true), ('sudoku', 'denni', true),
   ('tocenka', 'tri', true), ('tocenka', 'dva', true), ('tocenka', 'ctyri', true), ('tocenka', 'denni', true);
