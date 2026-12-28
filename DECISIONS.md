@@ -447,8 +447,8 @@ které API nemá. První tip dne proto slovo náhodně vybere ze slovníku a ulo
 `POST /api/daily/prepare` je zrušené: přijímalo slovník od kohokoli.
 Výběr není ze seedu, protože seed i slovník jsou veřejné a slovo by šlo spočítat.
 Zamítnuto: Vercel Schedules (beta, nepovedený běh se neopakuje).
-API už neposílá odpověď po šestém pokusu, protože pořadí pokusu hlásí klient.
-Známý limit: server pokusy hráče nepočítá, takže slovo jde uhodnout zkoušením.
+API neposílá odpověď ani po šestém pokusu, dostane ji jen ten, kdo slovo uhodl.
+Pokusy hráče počítá server až od D-027.
 
 ## D-026 — Stíny a odrazy ve vlastním rendereru, skutečný čas snímku (2026-12-28)
 
@@ -463,3 +463,29 @@ Známý limit: server pokusy hráče nepočítá, takže slovo jde uhodnout zkou
   a odraz vypínají a zůstane jen tmavý kruh pod míčkem.
 - Pohyb v Kuličkodráze a Cihlobijci, bodování v Útěku a drobná pravidla
   v Odpalu, Minigolfu a Vlaštovce se změnily, proto mají novou `rulesVersion`.
+
+## D-027 — Pokusy v denním slově počítá server (2026-12-28)
+
+**Stav:** přijato
+
+- Tipy jsou v `games.daily_guesses` (migrace 0007), nejvýš šest na hráče a pražský
+  den. Pořadí určuje server pod zámkem hráče, takže limit drží i při souběhu.
+  Stejné slovo podruhé vrátí uložený výsledek a pokus nestojí.
+- Přihlášeného určuje účet, hosta náhodné id v podepsané HttpOnly cookie platné
+  jeden den. Host, který smaže cookie nebo vezme jiné zařízení, začne znovu; to
+  je přijaté omezení.
+- Po přihlášení se hostovy tipy přidají za tipy účtu, dokud jich není šest nebo
+  není hra dohraná. Tipy účtu se nemění. Přebytečné propadnou a cookie, ze které
+  se převádělo, už bez přihlášení nehraje.
+- Skóre je počet tipů podle serveru. Dohraná hra přihlášeného se zapíše jednou za
+  den: výhra do žebříčku a XP, prohra jen XP. `/api/runs/start` denní slovo odmítá.
+
+## D-028 — Skladník, Paprsek a Obrázky nemají žebříček (2026-12-28)
+
+**Stav:** přijato
+
+Úrovně jsou různě těžké a žebříček je srovnával dohromady, takže vedl ten, kdo
+hrál nejlehčí. Režimy `skladnik/klasik`, `paprsek/klasik` a
+`malovane-krizovky/motivy` proto hodnotí jen hvězdičky. Seznam drží
+`hasLeaderboard` v `packages/rules/src/skore`. API do nich nezapisuje a nic
+z nich nevrací, dřívější výsledky zůstávají v databázi. XP se nemění.

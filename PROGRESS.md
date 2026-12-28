@@ -312,3 +312,14 @@ Postgresem včetně přihlášení přes ticket. Postup a proměnné v
 
 Zbývá: nasadit migraci 0003 a nastavit `GAMES_SSO_SECRET` na obou stranách
 (vevit.cz i API her), ochrana proti víc účtům jednoho člověka (odloženo).
+
+### Opravy API a kvízů (28. 12. 2026)
+
+- Žebříčky na čas a tahy řadí správně, prohra se do nich nezapíše (migrace 0006).
+- Denní slovo vybírá API (D-025) a pokusy počítá server (D-027, migrace 0007).
+- Skladník, Paprsek a Obrázky jsou bez žebříčku, s hvězdičkami (D-028).
+- Opravený obsah Spojek a Emojiflixu a test kvízu přes půlnoc.
+
+Zbývá: nasadit podle „Nasazení oprav z 28. 12. 2026“ v `docs/NASAZENI-VERCEL.md`.
+Známý limit: u her, které vyhodnocuje klient, server neověřuje, jestli není čas
+nebo počet tahů podezřele nízký.

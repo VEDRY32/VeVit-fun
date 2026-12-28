@@ -139,3 +139,19 @@ BASE_URL=https://<tvoje-adresa> pnpm smoke
 
 Projede v prohlížeči domovskou stránku, offline stránku i každou hru a selže
 na jakékoliv chybě v konzoli.
+
+## Nasazení oprav z 28. 12. 2026
+
+Pořadí je důležité:
+
+1. Spustit `apps/api/migrations/0007_daily_guesses.sql`. Jen přidá tabulku, staré
+   API běží dál. Bez ní nové API denní slovo neobslouží.
+2. Nasadit web a API **najednou**. Šest her má novou `rulesVersion` a denní slovo
+   nové rozhraní.
+3. Ověřit denní slovo: tip, obnovení stránky, tip je pořád vidět.
+4. Zazálohovat databázi.
+5. Teprve teď spustit `apps/api/migrations/0006_low_score_boards.sql`. Staré API by
+   přepočtené výsledky znovu pokazilo.
+
+Po 0006 začnou Čára, Kostka, Lodě, Minigolf, Ovčák a Ozvěna od nuly. Původní řádky
+zůstanou v `games.leaderboards_pred_0006`.
