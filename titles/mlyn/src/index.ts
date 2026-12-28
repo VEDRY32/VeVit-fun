@@ -1,89 +1,63 @@
 /** Mlýn — klik na bod položí / vybere / přesune kámen; po mlýnu klik na soupeřův kámen. */
 
 import {
-  mountCanvasGame, drawHeader, herniPaleta, paleta, withAlpha,
-  type GameContext, type GameInstance, type GameModule,
+  banner, createMotion, createParticles, drawHeader, ease, mountCanvasGame,
+  type GameContext, type GameInstance, type GameModule, type Motion,
 } from '@vevit-games/engine';
-import { aiMove, initial, legalMoves, MILLS, onBoard, play, POINTS, result, type Level, type MlynMove, type MlynState } from '@vevit-games/rules/mlyn';
+import { aiMove, aiThink, DRAW_AFTER, initial, legalMoves, MILLS, onBoard, play, POINTS, result, type Level, type MlynMove, type MlynState } from '@vevit-games/rules/mlyn';
 import { manifest } from './manifest.js';
+import { drawBoard, drawMills, drawStone, drawTable, drawTrays, MID, pos, R, ring, target, trayPos, VH, VW } from './render.js';
 
 export { manifest };
 
-const VW = 520;
-const VH = 600;
-const BX = 40;
-const BY = 100;
-const STEP = 440 / 6;
-
 export const controlHints = [
-  { action: 'pointer', label: 'Položit / vybrat a posunout kámen', keys: 'klik / tap' },
-  { action: 'pointer', label: 'Po mlýnu vyber soupeřův kámen', keys: '' },
+  { action: 'pointer', label: 'Položit nebo posunout kámen', keys: 'klik / tap' },
 ];
 
 export const touchHints = [
   { action: 'pointer', keys: 'ťukni', label: 'položit nebo vybrat kámen' },
 ];
 
-const pos = (i: number): [number, number] => [BX + POINTS[i]![0] * STEP, BY + POINTS[i]![1] * STEP];
+const FLY = 0.34;
+const TAKE = 0.5;
+/** Kolik kousků rozmýšlení se vejde do jednoho kroku. */
+const THINK = 6;
+const RED = '#F2685F';
 
-function drawBoard(c: CanvasRenderingContext2D, s: MlynState, marks: { selected: number; targets: number[]; removable: number[] }, accent: string): void {
-  c.fillStyle = '#C8A26B';
-  c.beginPath();
-  c.roundRect(BX - 30, BY - 30, 440 + 60, 440 + 60, 16);
-  c.fill();
-  c.strokeStyle = '#4A3420';
-  c.lineWidth = 4;
-  for (let r = 0; r < 3; r++) {
-    c.beginPath();
-    for (let k = 0; k <= 8; k++) { const [x, y] = pos(r * 8 + (k % 8)); if (k === 0) c.moveTo(x, y); else c.lineTo(x, y); }
-    c.stroke();
-  }
-  for (const k of [1, 3, 5, 7]) {
-    const [x0, y0] = pos(k), [x1, y1] = pos(16 + k);
-    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
-  }
-  // Mlýny podsvícené.
-  for (const m of MILLS) {
-    const v = s.board[m[0]!];
-    if (!v || !m.every((j) => s.board[j] === v)) continue;
-    const [x0, y0] = pos(m[0]!), [x1, y1] = pos(m[2]!);
-    c.strokeStyle = withAlpha(v === 1 ? '#FFFFFF' : herniPaleta.cervena, 0.5);
-    c.lineWidth = 12;
-    c.lineCap = 'round';
-    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
-  }
-  POINTS.forEach((_, i) => {
-    const [x, y] = pos(i);
-    const v = s.board[i]!;
-    if (v === 0) {
-      c.fillStyle = marks.targets.includes(i) ? accent : '#4A3420';
-      c.beginPath();
-      c.arc(x, y, marks.targets.includes(i) ? 9 : 6, 0, Math.PI * 2);
-      c.fill();
-      return;
-    }
-    c.fillStyle = 'rgba(0,0,0,0.35)';
-    c.beginPath(); c.arc(x + 2, y + 3, 20, 0, Math.PI * 2); c.fill();
-    c.fillStyle = v === 1 ? '#F5F5F4' : '#1C1917';
-    c.beginPath(); c.arc(x, y, 20, 0, Math.PI * 2); c.fill();
-    if (i === marks.selected || marks.removable.includes(i)) {
-      c.strokeStyle = marks.removable.includes(i) ? herniPaleta.cervena : accent;
-      c.lineWidth = 4;
-      c.beginPath(); c.arc(x, y, 24, 0, Math.PI * 2); c.stroke();
-    }
-  });
+/** Tah a sebrání jsou dvě animace za sebou; vrátí délku v sekundách. */
+function schedule(motion: Motion, m: MlynMove, placed: boolean): number {
+  if (!placed) motion.play('tah', FLY);
+  const start = placed ? 0 : FLY;
+  if (m.remove >= 0) motion.play('odchod', TAKE, start + (placed ? 0 : 0.35));
+  return start + (m.remove >= 0 ? TAKE + (placed ? 0 : 0.35) : 0);
 }
 
-function drawHands(c: CanvasRenderingContext2D, s: MlynState): void {
-  for (const who of [1, 2] as const) {
-    const n = s.hand[who - 1]!;
-    for (let k = 0; k < n; k++) {
-      const x = who === 1 ? 30 + k * 22 : VW - 30 - k * 22;
-      c.fillStyle = who === 1 ? '#F5F5F4' : '#1C1917';
-      c.strokeStyle = '#78716C';
-      c.lineWidth = 1;
-      c.beginPath(); c.arc(x, VH - 26, 9, 0, Math.PI * 2); c.fill(); c.stroke();
-    }
+const millsAt = (board: number[], i: number): number[][] => MILLS.filter((m) => m.includes(i) && m.every((j) => board[j] === board[i] && board[j] !== 0));
+
+interface View { board: number[]; hand: [number, number]; move: MlynMove | null; who: number }
+
+/** Kameny na desce; letící kámen přichází ze žlábku nebo ze starého místa. */
+function drawStones(c: CanvasRenderingContext2D, v: View, motion: Motion, lifted: number): void {
+  const m = v.move, moving = m && motion.running('tah');
+  v.board.forEach((who, i) => {
+    if (!who || (moving && i === m.to)) return;
+    const [x, y] = pos(i);
+    drawStone(c, who, x, y, motion.to(`zved${i}`, i === lifted ? 0.6 : 0, 16));
+  });
+  if (!m) return;
+  if (m.remove >= 0 && motion.running('odchod')) {
+    const [x, y] = pos(m.remove), t = motion.t('odchod');
+    const other = v.who === 1 ? 2 : 1;
+    // Sebraný kámen odletí ke hráči, který mlýn uzavřel.
+    const [tx, ty] = trayPos(v.who, 4);
+    const k = ease.inOut(t);
+    drawStone(c, other, x + (tx - x) * k, y + (ty - y) * k, Math.sin(Math.PI * Math.min(1, t * 1.2)) * 1.2, 1 - k * 0.45, 1 - Math.max(0, t - 0.7) / 0.3);
+  }
+  if (moving) {
+    const t = ease.inOut(motion.t('tah'));
+    const [x0, y0] = m.from >= 0 ? pos(m.from) : trayPos(v.who, v.hand[v.who - 1]!), [x1, y1] = pos(m.to);
+    const far = m.from < 0 || Math.hypot(x1 - x0, y1 - y0) > 170;
+    drawStone(c, v.who, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, Math.sin(Math.PI * t) * (far ? 1.1 : 0.25), m.from < 0 ? 0.5 + t * 0.5 : 1);
   }
 }
 
@@ -91,83 +65,180 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   return mountCanvasGame(el, ctx, { width: VW, height: VH }, (api) => {
     const twoPlayers = ctx.mode === 'dva';
     const level = (['lehka', 'stredni', 'tezka'].includes(ctx.mode) ? ctx.mode : 'stredni') as Level;
+    const motion = createMotion(ctx.theme.reducedMotion);
+    const fx = createParticles(ctx.rng.fork('fx'), 160);
     let s = initial();
+    let moves = legalMoves(s);
     let selected = -1;
+    /** Mlýn je uzavřený, čeká se na výběr kamene; `move` už je vidět na desce. */
     let pending: { from: number; to: number } | null = null;
+    let shown: MlynMove | null = null;
+    let mover = 1;
+    let fresh: number[][] = [];
     let wait = 0;
-    const doMove = (m: MlynMove): void => {
+    let after: { at: number; run: () => void }[] = [];
+    let tick = 0;
+    let mind: ReturnType<typeof aiThink> | null = null;
+    let over = false;
+    const later = (seconds: number, run: () => void): void => { after.push({ at: tick + Math.round((ctx.theme.reducedMotion ? 0 : seconds) * 60), run }); };
+
+    const settle = (board: number[], to: number): void => {
+      ctx.audio.play('place');
+      fresh = millsAt(board, to);
+      if (!fresh.length) return;
+      motion.play('mlyn', 0.9);
+      ctx.audio.play('clear');
+      for (const m of fresh) for (const j of m) { const [x, y] = pos(j); fx.emit({ x, y, count: 7, color: '#FFD98A', speed: 2.4, life: 30, size: 3, shape: 'jiskra', glow: true }); }
+    };
+    const doMove = (m: MlynMove, placed: boolean): void => {
+      mover = s.turn;
       s = play(s, m);
+      moves = legalMoves(s);
+      shown = m;
       selected = -1;
       pending = null;
-      ctx.audio.play(m.remove >= 0 ? 'clear' : 'move');
-      if (m.remove >= 0) api.juice.shake(3);
-      wait = 35;
+      mind = null;
+      const end = schedule(motion, m, placed);
+      const withStone = s.board.slice();
+      if (!placed) later(FLY, () => settle(withStone, m.to));
+      if (m.remove >= 0) {
+        later(end - TAKE, () => {
+          const [x, y] = pos(m.remove);
+          ctx.audio.play('hit');
+          api.juice.shake(4, 0.2);
+          fx.emit({ x, y, count: 14, color: mover === 1 ? '#6B7382' : '#E4DDD0', speed: 2.6, life: 28, size: 4, gravity: 0.1, shape: 'ulomek' });
+        });
+      }
+      wait = Math.round((ctx.theme.reducedMotion ? 0.3 : end) * 60) + 12;
       api.score(9 - onBoard(s, 2) - s.hand[1]);
-      const r = result(s);
-      if (r != null) api.finish({ win: twoPlayers ? true : r === 1, score: (9 - onBoard(s, 2) - s.hand[1]) * 10 + onBoard(s, 1) });
+      over = result(s) != null;
+      if (over) wait += 50;
     };
     return {
       update() {
+        tick++;
+        fx.update();
+        const due = after.filter((q) => q.at <= tick);
+        if (due.length) { after = after.filter((q) => q.at > tick); due.forEach((q) => q.run()); }
         if (api.isFinished()) return;
-        const human = twoPlayers || s.turn === 1;
-        if (!human) {
-          if (--wait <= 0) { const m = aiMove(s, level, ctx.seed); if (m) doMove(m); }
+        if (over) {
+          if (--wait <= 0) { const r = result(s); api.finish({ win: twoPlayers ? true : r === 1, score: (9 - onBoard(s, 2) - s.hand[1]) * 10 + onBoard(s, 1) }); }
+          return;
+        }
+        if (!twoPlayers && s.turn !== 1) {
+          wait--;
+          mind ??= aiThink(s, level, ctx.seed);
+          for (let k = 0; k < THINK; k++) {
+            const r = mind.next();
+            if (!r.done) continue;
+            if (wait > 0) { const m = r.value; mind = (function* () { return m; })(); } else if (r.value) doMove(r.value, false);
+            break;
+          }
           return;
         }
         const p = ctx.input.pointer;
         if (!p.released) return;
-        const i = POINTS.findIndex((_, k) => { const [x, y] = pos(k); return Math.hypot(x - p.x, y - p.y) < 26; });
+        const i = POINTS.findIndex((_, k) => { const [x, y] = pos(k); return Math.hypot(x - p.x, y - p.y) < 30; });
         if (i < 0) return;
-        const moves = legalMoves(s);
         if (pending) {
           const m = moves.find((mv) => mv.from === pending!.from && mv.to === pending!.to && mv.remove === i);
-          if (m) doMove(m); else ctx.audio.play('error');
+          if (m) doMove(m, true);
+          else { ctx.audio.play('error'); if (s.board[i] === (s.turn === 1 ? 2 : 1)) motion.play('chranen', 1.8); }
           return;
         }
         const placing = s.hand[s.turn - 1]! > 0;
         const from = placing ? -1 : selected;
         if (placing || selected >= 0) {
           const options = moves.filter((mv) => mv.from === from && mv.to === i);
-          if (options.length === 1 && options[0]!.remove < 0) { doMove(options[0]!); return; }
-          if (options.length > 0) { pending = { from, to: i }; ctx.audio.play('pickup'); return; }
+          if (options.length === 1 && options[0]!.remove < 0) { doMove(options[0]!, false); return; }
+          if (options.length > 0) {
+            // Kámen dosedne a mlýn se rozsvítí hned, sebrání si hráč vybere potom.
+            pending = { from, to: i };
+            mover = s.turn;
+            shown = { from, to: i, remove: -1 };
+            motion.play('tah', FLY);
+            selected = -1;
+            const board = s.board.map((v, k) => (k === i ? s.turn : k === from ? 0 : v));
+            later(FLY, () => settle(board, i));
+            return;
+          }
         }
-        if (!placing && s.board[i] === s.turn && moves.some((mv) => mv.from === i)) { selected = i; ctx.audio.play('click'); return; }
+        if (!placing && s.board[i] === s.turn) {
+          if (selected === i) { selected = -1; return; }
+          if (moves.some((mv) => mv.from === i)) { selected = i; ctx.audio.play('click'); return; }
+        }
         ctx.audio.play('error');
       },
-      draw(c) {
+      draw(c, time, { dt }) {
+        motion.tick(dt);
         const r = result(s);
-        const who = s.turn === 1 ? 'bílý' : 'černý';
-        const status = r != null ? (r === 0 ? 'Remíza' : `${r === 1 ? 'Bílý' : 'Černý'} vyhrál`)
-          : pending ? 'Mlýn! Vyber kámen soupeře' : twoPlayers || s.turn === 1 ? `Na tahu ${who}${s.hand[s.turn - 1]! > 0 ? ' — pokládej' : onBoard(s, s.turn) === 3 ? ' — skáčeš' : ''}` : 'Počítač přemýšlí…';
-        drawHeader(c, VW, `○ ${onBoard(s, 1) + s.hand[0]}  ● ${onBoard(s, 2) + s.hand[1]}`, status, ctx.theme);
-        const human = (twoPlayers || s.turn === 1) && !api.isFinished();
-        const moves = human ? legalMoves(s) : [];
+        const who = s.turn === 1 ? 'bílý' : 'tmavý';
+        const human = (twoPlayers || s.turn === 1) && !over;
         const placing = s.hand[s.turn - 1]! > 0;
-        const targets = pending ? [] : [...new Set(moves.filter((m) => m.from === (placing ? -1 : selected)).map((m) => m.to))].filter(() => placing || selected >= 0);
-        const removable = pending ? moves.filter((m) => m.from === pending!.from && m.to === pending!.to).map((m) => m.remove) : [];
-        // Při výběru braní ukaž kámen už na novém místě.
-        const view = pending ? { ...s, board: s.board.map((v, k) => (k === pending!.to ? s.turn : k === pending!.from ? 0 : v)) } : s;
-        drawBoard(c, view, { selected, targets, removable }, ctx.theme.accent);
-        drawHands(c, s);
+        const status = r != null ? (r === 0 ? 'Remíza' : `${r === 1 ? 'Bílý' : 'Tmavý'} vyhrál`)
+          : pending ? 'Mlýn! Seber kámen' : human ? `Na tahu ${who}` : 'Počítač přemýšlí…';
+        const still = ctx.theme.reducedMotion ? 0 : time;
+        drawTable(c);
+        drawHeader(c, VW, `Bílý ${onBoard(s, 1) + s.hand[0]} · Tmavý ${onBoard(s, 2) + s.hand[1]}`, status, ctx.theme);
+        drawBoard(c);
+        const hand: [number, number] = [...s.hand];
+        const board = pending ? s.board.map((v, k) => (k === pending!.to ? s.turn : k === pending!.from ? 0 : v)) : s.board;
+        if (pending && pending.from < 0) hand[s.turn - 1]!--;
+        const stage = placing ? `Pokládání, zbývá ${hand[s.turn - 1]}` : onBoard(s, s.turn) === 3 ? 'Tři kameny: smíš skákat kamkoliv' : 'Posouvání po čarách';
+        c.font = '600 13px Inter, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillStyle = '#C9B28F';
+        if (!over) c.fillText(!placing && s.quiet >= DRAW_AFTER - 12 ? `Do remízy zbývá ${DRAW_AFTER - s.quiet} tahů` : stage, VW / 2, VH - 16);
+        drawTrays(c, hand, over ? 0 : s.turn);
+        if (!motion.running('tah')) drawMills(c, board, fresh, motion.t('mlyn'));
+        drawStones(c, { board, hand, move: shown, who: mover }, motion, selected);
+        if (human) {
+          const p = ctx.input.pointer;
+          if (pending) {
+            for (const m of moves) if (m.from === pending.from && m.to === pending.to) ring(c, m.remove, RED, 0.7 + 0.3 * Math.sin(still * 6), Math.sin(still * 6) * 1.5);
+          } else if (placing || selected >= 0) {
+            const spots = new Set(moves.filter((m) => m.from === (placing ? -1 : selected)).map((m) => m.to));
+            for (const i of spots) { const [x, y] = pos(i); target(c, i, s.turn, Math.hypot(x - p.x, y - p.y) < R + 6, still); }
+          } else for (const i of new Set(moves.map((m) => m.from))) ring(c, i, '#7DE0B0', 0.55);
+        }
+        fx.render(c);
+        const note = motion.t('chranen');
+        if (note < 1) banner(c, VW / 2, MID, 'Kámen je v mlýně', 'Sebrat jde jen kámen s červeným kroužkem.', Math.min(1, note * 10, (1 - note) * 8), RED);
+        if (r != null) banner(c, VW / 2, MID, r === 0 ? 'Remíza' : `${r === 1 ? 'Bílý' : 'Tmavý'} vyhrál`, r === 0 ? 'Dlouho nikdo nic nesebral.' : 'Soupeř nemá čím táhnout.', ease.back(Math.max(0, Math.min(1, (45 - wait) / 20))), '#FFD76A');
       },
     };
   });
 }
 
 let attract: MlynState | null = null;
-let attractTick = 0;
+let attractView: View | null = null;
+let attractTick = -1;
+let attractTime = 0;
+let show = createMotion();
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
-  if (!attract || result(attract) != null) attract = initial();
-  if (Math.floor(t * 1.5) !== attractTick) { attractTick = Math.floor(t * 1.5); const m = aiMove(attract, 'lehka', `u${attractTick}`); if (m) attract = play(attract, m); }
-  c.fillStyle = paleta.noc;
-  c.fillRect(0, 0, canvas.width, canvas.height);
+  if (!attract) {
+    attract = initial();
+    for (let k = 0; k < 13; k++) { const m = aiMove(attract, 'stredni', `z${k}`); if (m) attract = play(attract, m); }
+  }
+  show.tick(Math.max(0, Math.min(0.1, t - attractTime)));
+  attractTime = t;
+  const beat = Math.floor(t * 0.7);
+  if (beat !== attractTick) {
+    attractTick = beat;
+    if (result(attract) != null) { attract = initial(); show = createMotion(); }
+    const who = attract.turn, m = aiMove(attract, 'stredni', `u${beat}`);
+    if (m) { attract = play(attract, m); schedule(show, m, false); }
+    attractView = { board: attract.board, hand: attract.hand, move: m, who };
+  }
+  drawTable(c, canvas.width, canvas.height);
   const scale = Math.min(canvas.width, canvas.height) / 520;
   c.save();
-  c.translate((canvas.width - 500 * scale) / 2 - (BX - 30) * scale, (canvas.height - 500 * scale) / 2 - (BY - 30) * scale);
+  c.translate(canvas.width / 2 - (VW / 2) * scale, canvas.height / 2 - MID * scale);
   c.scale(scale, scale);
-  drawBoard(c, attract, { selected: -1, targets: [], removable: [] }, '#818CF8');
+  drawBoard(c);
+  drawMills(c, attract.board, [], 1);
+  if (attractView) drawStones(c, attractView, show, -1);
   c.restore();
 }
 

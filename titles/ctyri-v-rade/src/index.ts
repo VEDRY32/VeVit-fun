@@ -1,29 +1,24 @@
 /**
- * Čtyři v řadě — animace pádu žetonu a AI, která přemýšlí mimo snímek.
+ * Čtyři v řadě — žeton padá s odrazem za deskou, počítač přemýšlí po kouskách.
  *
- * Minimax do hloubky 7 trvá i pár set milisekund. Kdyby běžel v kroku
- * logiky, hra by se viditelně zaseknula, takže se spouští až po dopadu
- * žetonu a jeho výsledek se zpracuje v dalším kroku.
+ * Tah platí v pravidlech hned; pád je jen obraz, takže nikdy nezdrží další
+ * vhození.
  */
 
 import {
-  paleta, herniPaleta,
-  createLoop, createSurface, centerText, withAlpha, shade, easing, clamp01,
+  banner, createLoop, createStage, createSurface, ease, herniPaleta,
   type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createCtyriVRade, CTYRI_COLS, CTYRI_ROWS, type Difficulty } from '@vevit-games/rules/ctyri-v-rade';
 import { manifest } from './manifest.js';
-
-const VIEW = 620;
-const HEADER = 70;
-const BOARD_PAD = 16;
+import { BX, BY, CELL, cellX, cellY, drawBack, drawDisc, drawFront, drawTable, glow, lane, START, VIEW } from './render.js';
 
 const PLAYER_COLORS = [herniPaleta.zluta, herniPaleta.cervena] as const;
 /** Symbol navíc k barvě pro colorblind režim. */
 const PLAYER_GLYPHS = ['●', '◆'] as const;
 
 /** Kroků logiky, které AI „přemýšlí", aby tah nepůsobil bezmyšlenkovitě. */
-const AI_THINK_TICKS = 24;
+const AI_THINK_TICKS = 34;
 
 export { manifest };
 
@@ -35,11 +30,12 @@ export const keymap: Partial<Keymap> = {
 };
 
 export const controlHints = [
-  { action: 'pointer', label: 'Vhodit žeton', keys: 'klik / tap' },
+  { action: 'pointer', label: 'Vhodit žeton', keys: 'klik / mezerník' },
   { action: 'left', label: 'Výběr sloupce', keys: '← →' },
-  { action: 'a', label: 'Vhodit', keys: 'mezerník' },
   { action: 'b', label: 'Krok zpět', keys: 'Z' },
 ];
+
+export const hintAnchor = 'vlevo-nahore' as const;
 
 export const touchControls: TouchControls = {
   right: [
@@ -51,237 +47,189 @@ export const touchHints = [
   { action: 'pointer', keys: 'ťukni', label: 'na sloupec = vhodit žeton' },
 ];
 
-export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
-  const c = canvas.getContext('2d');
-  if (!c) return;
-  const { width, height } = canvas;
-  c.fillStyle = paleta.noc;
-  c.fillRect(0, 0, width, height);
+/** Padající žeton: výška a rychlost v pixelech za krok. */
+interface Fall { x: number; y: number; v: number; to: number; color: string; glyph: string; key: string }
 
-  const cell = Math.min(width / (CTYRI_COLS + 0.5), height / (CTYRI_ROWS + 0.5));
-  const boardW = cell * CTYRI_COLS;
-  const boardH = cell * CTYRI_ROWS;
-  const originX = (width - boardW) / 2;
-  const originY = (height - boardH) / 2;
+const GRAVITY = 1.15;
+const BOUNCE = 0.34;
 
-  c.fillStyle = paleta.pultSvetly;
-  c.fillRect(originX, originY, boardW, boardH);
-
-  // Deska se plní a zase vyprazdňuje — deterministicky podle času.
-  const filled = Math.floor((t * 2.5) % 26);
-  for (let col = 0; col < CTYRI_COLS; col++) {
-    for (let row = 0; row < CTYRI_ROWS; row++) {
-      const order = col * 2 + row * 3;
-      const x = originX + col * cell + cell / 2;
-      const y = originY + (CTYRI_ROWS - 1 - row) * cell + cell / 2;
-      c.beginPath();
-      c.arc(x, y, cell * 0.38, 0, Math.PI * 2);
-      c.fillStyle = order < filled
-        ? PLAYER_COLORS[(col + row) % 2]!
-        : paleta.noc;
-      c.fill();
-    }
-  }
+/** Jeden krok pádu; vrátí sílu nárazu, nebo -1, když žeton už leží. */
+function fallStep(f: Fall): number {
+  f.v += GRAVITY;
+  f.y += f.v;
+  if (f.y < f.to) return 0;
+  const hit = f.v;
+  f.y = f.to;
+  f.v = -f.v * BOUNCE;
+  return hit < 4 ? -1 : hit;
 }
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
-  const surface = createSurface(el, {
-    logicalWidth: VIEW, logicalHeight: VIEW, letterbox: ctx.theme.background,
-  });
+  const surface = createSurface(el, { logicalWidth: VIEW, logicalHeight: VIEW, letterbox: ctx.theme.background });
   const { input } = ctx;
+  const stage = createStage(ctx, VIEW, VIEW);
+  const { motion } = stage;
 
   const versusComputer = ctx.mode !== 'dva-hraci';
   const difficulty = (versusComputer ? ctx.mode : 'stredni') as Difficulty;
 
-  let game = createCtyriVRade(ctx.seed);
+  const game = createCtyriVRade(ctx.seed);
   let finished = false;
   /** Počet kroků smyčky — z něj se počítá délka partie pro server. */
   let playTicks = 0;
   let cursor = Math.floor(CTYRI_COLS / 2);
   let aiTimer = 0;
-  /** Padající žeton: sloupec, cíl a postup animace. */
-  let falling: { col: number; row: number; player: 1 | 2; progress: number } | null = null;
+  let mind: Generator<void, number> | null = null;
+  let endTimer = 0;
+  let falls: Fall[] = [];
 
-  const boardSize = VIEW - BOARD_PAD * 2;
-  const cell = Math.min(boardSize / CTYRI_COLS, (VIEW - HEADER - BOARD_PAD * 2) / CTYRI_ROWS);
-  const boardW = cell * CTYRI_COLS;
-  const boardH = cell * CTYRI_ROWS;
-  const originX = (VIEW - boardW) / 2;
-  const originY = HEADER + (VIEW - HEADER - boardH) / 2;
-
-  const cellCenter = (col: number, row: number): { x: number; y: number } => ({
-    x: originX + col * cell + cell / 2,
-    y: originY + (CTYRI_ROWS - 1 - row) * cell + cell / 2,
-  });
+  const glyph = (player: number): string => (ctx.theme.colorblind ? PLAYER_GLYPHS[player - 1]! : '');
+  const over = (): boolean => game.state.winner != null || game.state.draw;
+  const myTurn = (): boolean => !over() && (!versusComputer || game.state.current === 1);
 
   const finish = (): void => {
     if (finished) return;
     finished = true;
     const humanWon = game.state.winner === 1;
-    ctx.audio.play(game.state.draw ? 'tick' : humanWon ? 'win' : 'lose');
     const durationMs = Math.round((playTicks * 1000) / 60);
     const score = game.state.winner === 1 ? 1 : 0;
     const stats = { tahy: game.state.moves };
     void ctx.scores.submit({ runId: null, mode: ctx.mode, score, durationMs, stats });
-    ctx.emit({
-      type: humanWon || game.state.draw ? 'win' : 'gameover',
-      score,
-      durationMs,
-      stats,
-    });
+    ctx.emit({ type: humanWon || game.state.draw ? 'win' : 'gameover', score, durationMs, stats });
   };
 
   const dropAt = (col: number): void => {
-    if (falling || game.state.winner || game.state.draw) return;
+    if (over()) return;
     const player = game.state.current;
     const row = game.drop(col);
     if (row < 0) {
       ctx.audio.play('error');
+      motion.play('plny', 0.4);
       return;
     }
-    falling = { col, row, player, progress: 0 };
-    ctx.audio.play('move');
+    ctx.audio.play('whoosh', 1.4);
+    const key = `${col},${row}`;
+    if (!ctx.theme.reducedMotion) falls.push({ x: cellX(col), y: START, v: 1, to: cellY(row), color: PLAYER_COLORS[player - 1]!, glyph: glyph(player), key });
+    else ctx.audio.play('place');
+    if (over()) endTimer = 105;
+    else if (versusComputer && game.state.current === 2) { aiTimer = AI_THINK_TICKS; mind = game.aiThink(difficulty); }
   };
 
-  const draw = (): void => {
-    const c = surface.ctx;
-    c.fillStyle = ctx.theme.background;
-    c.fillRect(0, 0, VIEW, VIEW);
-
-    // Hlavička: kdo je na tahu, nebo výsledek.
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    if (game.state.winner) {
-      const index = game.state.winner - 1;
-      c.font = '600 24px system-ui, sans-serif';
-      c.fillStyle = PLAYER_COLORS[index]!;
-      const label = versusComputer
-        ? (game.state.winner === 1 ? 'Vyhrál jsi' : 'Vyhrál počítač')
-        : `Vyhrál hráč ${game.state.winner}`;
-      c.fillText(label, VIEW / 2, HEADER / 2);
-    } else if (game.state.draw) {
-      c.font = '600 24px system-ui, sans-serif';
-      c.fillStyle = ctx.theme.textMuted;
-      c.fillText('Remíza — deska je plná', VIEW / 2, HEADER / 2);
-    } else {
-      const index = game.state.current - 1;
-      c.font = '600 20px system-ui, sans-serif';
-      c.fillStyle = PLAYER_COLORS[index]!;
-      const label = versusComputer
-        ? (game.state.current === 1 ? 'Jsi na tahu' : 'Počítač přemýšlí…')
-        : `Na tahu hráč ${game.state.current}`;
-      c.fillText(label, VIEW / 2, HEADER / 2);
+  const undo = (): void => {
+    const times = versusComputer ? 2 : 1;
+    if (game.state.moves < times) return;
+    for (let k = 0; k < times; k++) {
+      const last = game.state.lastMove!;
+      const player = game.state.board[last.col]![last.row]!;
+      game.undo();
+      falls = falls.filter((f) => f.key !== `${last.col},${last.row}`);
+      // Vrácený žeton vyletí ze sloupce ven.
+      stage.particles.emit({ x: cellX(last.col), y: START, count: 8, color: PLAYER_COLORS[player - 1]!, speed: 2.2, life: 22, size: 4, shape: 'kruh' });
     }
-
-    // Ukazatel vybraného sloupce.
-    const myTurn = !versusComputer || game.state.current === 1;
-    if (myTurn && !game.state.winner && !game.state.draw && !falling) {
-      const { x } = cellCenter(cursor, 0);
-      c.fillStyle = withAlpha(PLAYER_COLORS[game.state.current - 1]!, 0.75);
-      c.beginPath();
-      c.moveTo(x - 12, originY - 22);
-      c.lineTo(x + 12, originY - 22);
-      c.lineTo(x, originY - 6);
-      c.closePath();
-      c.fill();
-    }
-
-    // Deska: modrý blok s vyříznutými kruhy.
-    c.fillStyle = paleta.pultSvetly;
-    c.fillRect(originX, originY, boardW, boardH);
-
-    for (let col = 0; col < CTYRI_COLS; col++) {
-      for (let row = 0; row < CTYRI_ROWS; row++) {
-        const { x, y } = cellCenter(col, row);
-        const value = game.state.board[col]![row]!;
-        const isFalling = falling?.col === col && falling.row === row;
-
-        c.beginPath();
-        c.arc(x, y, cell * 0.38, 0, Math.PI * 2);
-        if (value === 0 || isFalling) {
-          c.fillStyle = ctx.theme.background;
-          c.fill();
-          continue;
-        }
-
-        const index = value - 1;
-        const winning = game.state.winningCells.some((w) => w.col === col && w.row === row);
-        c.fillStyle = winning ? shade(PLAYER_COLORS[index]!, 0.3) : PLAYER_COLORS[index]!;
-        c.fill();
-
-        if (ctx.theme.colorblind) {
-          centerText(c, PLAYER_GLYPHS[index]!, x, y,
-            `600 ${Math.round(cell * 0.3)}px system-ui, sans-serif`, paleta.noc);
-        }
-      }
-    }
-
-    // Padající žeton nad deskou.
-    if (falling) {
-      const target = cellCenter(falling.col, falling.row);
-      const from = originY - cell * 0.5;
-      const eased = easing.outBounce(clamp01(falling.progress));
-      const y = from + (target.y - from) * eased;
-      c.beginPath();
-      c.arc(target.x, y, cell * 0.38, 0, Math.PI * 2);
-      c.fillStyle = PLAYER_COLORS[falling.player - 1]!;
-      c.fill();
-    }
+    ctx.audio.play('slide');
   };
 
+  const draw = (c: CanvasRenderingContext2D, alpha: number): void => {
+    const s = game.state;
+    drawTable(c);
+    const settled = falls.length === 0;
+    let label: string, color: string = PLAYER_COLORS[s.current - 1]!;
+    if (s.winner) {
+      color = PLAYER_COLORS[s.winner - 1]!;
+      label = versusComputer ? (s.winner === 1 ? 'Vyhrál jsi' : 'Vyhrál počítač') : `Vyhrál hráč ${s.winner}`;
+    } else if (s.draw) { label = 'Remíza'; color = '#C9D3EC'; }
+    else label = versusComputer ? (s.current === 1 ? 'Jsi na tahu' : 'Počítač přemýšlí…') : `Na tahu hráč ${s.current}`;
+    c.font = '700 19px Inter, system-ui, sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = color;
+    c.fillText(label, VIEW / 2, 26);
+
+    drawBack(c);
+    const flying = new Set(falls.map((f) => f.key));
+    const won = s.winner != null && settled;
+    s.board.forEach((column, col) => column.forEach((v, row) => {
+      if (!v || flying.has(`${col},${row}`)) return;
+      const part = s.winningCells.some((w) => w.col === col && w.row === row);
+      drawDisc(c, cellX(col), cellY(row), PLAYER_COLORS[v - 1]!, glyph(v), won && !part ? 0.45 : 1);
+    }));
+    for (const f of falls) drawDisc(c, f.x, Math.min(f.to, f.y + f.v * alpha), f.color, f.glyph);
+    drawFront(c);
+
+    if (myTurn()) {
+      const x = motion.to('ukazatel', cellX(cursor), 22);
+      const full = s.board[cursor]![CTYRI_ROWS - 1] !== 0;
+      lane(c, x, color, full);
+      const shake = motion.running('plny') ? Math.sin(motion.t('plny') * Math.PI * 6) * 7 : 0;
+      drawDisc(c, x + shake, START - 4 + (ctx.theme.reducedMotion ? 0 : Math.sin(stage.time * 3) * 3), PLAYER_COLORS[s.current - 1]!, glyph(s.current), full ? 0.35 : 1);
+    }
+    if (won) {
+      s.winningCells.forEach((w, k) => {
+        const t = Math.max(0, Math.min(1, (105 - endTimer - k * 7) / 16));
+        glow(c, w.col, w.row, '#FFFFFF', t * (0.75 + 0.25 * Math.sin(stage.time * 6 - k * 0.7)));
+      });
+    } else if (s.lastMove && settled) glow(c, s.lastMove.col, s.lastMove.row, PLAYER_COLORS[s.board[s.lastMove.col]![s.lastMove.row]! - 1]!, 0.35);
+    stage.particles.render(c);
+    if (over() && settled) banner(c, VIEW / 2, 74, label, '', ease.back(Math.max(0, Math.min(1, (65 - endTimer) / 18))), color);
+  };
+
+  const columnAt = (e: PointerEvent): number => {
+    const col = Math.floor((surface.toLogical(e.clientX, e.clientY).x - BX) / CELL);
+    return col >= 0 && col < CTYRI_COLS ? col : -1;
+  };
+  const onPointerMove = (e: PointerEvent): void => { const col = columnAt(e); if (col >= 0) cursor = col; };
   const onPointerUp = (e: PointerEvent): void => {
-    if (versusComputer && game.state.current !== 1) return;
-    const local = surface.toLogical(e.clientX, e.clientY);
-    const col = Math.floor((local.x - originX) / cell);
-    if (col >= 0 && col < CTYRI_COLS) {
-      cursor = col;
-      dropAt(col);
-    }
+    const col = columnAt(e);
+    if (col < 0) return;
+    cursor = col;
+    if (myTurn()) dropAt(col);
   };
+  surface.canvas.addEventListener('pointermove', onPointerMove);
   surface.canvas.addEventListener('pointerup', onPointerUp);
 
   const loop = createLoop(
     {
       update() {
         input.sample();
+        stage.step();
         if (!finished) playTicks++;
 
-        if (falling) {
-          falling.progress += ctx.theme.reducedMotion ? 1 : 0.12;
-          if (falling.progress >= 1) {
-            falling = null;
-            ctx.audio.play('lock');
-            if (game.state.winner || game.state.draw) finish();
-            else if (versusComputer && game.state.current === 2) aiTimer = AI_THINK_TICKS;
+        falls = falls.filter((f) => {
+          const hit = fallStep(f);
+          if (hit > 4) {
+            ctx.audio.play('place', 0.8 + Math.min(0.5, hit / 40));
+            if (hit > 16) stage.juice.shake(2.5, 0.14);
+            stage.particles.emit({ x: f.x, y: f.to + CELL * 0.36, count: Math.min(9, Math.round(hit / 2)), color: f.color, speed: 1.2 + hit * 0.06, life: 18, size: 3, gravity: 0.15, angle: -Math.PI / 2, spread: 2.4 });
+          }
+          return hit >= 0;
+        });
+
+        if (over()) {
+          if (falls.length || endTimer <= 0) return;
+          if (endTimer === 104) {
+            ctx.audio.play(game.state.draw ? 'tick' : !versusComputer || game.state.winner === 1 ? 'win' : 'lose');
+            if (game.state.winner && (!versusComputer || game.state.winner === 1)) stage.celebrate();
+          }
+          if (--endTimer === 0) finish();
+          return;
+        }
+        if (mind) {
+          const r = mind.next();
+          aiTimer--;
+          if (r.done) {
+            const col = r.value;
+            if (aiTimer > 0) mind = (function* () { return col; })();
+            else { mind = null; dropAt(col); }
           }
           return;
         }
 
-        if (aiTimer > 0) {
-          if (--aiTimer === 0) dropAt(game.aiMove(difficulty));
-          return;
-        }
-
-        if (game.state.winner || game.state.draw) return;
-
-        const myTurn = !versusComputer || game.state.current === 1;
-        if (!myTurn) return;
-
         if (input.repeated('left')) cursor = Math.max(0, cursor - 1);
         if (input.repeated('right')) cursor = Math.min(CTYRI_COLS - 1, cursor + 1);
         if (input.pressed('a')) dropAt(cursor);
-        if (input.pressed('b')) {
-          // Proti počítači se vrací obojí, aby byl hráč zase na tahu.
-          game.undo();
-          if (versusComputer) game.undo();
-          finished = false;
-          ctx.audio.play('tick');
-        }
+        if (input.pressed('b')) undo();
       },
-      render() {
-        surface.begin();
-        draw();
-      },
+      frozen: stage.juice.frozen,
+      render(alpha, dt) { stage.frame(surface, dt, (c) => draw(c, alpha)); },
     },
     { onAutoPause: () => ctx.emit({ type: 'paused' }) },
   );
@@ -295,10 +243,34 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     resume: () => loop.resume(),
     destroy() {
       loop.stop();
+      surface.canvas.removeEventListener('pointermove', onPointerMove);
       surface.canvas.removeEventListener('pointerup', onPointerUp);
       surface.destroy();
     },
   };
+}
+
+/** Ukázková partie: tahy jsou dané, obraz závisí jen na čase. */
+const SHOW = [3, 3, 2, 4, 4, 2, 3, 5, 1, 0, 5, 3, 2, 2, 4, 5, 5, 1, 4];
+export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
+  const c = canvas.getContext('2d');
+  if (!c) return;
+  drawTable(c, canvas.width, canvas.height);
+  const scale = Math.min(canvas.width / (CELL * CTYRI_COLS + 90), canvas.height / (CELL * CTYRI_ROWS + 110));
+  c.save();
+  c.translate(canvas.width / 2 - (VIEW / 2) * scale, canvas.height / 2 - (BY + CELL * CTYRI_ROWS / 2 - 12) * scale);
+  c.scale(scale, scale);
+  drawBack(c);
+  const at = (t * 1.1 + 8) % (SHOW.length + 3);
+  const heights = Array<number>(CTYRI_COLS).fill(0);
+  SHOW.forEach((col, k) => {
+    const row = heights[col]!++;
+    if (k >= at) return;
+    const to = cellY(row), p = Math.min(1, (at - k) / 0.75);
+    drawDisc(c, cellX(col), START + (to - START) * ease.bounce(p), PLAYER_COLORS[k % 2]!, '');
+  });
+  drawFront(c);
+  c.restore();
 }
 
 export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

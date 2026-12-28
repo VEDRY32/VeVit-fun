@@ -137,6 +137,15 @@ export function createMahjong(seed: string): MahjongGame {
         const a = deal(createRng(`mahjong-michani:${s}:${round}`), tiles, p, remainingTypes);
         if (a) { tiles.forEach((t, i) => { if (!t.removed) t.type = a[i]!; }); history.length = 0; return; }
       }
+      // Zbylé kameny leží na sobě a rozdat je nejde: přeskládají se do spodního patra.
+      const count = p.filter(Boolean).length;
+      tiles.forEach((t, i) => { t.removed = i >= count; });
+      const q = presentNow();
+      for (let round = 0; round < 100; round++) {
+        const a = deal(createRng(`mahjong-prelozeni:${s}:${round}`), tiles, q, remainingTypes);
+        if (a) { tiles.forEach((t, i) => { if (!t.removed) t.type = a[i]!; }); break; }
+      }
+      history.length = 0;
     },
     cleared: () => tiles.every((t) => t.removed),
   };

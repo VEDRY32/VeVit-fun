@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSopka, GH, GW, housesAlive, LEVEL_COUNT } from '../index.js';
+import { createFlow, createSopka, flowStep, GH, GW, housesAlive, LEVEL_COUNT } from '../index.js';
 
 describe('Sopka', () => {
   it('láva teče z kopce', () => {
@@ -40,4 +40,18 @@ describe('Sopka — hratelnost', () => {
       expect(housesAlive(g.state)).toBeGreaterThan(housesAlive(base.state));
     }
   }, 60_000);
+});
+
+describe('Sopka — objem lávy', () => {
+  it('láva se neztrácí: tok, ztuhlý kámen a odtok dají dohromady to, co vyteklo', () => {
+    const { height, source } = createSopka(5).state;
+    const h = new Float32Array(height), l = new Float32Array(GW * GH), f = createFlow();
+    const sum = (a: Float32Array): number => a.reduce<number>((n, v) => n + v, 0);
+    const before = sum(h);
+    for (let t = 0; t < 900; t++) {
+      if (t < 500) { const i = source[1] * GW + source[0]; l[i]! += 0.4; f.heat[i] = 1; }
+      flowStep(h, l, f);
+    }
+    expect(Math.abs(sum(h) - before + sum(l) + f.drained - 200) / 200).toBeLessThan(0.001);
+  });
 });

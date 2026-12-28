@@ -499,3 +499,17 @@ z nich nevrací, dřívější výsledky zůstávají v databázi. XP se neměn�
   šetření dat se na pozadí nestahuje nic.
 - Manifesty a engine mají ve Vite vlastní chunky (`katalog`, `engine`). Dřív
   ležely v chunku některé hry a na startu se stahovaly všechny hry.
+
+## D-030 — Společná kreslicí sada her (2026-12-28)
+
+**Stav:** přijato
+
+- Vlna 2 mění vzhled 32 her a počítá se společnou sadou z vlny 1, která v repozitáři
+  nebyla. `render/sada.ts`, `stage.ts`, deset zvuků a vzory povrchů ve 3D jsou proto
+  napsané znovu podle toho, jak je hry volají. Původní je jen `banner`. Kdyby se vlna 1
+  objevila, její sada tuhle nahradí.
+- Drahé kresby se ukládají do pomocných pláten v rozlišení displeje, nejvýš asi 64 MB.
+- `Motion` patří jen do vykreslení. Pravidla o něm neví, takže přehrání na serveru
+  nemění.
+- Hry, kterým se změnila pravidla, mají vyšší `rulesVersion`. Web a API se nasazují
+  najednou.

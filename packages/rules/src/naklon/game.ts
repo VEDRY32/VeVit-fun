@@ -11,7 +11,7 @@
 import { BIT } from '../input-bits.js';
 import { LEVELS, type NaklonLevel } from './levels.js';
 
-export const NAKLON_RULES_VERSION = 1;
+export const NAKLON_RULES_VERSION = 2;
 export const BALL_R = 0.3;
 /** Největší náklon desky (radiány). */
 export const MAX_TILT = 0.14;
@@ -19,6 +19,7 @@ const TILT_SPEED = 0.012;
 const GRAVITY = 0.0105; // zrychlení na radián náklonu za krok
 const FRICTION = 0.985;
 const BOUNCE = 0.45;
+const EDGE_PULL = 0.006;
 const FAN_FORCE = 0.004;
 const MAX_SPEED = 0.22;
 const FALL_TICKS = 40;
@@ -133,8 +134,12 @@ export function createNaklon(seed: string, startLevel = 0): NaklonGame {
     }
 
     if (state.falling > 0) {
+      // Přes okraj se kulička skutálí ke středu díry a pak zrychluje dolů.
       state.falling--;
-      state.ball.z -= 0.08;
+      const b = state.ball;
+      b.x += (Math.floor(b.x) + 0.5 - b.x) * 0.22;
+      b.y += (Math.floor(b.y) + 0.5 - b.y) * 0.22;
+      state.ball.z -= 0.012 * (FALL_TICKS - state.falling);
       if (state.falling === 0) {
         state.lives--;
         if (state.lives <= 0) state.over = true;
@@ -161,6 +166,12 @@ export function createNaklon(seed: string, startLevel = 0): NaklonGame {
     if (under === '<') b.vx -= FAN_FORCE;
     if (under === 'v') b.vy += FAN_FORCE;
     if (under === '^') b.vy -= FAN_FORCE;
+
+    // Nad okrajem díry i jamky už kulička přepadává ke středu.
+    if (under === ' ' || under === 'o') {
+      b.vx += (Math.floor(b.x) + 0.5 - b.x) * EDGE_PULL;
+      b.vy += (Math.floor(b.y) + 0.5 - b.y) * EDGE_PULL;
+    }
 
     b.vx *= FRICTION;
     b.vy *= FRICTION;

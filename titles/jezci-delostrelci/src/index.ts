@@ -5,14 +5,17 @@
  */
 
 import {
-  mountCanvasGame, drawHeader, drawButton, clickedButton, createParticles, herniPaleta, withAlpha,
+  banner, clickedButton, createMotion, createParticles, drawButton, drawHeader, ease, herniPaleta, mountCanvasGame,
   type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createRng } from '@vevit-games/engine/core';
-import { createDelostrelci, HOG_R, MOVE_FUEL, W, H, WATER, type Delostrelci, type Weapon } from '@vevit-games/rules/jezci-delostrelci';
+import { createDelostrelci, groundAt, H, HOG_R, MOVE_FUEL, slopeAt, W, type AiPlan, type Delostrelci, type Event, type Weapon } from '@vevit-games/rules/jezci-delostrelci';
 import { manifest } from './manifest.js';
+import { createGround, drawBlast, drawGrave, drawHealth, drawHog, drawHogShadow, drawMarker, drawPower, drawPreview, drawShot, drawSky, drawWater, drawWind, TEAM } from './render.js';
 
 export { manifest };
+
+export const hintAnchor = 'vpravo-nahore' as const;
 
 export const keymap: Partial<Keymap> = { a: ['Space'], x: ['KeyX'] };
 export const controlHints = [
@@ -34,63 +37,103 @@ export const touchHints = [
   { action: 'pointer', keys: 'táhni od ježka', label: 'míření a síla, puštěním vystřelíš' },
 ];
 
-const TEAM = ['#EF4444', '#3B82F6', '#22C55E', '#EAB308'];
 const TEAM_NAME = ['Červený', 'Modrý', 'Zelený', 'Žlutý'];
 
-function drawWorld(c: CanvasRenderingContext2D, g: Delostrelci, t: number): void {
-  const sky = c.createLinearGradient(0, 0, 0, H);
-  sky.addColorStop(0, '#7DD3FC');
-  sky.addColorStop(1, '#E0F2FE');
-  c.fillStyle = sky;
-  c.fillRect(0, 0, W, H);
-  c.fillStyle = 'rgba(255,255,255,0.8)';
-  for (let k = 0; k < 4; k++) {
-    const x = ((k * 230 + t * 8 * (1 + k * 0.3)) % (W + 160)) - 80;
-    c.beginPath(); c.ellipse(x, 70 + k * 22, 50, 16, 0, 0, Math.PI * 2); c.ellipse(x + 30, 62 + k * 22, 34, 14, 0, 0, Math.PI * 2); c.fill();
-  }
-  const top = g.state.top;
-  c.fillStyle = '#92400E';
-  c.beginPath();
-  c.moveTo(0, H);
-  for (let x = 0; x < W; x += 2) c.lineTo(x, top[x]!);
-  c.lineTo(W, H);
-  c.fill();
-  c.strokeStyle = '#4D7C0F';
-  c.lineWidth = 6;
-  c.beginPath();
-  for (let x = 0; x < W; x += 2) { if (x === 0) c.moveTo(x, top[x]! + 2); else c.lineTo(x, top[x]! + 2); }
-  c.stroke();
-  c.fillStyle = 'rgba(37,99,235,0.85)';
-  c.beginPath();
-  c.moveTo(0, H);
-  for (let x = 0; x <= W; x += 10) c.lineTo(x, WATER + Math.sin(x * 0.05 + t * 2) * 3);
-  c.lineTo(W, H);
-  c.fill();
-}
-
-function drawHog(c: CanvasRenderingContext2D, g: Delostrelci, i: number, t: number, active: boolean): void {
-  const h = g.state.hogs[i]!;
-  if (!h.alive) return;
-  c.save();
-  c.translate(h.x, h.y);
-  c.scale(h.facing, 1);
-  c.fillStyle = '#57534E';
-  for (let k = 0; k < 9; k++) { const a = Math.PI * 0.95 + (k / 8) * Math.PI * 1.1; c.beginPath(); c.moveTo(Math.cos(a) * 6, Math.sin(a) * 6); c.lineTo(Math.cos(a) * 15, Math.sin(a) * 15); c.lineTo(Math.cos(a + 0.25) * 6, Math.sin(a + 0.25) * 6); c.fill(); }
-  c.fillStyle = '#A8A29E';
-  c.beginPath(); c.ellipse(0, 0, HOG_R + 1, HOG_R - 1, 0, 0, Math.PI * 2); c.fill();
-  c.fillStyle = '#FDE68A';
-  c.beginPath(); c.ellipse(6, 2, 6, 5, 0, 0, Math.PI * 2); c.fill();
-  c.fillStyle = '#111';
-  c.beginPath(); c.arc(12, 2, 2, 0, Math.PI * 2); c.fill();
-  c.beginPath(); c.arc(6, -1, 1.5, 0, Math.PI * 2); c.fill();
-  c.fillStyle = TEAM[h.team]!;
-  c.fillRect(-8, -9, 14, 3);
-  c.restore();
-  c.font = '700 11px Inter, system-ui, sans-serif';
-  c.textAlign = 'center';
-  c.fillStyle = TEAM[h.team]!;
-  c.fillText(String(Math.max(0, h.hp)), h.x, h.y - 20);
-  if (active) { c.fillStyle = TEAM[h.team]!; c.beginPath(); c.moveTo(h.x - 6, h.y - 40 + Math.sin(t * 6) * 3); c.lineTo(h.x + 6, h.y - 40 + Math.sin(t * 6) * 3); c.lineTo(h.x, h.y - 32 + Math.sin(t * 6) * 3); c.fill(); }
+/** Obraz jednoho souboje: poloha mezi kroky, natočení ježků, stopy a záblesky. Pravidla o něm nevědí. */
+function createView(g: Delostrelci, motion: ReturnType<typeof createMotion>, fx: ReturnType<typeof createParticles>, still: boolean) {
+  const s = g.state;
+  const ground = createGround(s);
+  let last = s.hogs.map((h) => ({ x: h.x, y: h.y }));
+  let shot: { x: number; y: number } | null = null;
+  let trail: [number, number][] = [];
+  let ghost: [number, number][] = [];
+  const roll = s.hogs.map(() => 0), step = s.hogs.map(() => 0), hurt = s.hogs.map(() => 0);
+  const graves: { x: number; team: number; key: string }[] = [];
+  const blasts: { x: number; y: number; r: number; t: number }[] = [];
+  let drift = 0, spin = 0, tick = 0;
+  return {
+    /** Zavolat těsně před krokem pravidel. */
+    before(): void {
+      last = s.hogs.map((h) => ({ x: h.x, y: h.y }));
+      shot = s.projectile ? { x: s.projectile.x, y: s.projectile.y } : null;
+    },
+    after(events: readonly Event[]): void {
+      tick++;
+      s.hogs.forEach((h, i) => {
+        if (hurt[i]! > 0) hurt[i]!--;
+        const air = h.y + HOG_R < groundAt(s.top, h.x) - 3, dx = h.x - last[i]!.x;
+        // Ve vzduchu se ježek kutálí, na zemi se srovná podle svahu.
+        if (air || Math.abs(h.vx) > 1.4) roll[i]! += h.vx * 0.075;
+        else {
+          const want = Math.max(-0.6, Math.min(0.6, Math.atan(slopeAt(s.top, h.x)))), turn = Math.PI * 2;
+          const off = (((roll[i]! - want + Math.PI) % turn) + turn) % turn - Math.PI;
+          roll[i] = want + off * 0.82;
+        }
+        step[i] = Math.abs(dx) > 0.2 && !air ? step[i]! + 0.42 : 0;
+      });
+      const pr = s.projectile;
+      if (pr) {
+        spin += pr.vx * 0.045;
+        trail.push([pr.x, pr.y]);
+        if (tick % 2 === 0) fx.emit({ x: pr.x, y: pr.y, count: 1, color: pr.weapon === 'jablko' ? '#FFFFFF' : '#C9CFD8', speed: 0.3, life: 26, size: 4, gravity: -0.01, shape: 'kruh' });
+        if (pr.weapon === 'granat' && tick % 3 === 0) fx.emit({ x: pr.x, y: pr.y - 7, count: 1, color: '#FFD24A', speed: 1.4, life: 14, size: 2.4, shape: 'jiskra', glow: true });
+      } else if (trail.length) { ghost = trail; trail = []; }
+      // Listí letí s větrem, aby byl vítr vidět i mimo ukazatel.
+      if (!still && Math.abs(s.wind) > 0.05 && tick % Math.round(34 - Math.abs(s.wind) * 22) === 0) {
+        const side = s.wind > 0 ? -8 : W + 8;
+        fx.emit({ x: side, y: 90 + ((tick * 53) % 240), count: 1, color: tick % 2 ? '#8FBF4D' : '#D9A441', speed: Math.abs(s.wind) * 4.5 + 0.8, speedVariance: 0.2, life: 190, size: 5, gravity: 0.004, drag: 1, angle: s.wind > 0 ? 0.08 : Math.PI - 0.08, spread: 0.2, shape: 'ulomek' });
+      }
+      for (const ev of events) {
+        if (ev.type === 'vybuch') {
+          blasts.push({ x: ev.x, y: ev.y, r: ev.r, t: 0 });
+          fx.emit({ x: ev.x, y: ev.y, count: 34, color: '#FFB347', speed: 5, life: 26, size: 4, shape: 'jiskra', glow: true });
+          fx.emit({ x: ev.x, y: ev.y, count: 26, color: '#6A4128', speed: 5.4, life: 70, size: 6, gravity: 0.2, angle: -Math.PI / 2, spread: 1.7, shape: 'ulomek' });
+          fx.emit({ x: ev.x, y: ev.y, count: 12, color: '#7FBF46', speed: 4.4, life: 60, size: 3.4, gravity: 0.17, angle: -Math.PI / 2, spread: 1.5, shape: 'ulomek' });
+          fx.emit({ x: ev.x, y: ev.y - 6, count: 14, color: '#4A4648', speed: 1.3, life: 70, size: 12, gravity: -0.03, shape: 'kruh' });
+        }
+        if (ev.type === 'zasah' || ev.type === 'pad') {
+          hurt[ev.hog] = 50;
+          const h = s.hogs[ev.hog]!;
+          fx.emit({ x: h.x, y: h.y, count: 8, color: '#6B4A35', speed: 2.6, life: 30, size: 4, gravity: 0.12, shape: 'jiskra' });
+        }
+        if (ev.type === 'padl') { const h = s.hogs[ev.hog]!; graves.push({ x: h.x, team: h.team, key: `hrob${ev.hog}` }); motion.play(`hrob${ev.hog}`, 0.45, 0.25); fx.emit({ x: h.x, y: h.y, count: 16, color: '#F2F4F8', speed: 1.8, life: 40, size: 9, gravity: -0.03, shape: 'kruh' }); }
+        const wet = ev.type === 'utonul' ? s.hogs[ev.hog]!.x : ev.type === 'cakl' ? ev.x : null;
+        if (wet !== null) fx.emit({ x: Math.max(4, Math.min(W - 4, wet)), y: s.water, count: ev.type === 'utonul' ? 34 : 18, color: '#DDF3FF', speed: 4, life: 40, size: 3.4, gravity: 0.17, angle: -Math.PI / 2, spread: 1 });
+      }
+    },
+    draw(c: CanvasRenderingContext2D, o: { time: number; dt: number; alpha: number; aiming: boolean; power: number; weapon: Weapon; preview: boolean }): void {
+      const { time, dt, alpha } = o;
+      if (!still) drift += s.wind * dt * 46;
+      const water = motion.to('hladina', s.water, 2);
+      drawSky(c, water, drift, still ? 0 : time);
+      ground(c);
+      for (const v of graves) if (v.x > 0 && v.x < W) drawGrave(c, v.x, groundAt(s.top, v.x) + 1, v.team, ease.back(motion.t(v.key)));
+      const pos = s.hogs.map((h, i) => ({ x: last[i]!.x + (h.x - last[i]!.x) * alpha, y: last[i]!.y + (h.y - last[i]!.y) * alpha }));
+      const showGhost = o.preview && ghost.length > 1;
+      if (showGhost) { c.strokeStyle = 'rgba(255,255,255,0.4)'; c.lineWidth = 1.5; c.setLineDash([2, 7]); c.beginPath(); for (const [x, y] of ghost) c.lineTo(x, y); c.stroke(); c.setLineDash([]); }
+      s.hogs.forEach((h, i) => { if (h.alive) drawHogShadow(c, s.top, pos[i]!.x, pos[i]!.y); });
+      s.hogs.forEach((h, i) => {
+        if (!h.alive) return;
+        const now = i === s.turn && s.phase === 'mireni';
+        drawHog(c, { hog: h, ...pos[i]!, roll: roll[i]!, step: step[i]!, aiming: now && o.aiming, time: still ? 0 : time, hurt: hurt[i]!, hp: h.hp, k: 1.12 });
+        drawHealth(c, pos[i]!.x, pos[i]!.y, motion.to(`hp${i}`, h.hp, 6));
+        if (now) drawMarker(c, pos[i]!.x, pos[i]!.y, h.team, still ? 0 : time);
+      });
+      const h = g.current();
+      if (o.aiming && h.alive) {
+        if (o.preview) drawPreview(c, g.preview(h.angle, o.power > 0.1 ? o.power : 0.45, h.facing, o.weapon, 15), TEAM[h.team]!);
+        drawPower(c, h.x, h.y, o.power);
+      }
+      const pr = s.projectile;
+      if (pr) drawShot(c, pr, shot ? shot.x + (pr.x - shot.x) * alpha : pr.x, shot ? shot.y + (pr.y - shot.y) * alpha : pr.y, spin);
+      fx.render(c);
+      for (const b of blasts) { b.t += dt / 0.42; if (b.t < 1) drawBlast(c, b.x, b.y, b.r, b.t); }
+      while (blasts[0] && blasts[0].t >= 1) blasts.shift();
+      drawWater(c, water, still ? 0 : time, s.wind);
+    },
+    /** Nový tah: stopa posledního výstřelu patří tomu, kdo střílel. */
+    forget(): void { ghost = []; },
+  };
 }
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
@@ -100,14 +143,18 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   return mountCanvasGame(el, ctx, { width: W, height: H }, (api) => {
     const g = createDelostrelci(ctx.seed, players, ai);
     const aiRng = createRng(`${ctx.seed}:ai`);
-    const fx = createParticles(ctx.rng.fork('fx'), 500);
+    const fx = createParticles(ctx.rng.fork('fx'), ctx.theme.lowQuality ? 150 : 500);
+    const motion = createMotion(ctx.theme.reducedMotion);
+    const view = createView(g, motion, fx, ctx.theme.reducedMotion);
     let weapon: Weapon = 'jablko';
     let power = 0;
     let charging = false;
     let drag: { x: number; y: number } | null = null;
     let aiTimer = 0;
-    let aiPlan: ReturnType<Delostrelci['aiPlan']> | null = null;
+    let aiPlan: AiPlan | null = null;
+    let mind: ReturnType<Delostrelci['aiThink']> | null = null;
     let endTimer = 0;
+    let tide = false;
     const s = g.state;
     const isAi = (): boolean => s.hogs[s.turn]!.ai > 0;
 
@@ -116,7 +163,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       { id: 'vlevo', label: '◀', x: 12, y: 52, w: 44, h: 34 },
       { id: 'vpravo', label: '▶', x: 62, y: 52, w: 44, h: 34 },
     ];
-    const fire = (p: number): void => { g.fire(p, weapon); ctx.audio.play('rotate'); power = 0; charging = false; drag = null; };
+    const fire = (p: number): void => { g.fire(p, weapon); ctx.audio.play('shoot', 0.8); power = 0; charging = false; drag = null; };
 
     return {
       update() {
@@ -151,24 +198,35 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         }
         if (s.phase === 'mireni' && isAi()) {
           const h = g.current();
-          if (!aiPlan) { aiTimer = 50; aiPlan = g.aiPlan(h.ai, aiRng); }
-          h.facing = aiPlan.facing;
-          h.angle += (aiPlan.angle - h.angle) * 0.1;
-          power = Math.min(aiPlan.power, power + 1 / 75);
-          if (--aiTimer <= 0 && power >= aiPlan.power - 0.001) { h.angle = aiPlan.angle; weapon = 'jablko'; fire(aiPlan.power); aiPlan = null; }
-        }
-        for (const ev of g.step()) {
-          if (ev.type === 'vybuch') {
-            fx.emit({ x: ev.x, y: ev.y, count: 40, color: '#FB923C', speed: 4, life: 30 });
-            fx.emit({ x: ev.x, y: ev.y, count: 20, color: '#78350F', speed: 3, life: 40, gravity: 0.15 });
-            api.juice.shake(8, 0.35);
-            ctx.audio.play('hit');
+          if (!aiPlan) {
+            // Přemýšlí po kouscích, obraz se mezitím hýbe dál.
+            mind ??= g.aiThink(h.ai, aiRng);
+            for (let k = 0; k < 3 && !aiPlan; k++) { const r = mind.next(); if (r.done) aiPlan = r.value; }
+            if (aiPlan) { mind = null; aiTimer = 40; weapon = aiPlan.weapon; }
+          } else {
+            h.facing = aiPlan.facing;
+            h.angle += (aiPlan.angle - h.angle) * 0.12;
+            power = Math.min(aiPlan.power, power + 1 / 70);
+            if (--aiTimer <= 0 && power >= aiPlan.power - 0.001) { h.angle = aiPlan.angle; fire(aiPlan.power); aiPlan = null; }
           }
-          if (ev.type === 'zasah') { const h = s.hogs[ev.hog]!; api.juice.float(h.x, h.y - 30, `−${ev.damage}`, herniPaleta.cervena, 18); }
-          if (ev.type === 'utonul') { const h = s.hogs[ev.hog]!; api.juice.float(Math.max(40, Math.min(W - 40, h.x)), WATER - 20, 'Žbluňk!', '#1D4ED8', 20); ctx.audio.play('lose'); }
-          if (ev.type === 'odraz') ctx.audio.play('tick');
-          if (ev.type === 'tah') ctx.audio.play('click');
-          if (ev.type === 'konec') endTimer = 90;
+        }
+        view.before();
+        const events = g.step();
+        view.after(events);
+        for (const ev of events) {
+          if (ev.type === 'vybuch') { api.juice.shake(9, 0.4); api.juice.freeze(0.04); ctx.audio.play('explode'); }
+          if (ev.type === 'zasah' || ev.type === 'pad') {
+            const h = s.hogs[ev.hog]!;
+            api.juice.float(h.x, h.y - 46, `−${ev.damage}`, herniPaleta.cervena, 20);
+            if (ev.type === 'pad') { api.juice.shake(3, 0.15); ctx.audio.play('land'); }
+          }
+          if (ev.type === 'padl') ctx.audio.play('lose', 1.2);
+          if (ev.type === 'utonul') { const h = s.hogs[ev.hog]!; api.juice.float(Math.max(50, Math.min(W - 50, h.x)), s.water - 24, 'Žbluňk!', '#E3F4FF', 22); ctx.audio.play('splash'); }
+          if (ev.type === 'cakl') ctx.audio.play('splash', 1.3);
+          if (ev.type === 'odraz') ctx.audio.play('bounce');
+          if (ev.type === 'priliv') { ctx.audio.play('whoosh', 0.7); if (!tide) { tide = true; api.juice.float(W / 2, H - 60, 'Voda stoupá!', '#E3F4FF', 26); } }
+          if (ev.type === 'tah') { ctx.audio.play('click'); if (s.hogs.filter((h) => h.alive && !h.ai).length > 1) view.forget(); weapon = 'jablko'; }
+          if (ev.type === 'konec') { endTimer = 110; motion.play('konec', 0.4, 0.3); }
         }
         if (endTimer > 0 && --endTimer === 0) {
           const me = s.hogs[0]!;
@@ -178,66 +236,50 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           ctx.audio.play(win ? 'win' : 'lose');
         }
       },
-      draw(c, t) {
-        drawWorld(c, g, t);
-        s.hogs.forEach((_, i) => drawHog(c, g, i, t, i === s.turn && s.phase === 'mireni'));
-        const h = g.current();
-        if (s.phase === 'mireni' && h.alive) {
-          const len = 30 + power * 70;
-          c.strokeStyle = withAlpha(TEAM[h.team]!, 0.9);
-          c.setLineDash([4, 5]);
-          c.lineWidth = 3;
-          c.beginPath();
-          c.moveTo(h.x, h.y);
-          c.lineTo(h.x + Math.cos(h.angle) * h.facing * len, h.y + Math.sin(h.angle) * len);
-          c.stroke();
-          c.setLineDash([]);
-        }
-        const pr = s.projectile;
-        if (pr) {
-          c.fillStyle = pr.weapon === 'jablko' ? '#DC2626' : '#166534';
-          c.beginPath(); c.arc(pr.x, pr.y, 6, 0, Math.PI * 2); c.fill();
-          if (pr.weapon === 'jablko') { c.fillStyle = '#16A34A'; c.fillRect(pr.x, pr.y - 9, 4, 3); }
-          else { c.fillStyle = '#111'; c.font = '700 11px Inter, system-ui, sans-serif'; c.textAlign = 'center'; c.fillText(String(Math.ceil(pr.fuse / 60)), pr.x, pr.y - 10); }
-        }
-        fx.render(c);
+      draw(c, time, { dt, alpha }) {
+        motion.tick(dt);
+        const h = g.current(), mine = s.phase === 'mireni' && !isAi();
+        view.draw(c, { time, dt, alpha, aiming: s.phase === 'mireni', power, weapon, preview: mine });
         const who = `${TEAM_NAME[h.team]}${h.ai ? ' (počítač)' : ''} na tahu`;
-        drawHeader(c, W, s.phase === 'konec' ? (s.winner === null ? 'Remíza' : `Vyhrává ${TEAM_NAME[s.winner]}`) : who, `Vítr ${s.wind > 0 ? '→' : s.wind < 0 ? '←' : '·'} ${Math.abs(s.wind * 10).toFixed(0)}`, ctx.theme);
-        // Ukazatel větru a síly.
-        c.fillStyle = 'rgba(0,0,0,0.25)';
-        c.fillRect(W / 2 - 60, 16, 120, 8);
-        c.fillStyle = '#F8FAFC';
-        c.fillRect(W / 2, 16, s.wind * 60, 8);
-        if (s.phase === 'mireni' && !isAi()) {
-          c.fillStyle = 'rgba(0,0,0,0.3)'; c.fillRect(W / 2 - 100, H - 26, 200, 12);
-          c.fillStyle = power > 0.8 ? herniPaleta.cervena : herniPaleta.zluta; c.fillRect(W / 2 - 100, H - 26, 200 * power, 12);
-          c.fillStyle = 'rgba(0,0,0,0.3)'; c.fillRect(116, 64, 80, 8);
-          c.fillStyle = '#F8FAFC'; c.fillRect(116, 64, (80 * s.fuel) / MOVE_FUEL, 8);
+        const result = s.winner === null ? 'Remíza' : `Vyhrává ${TEAM_NAME[s.winner]}`;
+        drawHeader(c, W, s.phase === 'konec' ? result : who, `Tah ${s.turns + 1}`, ctx.theme);
+        drawWind(c, W / 2, 24, s.wind, ctx.theme.reducedMotion ? 0 : time);
+        if (mine) {
+          c.fillStyle = 'rgba(12,18,30,0.6)'; c.beginPath(); c.roundRect(114, 62, 84, 12, 6); c.fill();
+          c.fillStyle = '#7BE08A'; c.beginPath(); c.roundRect(116, 64, Math.max(4, (80 * s.fuel) / MOVE_FUEL), 8, 4); c.fill();
         }
+        if (s.phase === 'konec') banner(c, W / 2, H * 0.4, result, `Tahů: ${s.turns + 1}`, ease.back(motion.t('konec')), s.winner === null ? '#FFFFFF' : TEAM[s.winner]!);
         for (const b of buttons()) drawButton(c, b, ctx.theme);
       },
     };
   });
 }
 
-let attract: { g: Delostrelci; rng: ReturnType<typeof createRng> } | null = null;
+let attract: { g: Delostrelci; rng: ReturnType<typeof createRng>; motion: ReturnType<typeof createMotion>; fx: ReturnType<typeof createParticles>; view: ReturnType<typeof createView>; last: number; wait: number } | null = null;
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
-  if (!attract || attract.g.state.phase === 'konec' || attract.g.state.turns > 12) attract = { g: createDelostrelci(`ukazka${Math.floor(t)}`, 3, [2, 2, 2]), rng: createRng('ukazka') };
-  const g = attract.g;
-  if (g.state.phase === 'mireni' && g.state.settle++ > 40) {
-    const plan = g.aiPlan(1, attract.rng);
-    g.current().facing = plan.facing; g.current().angle = plan.angle;
-    g.fire(plan.power, 'jablko');
+  if (!attract || attract.g.state.phase === 'konec' || attract.g.state.turns > 12 || t < attract.last) {
+    const g = createDelostrelci(`ukazka${Math.floor(t)}`, 3, [2, 2, 2]), motion = createMotion(), fx = createParticles(createRng('ukazka-fx'), 200);
+    attract = { g, motion, fx, rng: createRng('ukazka'), view: createView(g, motion, fx, false), last: t, wait: 0 };
   }
-  g.step();
+  const { g, view, fx, motion } = attract, dt = Math.max(0, Math.min(0.1, t - attract.last));
+  attract.last = t;
+  motion.tick(dt);
+  if (g.state.phase === 'mireni' && ++attract.wait > 45) {
+    const plan = g.aiPlan(1, attract.rng);
+    attract.wait = 0;
+    g.current().facing = plan.facing; g.current().angle = plan.angle;
+    g.fire(plan.power, plan.weapon);
+  }
+  view.before();
+  view.after(g.step());
+  fx.update();
+  const scale = Math.max(canvas.width / W, canvas.height / H);
   c.save();
-  c.scale(canvas.width / W, canvas.height / H);
-  drawWorld(c, g, t);
-  g.state.hogs.forEach((_, i) => drawHog(c, g, i, t, false));
-  const pr = g.state.projectile;
-  if (pr) { c.fillStyle = '#DC2626'; c.beginPath(); c.arc(pr.x, pr.y, 6, 0, Math.PI * 2); c.fill(); }
+  c.translate((canvas.width - W * scale) / 2, (canvas.height - H * scale) * 0.75);
+  c.scale(scale, scale);
+  view.draw(c, { time: t, dt, alpha: 1, aiming: g.state.phase === 'mireni', power: 0, weapon: 'jablko', preview: false });
   c.restore();
 }
 

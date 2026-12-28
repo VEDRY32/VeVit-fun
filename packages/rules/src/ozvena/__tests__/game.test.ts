@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LEVELS, playSolution } from '../index.js';
+import { createOzvena, LEVELS, playSolution, type Move } from '../index.js';
 
 const SOLUTIONS = [
   'RRR|RRRRRRDDLLLLLL',
@@ -37,5 +37,31 @@ describe('Ozvěna — ozvěny jsou nutné', () => {
       const last = SOLUTIONS[i]!.split('|').pop()!;
       expect(playSolution(i, last)).toBe(false);
     }
+  });
+});
+
+describe('Ozvěna — převinutí a mazání', () => {
+  it('převinutí vrátí přesně stav před tahem, i s ozvěnami', () => {
+    SOLUTIONS.forEach((solution, i) => {
+      const g = createOzvena(i);
+      for (const ch of solution) {
+        if (ch === '|') { g.endLoop(); continue; }
+        const before = JSON.stringify([g.state.player, g.state.tick, g.state.echoes.map((e) => e.pos)]);
+        if (g.act(ch as Move) === 'vyhra') break;
+        expect(g.rewind()).toBe(true);
+        expect(JSON.stringify([g.state.player, g.state.tick, g.state.echoes.map((e) => e.pos)])).toBe(before);
+        g.act(ch as Move);
+      }
+      expect(g.state.won).toBe(true);
+    });
+  });
+
+  it('jde smazat libovolnou ozvěnu a zbylé se přehrají dál', () => {
+    const g = createOzvena(2);
+    for (const ch of 'RR|RRRR|') { if (ch === '|') g.endLoop(); else g.act(ch as Move); }
+    g.removeEcho(0);
+    expect(g.state.echoes).toHaveLength(1);
+    expect(g.state.echoes[0]!.moves).toHaveLength(4);
+    expect(g.state.tick).toBe(0);
   });
 });

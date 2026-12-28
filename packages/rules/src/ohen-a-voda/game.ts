@@ -9,10 +9,10 @@
  */
 
 import { BIT, isHeld, justPressed } from '../input-bits.js';
-import { createBody, stepBody, hitsSolid, type Body, type TileGrid } from '../platform/index.js';
+import { createBody, stepBody, hitsSolid, overlaps, type Body, type TileGrid } from '../platform/index.js';
 import { LEVELS, type LevelSpec } from './levels.js';
 
-export const OHEN_VODA_RULES_VERSION = 1;
+export const OHEN_VODA_RULES_VERSION = 2;
 
 export const TILE = 26;
 export const HERO_W = 16;
@@ -23,6 +23,21 @@ const RUN_MAX = 3.9;
 const FRICTION = 0.76;
 const JUMP_VELOCITY = -9.6;
 const COYOTE_TICKS = 6;
+/** Skok zmáčknutý těsně před dopadem se neztratí. */
+const BUFFER_TICKS = 7;
+/** Puštění skoku rychlost nahoru zkrátí — krátký ťuk je malý skok. */
+const JUMP_CUT = 0.45;
+
+export const CRATE = 22;
+/** Bedna je těžká: dohání rychlost postavy pomalu a po puštění ještě doklouže. */
+const CRATE_GRIP = 0.16;
+const CRATE_SPEED = 2.1;
+const CRATE_DRAG = 0.86;
+
+/** Rychlost brány: celá se vysune asi za třetinu vteřiny. */
+const GATE_SPEED = 1 / 20;
+/** Od jaké části vysunutí se dá pod bránou projít. */
+export const GATE_PASS = 0.7;
 
 export type HeroKind = 'ohen' | 'voda';
 
@@ -31,6 +46,7 @@ export interface Hero {
   body: Body;
   facing: 1 | -1;
   coyote: number;
+  buffer: number;
   /** Stojí postava ve svých dveřích? */
   atDoor: boolean;
   dead: boolean;
@@ -43,6 +59,12 @@ export interface Gem {
   taken: boolean;
 }
 
+/** Bedna; `pushed` říká, že se do ní právě někdo opírá. */
+export interface Crate {
+  body: Body;
+  pushed: boolean;
+}
+
 export interface OhenVodaState {
   level: number;
   width: number;
@@ -51,9 +73,12 @@ export interface OhenVodaState {
   ohen: Hero;
   voda: Hero;
   gems: Gem[];
+  crates: Crate[];
   doors: Record<HeroKind, { x: number; y: number }>;
-  /** Je brána otevřená? Otevírá ji kdokoliv stojící na tlačítku. */
+  /** Drží něco tlačítko? Brána se podle toho vysouvá nebo spouští. */
   gateOpen: boolean;
+  /** Vysunutí brány: 0 zavřená, 1 otevřená. */
+  gate: number;
   moves: number;
   ticks: number;
   score: number;
@@ -88,11 +113,13 @@ export function createOhenVoda(seed: string, startLevel = 0): OhenVodaGame {
     width: 0,
     height: 0,
     rows: [],
-    ohen: { kind: 'ohen', body: createBody(0, 0, HERO_W, HERO_H), facing: 1, coyote: 0, atDoor: false, dead: false },
-    voda: { kind: 'voda', body: createBody(0, 0, HERO_W, HERO_H), facing: -1, coyote: 0, atDoor: false, dead: false },
+    ohen: { kind: 'ohen', body: createBody(0, 0, HERO_W, HERO_H), facing: 1, coyote: 0, buffer: 0, atDoor: false, dead: false },
+    voda: { kind: 'voda', body: createBody(0, 0, HERO_W, HERO_H), facing: -1, coyote: 0, buffer: 0, atDoor: false, dead: false },
     gems: [],
+    crates: [],
     doors: { ohen: { x: 0, y: 0 }, voda: { x: 0, y: 0 } },
     gateOpen: false,
+    gate: 0,
     moves: 0,
     ticks: 0,
     score: 0,
@@ -114,8 +141,7 @@ export function createOhenVoda(seed: string, startLevel = 0): OhenVodaGame {
     solid(tx, ty) {
       const char = charAt(tx, ty);
       if (char === '#' || char === '=') return true;
-      // Brána je pevná, jen dokud nikdo nedrží tlačítko.
-      if (char === 'G') return !state.gateOpen;
+      if (char === 'G') return state.gate < GATE_PASS;
       return false;
     },
   };
@@ -123,6 +149,7 @@ export function createOhenVoda(seed: string, startLevel = 0): OhenVodaGame {
   const placeHero = (hero: Hero, tx: number, ty: number): void => {
     hero.body = createBody(tx * TILE + (TILE - HERO_W) / 2, ty * TILE + TILE - HERO_H, HERO_W, HERO_H);
     hero.coyote = 0;
+    hero.buffer = 0;
     hero.atDoor = false;
     hero.dead = false;
   };
@@ -136,7 +163,9 @@ export function createOhenVoda(seed: string, startLevel = 0): OhenVodaGame {
     state.width = spec.rows[0]?.length ?? 0;
     state.height = spec.rows.length;
     state.gems = [];
+    state.crates = [];
     state.gateOpen = false;
+    state.gate = 0;
     state.levelDone = false;
     state.failed = false;
     state.ticks = 0;
@@ -147,15 +176,15 @@ export function createOhenVoda(seed: string, startLevel = 0): OhenVodaGame {
         else if (char === 'W') placeHero(state.voda, tx, ty);
         else if (char === 'D') state.doors.ohen = { x: tx * TILE, y: ty * TILE };
         else if (char === 'E') state.doors.voda = { x: tx * TILE, y: ty * TILE };
+        else if (char === 'K') state.crates.push({ body: createBody(tx * TILE + (TILE - CRATE) / 2, ty * TILE + TILE - CRATE, CRATE, CRATE), pushed: false });
         else if (char === 'r') state.gems.push({ kind: 'ohen', x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2, taken: false });
         else if (char === 'm') state.gems.push({ kind: 'voda', x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2, taken: false });
       });
     });
   };
 
-  /** Které znaky se dotýkají spodní poloviny postavy. */
-  const charsUnder = (hero: Hero): string[] => {
-    const b = hero.body;
+  /** Které znaky se dotýkají spodní poloviny postavy nebo bedny. */
+  const charsUnder = ({ body: b }: { body: Body }): string[] => {
     const out: string[] = [];
     const top = Math.floor((b.y + b.h * 0.55) / TILE);
     const bottom = Math.floor((b.y + b.h - 1) / TILE);
@@ -171,7 +200,9 @@ export function createOhenVoda(seed: string, startLevel = 0): OhenVodaGame {
     const b = hero.body;
     const left = isHeld(mask, BIT.left);
     const right = isHeld(mask, BIT.right);
-    const jump = justPressed(mask, previous, BIT.up) || justPressed(mask, previous, BIT.a);
+    if (justPressed(mask, previous, BIT.up) || justPressed(mask, previous, BIT.a)) hero.buffer = BUFFER_TICKS;
+    else if (hero.buffer > 0) hero.buffer--;
+    const held = isHeld(mask, BIT.up) || isHeld(mask, BIT.a);
 
     if (left && !right) {
       b.vx = Math.max(-RUN_MAX, b.vx - RUN_ACCEL);
@@ -186,20 +217,83 @@ export function createOhenVoda(seed: string, startLevel = 0): OhenVodaGame {
 
     if (b.onGround) hero.coyote = COYOTE_TICKS;
     else if (hero.coyote > 0) hero.coyote--;
-    if (jump && hero.coyote > 0) {
+    if (hero.buffer > 0 && hero.coyote > 0) {
       b.vy = JUMP_VELOCITY;
       hero.coyote = 0;
+      hero.buffer = 0;
+    } else if (!held && b.vy < JUMP_VELOCITY * JUMP_CUT) {
+      b.vy = JUMP_VELOCITY * JUMP_CUT;
     }
 
+    const bottom = b.y + b.h;
     stepBody(b, grid);
+    for (const crate of state.crates) meetCrate(b, bottom, crate);
   };
 
-  /** Stojí někdo na tlačítku? */
-  const buttonPressed = (): boolean => {
-    for (const hero of [state.ohen, state.voda]) {
-      if (charsUnder(hero).includes('B')) return true;
+  /** Posune bednu vodorovně, dokud nenarazí do zdi, jiné bedny nebo postavy z druhé strany. */
+  const slideCrate = (crate: Crate, dx: number, pusher: Body | null): void => {
+    const b = crate.body;
+    const x = b.x + dx;
+    const blocked = hitsSolid(grid, x, b.y, b.w, b.h)
+      || state.crates.some((o) => o !== crate && overlaps({ ...b, x }, o.body))
+      || [state.ohen.body, state.voda.body].some((h) => h !== pusher && overlaps({ ...b, x }, h) && !overlaps(b, h));
+    if (blocked) b.vx = 0;
+    else b.x = x;
+  };
+
+  /** Postava potkala bednu: shora na ni stoupne, ze strany ji tlačí. */
+  const meetCrate = (b: Body, bottomBefore: number, crate: Crate): void => {
+    const k = crate.body;
+    if (!overlaps(b, k)) return;
+    if (b.vy >= 0 && bottomBefore <= k.y + 1) {
+      b.y = k.y - b.h;
+      b.vy = 0;
+      b.onGround = true;
+      return;
+    }
+    const side = b.x + b.w / 2 < k.x + k.w / 2 ? 1 : -1;
+    // Bedna, která klouže rychleji než postava, jede dál sama.
+    if (b.vx * side > 0 && b.vx * side >= k.vx * side) {
+      crate.pushed = true;
+      k.vx += (Math.min(CRATE_SPEED, Math.abs(b.vx)) * side - k.vx) * CRATE_GRIP;
+      slideCrate(crate, k.vx, b);
+      b.vx = k.vx;
+    }
+    const x = side > 0 ? k.x - b.w : k.x + k.w;
+    if (!hitsSolid(grid, x, b.y, b.w, b.h)) b.x = x;
+  };
+
+  /** Bedny padají, dokluzují a na hlavě postavy se zastaví, nikoho nerozdrtí. */
+  const stepCrates = (): void => {
+    for (const crate of state.crates) {
+      const b = crate.body;
+      if (!crate.pushed) {
+        b.vx *= CRATE_DRAG;
+        if (Math.abs(b.vx) < 0.05) b.vx = 0;
+        else slideCrate(crate, b.vx, null);
+      }
+      crate.pushed = false;
+      const vx = b.vx, y = b.y;
+      b.vx = 0;
+      stepBody(b, grid);
+      b.vx = vx;
+      for (const other of [state.ohen.body, state.voda.body, ...state.crates.filter((o) => o !== crate).map((o) => o.body)]) {
+        if (overlaps(b, other) && y + b.h <= other.y + 1) { b.y = other.y - b.h; b.vy = 0; b.onGround = true; }
+      }
+    }
+  };
+
+  /** Stojí v bráně něco, co by ji nemělo dostat na hlavu? */
+  const gateBusy = (): boolean => [state.ohen, state.voda, ...state.crates].some(({ body: b }) => {
+    for (let ty = Math.floor(b.y / TILE); ty <= Math.floor((b.y + b.h - 0.001) / TILE); ty++) {
+      for (let tx = Math.floor(b.x / TILE); tx <= Math.floor((b.x + b.w - 0.001) / TILE); tx++) if (charAt(tx, ty) === 'G') return true;
     }
     return false;
+  });
+
+  /** Stojí někdo (nebo bedna) na tlačítku? */
+  const buttonPressed = (): boolean => {
+    return [state.ohen, state.voda, ...state.crates].some((thing) => charsUnder(thing).includes('B'));
   };
 
   const atOwnDoor = (hero: Hero): boolean => {
@@ -240,9 +334,12 @@ export function createOhenVoda(seed: string, startLevel = 0): OhenVodaGame {
       }
 
       state.ticks++;
-      // Brána reaguje okamžitě, ještě před pohybem — jinak by postava
-      // v okamžiku sešlápnutí zůstala zaseknutá v zavřené bráně.
+      // Brána jezdí plynule a nesjede, dokud pod ní někdo stojí.
       state.gateOpen = buttonPressed();
+      if (state.gateOpen) state.gate = Math.min(1, state.gate + GATE_SPEED);
+      else if (!gateBusy()) state.gate = Math.max(0, state.gate - GATE_SPEED);
+
+      stepCrates();
 
       controlHero(state.ohen, maskOhen, previousOhen);
       controlHero(state.voda, maskVoda, previousVoda);

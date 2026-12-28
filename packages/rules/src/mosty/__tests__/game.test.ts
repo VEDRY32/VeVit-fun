@@ -24,4 +24,18 @@ describe('Mosty', () => {
     g.cycle(e.a, e.b);
     expect(g.counts[0]).toBe(0);
   });
+
+  it('krok zpět vrátí poslední most a křížení najde překážku', () => {
+    const g = createMosty('zpet', 9, 9, 14);
+    const e = g.puzzle.edges[0]!;
+    g.cycle(e.a, e.b);
+    g.cycle(e.a, e.b);
+    expect(g.counts[0]).toBe(2);
+    expect(g.undo()).toBe(true);
+    expect(g.counts[0]).toBe(1);
+    expect(g.undo()).toBe(true);
+    expect(g.counts[0]).toBe(0);
+    expect(g.undo()).toBe(false);
+    expect(g.blocker(e.a, e.b)).toBe(-1);
+  });
 });

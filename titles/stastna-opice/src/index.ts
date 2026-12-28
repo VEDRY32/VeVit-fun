@@ -1,15 +1,15 @@
 /** Šťastná opice — klikací hlavolam ve čtyřech scénách. */
 
 import {
-  paleta, herniPaleta,
-  createLoop, createSurface, starsFor, roundRect, centerText, withAlpha,
+  backdrop, block, createLoop, createStage, createSurface, ease, herniPaleta, starsFor, centerText,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import {
   createStastnaOpice, SCENE_W, SCENE_H,
-  type OpiceGame, type Backdrop, type Hotspot,
+  SCENES, type OpiceGame, type Hotspot,
 } from '@vevit-games/rules/stastna-opice';
 import { manifest } from './manifest.js';
+import { drawBackdrop, drawHint, drawItem, drawMonkey, drawProp, drawWeather, HIDDEN, MONKEY } from './render.js';
 
 const VIEW_W = 640;
 /** Hlavička, scéna a pod ní batoh — výška musí sednout na všechno tři. */
@@ -17,6 +17,7 @@ const SCENE_TOP = 40;
 const BAG_H = 54;
 const VIEW_H = SCENE_TOP + SCENE_H + BAG_H;
 const BAG_Y = SCENE_TOP + SCENE_H + 6;
+const SLOT = 106;
 
 export { manifest };
 
@@ -42,142 +43,36 @@ const ITEM_LABELS: Record<string, string> = {
   banan: 'Banán',
   'susene-vetve': 'Suché větve',
   pazourek: 'Pazourek',
-  hranice: 'Hranice',
   prkno: 'Prkno',
   liana: 'Liána',
-  'vor-zaklad': 'Rozdělaný vor',
   sitka: 'Síťka',
   klic: 'Klíč',
+  zebrik: 'Žebřík',
+  svicka: 'Svíčka',
+  'zapalena-svicka': 'Hořící svíčka',
+  klicek: 'Klíček',
+  krapnik: 'Krápník',
+  podlozka: 'Podložka',
+  listy: 'Listy',
+  tyce: 'Tyče',
+  musle: 'Mušle',
+  sekyrka: 'Sekyrka',
+  kmen: 'Kmen',
 };
-
-const BACKDROP_COLORS: Record<Backdrop, [string, string]> = {
-  les: ['#0E1A12', '#16301F'],
-  jeskyne: ['#14121A', '#221C2E'],
-  pobrezi: ['#0C1720', '#123043'],
-  domek: ['#171310', '#2A1F18'],
-};
-
-/** Pozadí scény: pruhy a siluety, všechno kreslené, žádné obrázky. */
-function drawBackdrop(ctx: CanvasRenderingContext2D, backdrop: Backdrop, phase: number): void {
-  const [top, bottom] = BACKDROP_COLORS[backdrop];
-  const gradient = ctx.createLinearGradient(0, 0, 0, SCENE_H);
-  gradient.addColorStop(0, top);
-  gradient.addColorStop(1, bottom);
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, SCENE_W, SCENE_H);
-
-  ctx.fillStyle = withAlpha('#ffffff', 0.05);
-  if (backdrop === 'les') {
-    for (let i = 0; i < 7; i++) {
-      const x = 30 + i * 92;
-      ctx.fillRect(x, 60, 14, SCENE_H - 60);
-      ctx.beginPath();
-      ctx.ellipse(x + 7, 60, 46, 26, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (backdrop === 'jeskyne') {
-    for (let i = 0; i < 9; i++) {
-      const x = i * 74;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x + 26, 0);
-      ctx.lineTo(x + 13, 50 + ((i * 37) % 40));
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else if (backdrop === 'pobrezi') {
-    for (let i = 0; i < 4; i++) {
-      const y = SCENE_H - 90 + i * 22;
-      ctx.beginPath();
-      for (let x = 0; x <= SCENE_W; x += 8) {
-        const wave = Math.sin(x * 0.03 + phase * 0.03 + i) * 4;
-        if (x === 0) ctx.moveTo(x, y + wave);
-        else ctx.lineTo(x, y + wave);
-      }
-      ctx.lineTo(SCENE_W, SCENE_H);
-      ctx.lineTo(0, SCENE_H);
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else {
-    ctx.fillRect(0, SCENE_H - 70, SCENE_W, 70);
-    ctx.beginPath();
-    ctx.moveTo(210, 180);
-    ctx.lineTo(320, 110);
-    ctx.lineTo(430, 180);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-
-/** Opice: kruh s ušima a výrazem podle nálady. */
-function drawMonkey(
-  ctx: CanvasRenderingContext2D, x: number, y: number, size: number, mood: number, phase: number,
-): void {
-  const bob = Math.sin(phase * 0.06) * size * 0.03;
-  ctx.fillStyle = herniPaleta.hneda;
-  for (const dx of [-1, 1]) {
-    ctx.beginPath();
-    ctx.arc(x + dx * size * 0.62, y + bob, size * 0.22, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.beginPath();
-  ctx.arc(x, y + bob, size * 0.6, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = withAlpha('#ffffff', 0.85);
-  ctx.beginPath();
-  ctx.ellipse(x, y + bob + size * 0.16, size * 0.42, size * 0.34, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = paleta.noc;
-  for (const dx of [-0.24, 0.24]) {
-    ctx.beginPath();
-    ctx.arc(x + dx * size, y + bob - size * 0.12, size * 0.07, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Ústa: čím lepší nálada, tím širší úsměv.
-  ctx.strokeStyle = paleta.noc;
-  ctx.lineWidth = Math.max(2, size * 0.05);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  const curve = (mood - 0.5) * size * 0.5;
-  ctx.moveTo(x - size * 0.22, y + bob + size * 0.24);
-  ctx.quadraticCurveTo(x, y + bob + size * 0.24 + curve, x + size * 0.22, y + bob + size * 0.24);
-  ctx.stroke();
-}
-
-function drawHotspot(
-  ctx: CanvasRenderingContext2D, spot: Hotspot, focused: boolean, accent: string, phase: number,
-): void {
-  const pulse = 0.35 + 0.25 * Math.abs(Math.sin(phase * 0.05));
-  ctx.strokeStyle = withAlpha(accent, focused ? 0.95 : pulse);
-  ctx.lineWidth = focused ? 3 : 2;
-  ctx.setLineDash(focused ? [] : [6, 5]);
-  roundRect(ctx, spot.x, spot.y, spot.w, spot.h, 8);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  ctx.fillStyle = withAlpha(accent, focused ? 0.18 : 0.07);
-  roundRect(ctx, spot.x, spot.y, spot.w, spot.h, 8);
-  ctx.fill();
-
-  if (focused) {
-    centerText(ctx, spot.label, spot.x + spot.w / 2, spot.y - 12,
-      '600 13px system-ui, sans-serif', accent);
-  }
-}
 
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
   const { width, height } = canvas;
+  const scene = SCENES[0]!;
   const scale = Math.max(width / SCENE_W, height / SCENE_H);
   c.save();
+  c.translate((width - SCENE_W * scale) / 2, (height - SCENE_H * scale) / 2);
   c.scale(scale, scale);
-  drawBackdrop(c, 'les', t * 60);
-  drawMonkey(c, SCENE_W / 2, SCENE_H / 2, 70, 0.5 + Math.sin(t) * 0.4, t * 60);
+  drawBackdrop(c, scene, t, 0);
+  for (const spot of scene.hotspots) drawProp(c, spot, false, 0, t, () => false);
+  const [x, y, size] = MONKEY[scene.name]!;
+  drawMonkey(c, x, y, size * 1.25, 0.6 + Math.sin(t * 0.8) * 0.4, t, Math.max(0, Math.sin(t * 0.8)) > 0.6 ? 1 : 0);
   c.restore();
 }
 
@@ -186,6 +81,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     logicalWidth: VIEW_W, logicalHeight: VIEW_H, letterbox: ctx.theme.background,
   });
   const { input } = ctx;
+  const stage = createStage(ctx, VIEW_W, VIEW_H);
 
   const game: OpiceGame = createStastnaOpice(ctx.seed, ctx.startLevel ?? 0);
   let clicksBefore = 0;
@@ -198,11 +94,37 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   let lastScene = game.state.scene;
   /** Místo vybrané klávesnicí; myš ho jen zvýrazňuje. */
   let focus = 0;
+  /** Výběr je vidět, až když hráč najede myší nebo sáhne na klávesy. */
+  let showFocus = false;
+  /** Věc letící ze scény do batohu. */
+  const flying = new Map<string, { x: number; y: number }>();
+  const bag = (): string[] => game.state.inventory.filter((item) => !HIDDEN.has(item));
+
+  const use = (spot: Hotspot | undefined): void => {
+    const s = game.state;
+    const items = s.inventory.length;
+    const name = game.scenes[s.scene]!.name;
+    const ok = game.click(spot?.id ?? 'mimo');
+    if (!spot) { ctx.audio.play('tick'); return; }
+    if (!ok) { ctx.audio.play('error'); stage.juice.shake(2); return; }
+    const key = `${name}:${spot.id}`;
+    stage.motion.play(key, 0.7);
+    if (spot.id === 'paka') stage.motion.play(`${name}:balvan`, 0.9);
+    const x = spot.x + spot.w / 2, y = SCENE_TOP + spot.y + spot.h / 2;
+    stage.particles.emit({ x, y, count: 14, color: '#FFF3B0', speed: 2.4, life: 30, size: 5, gravity: 0.02, shape: 'kruh', glow: true });
+    if (s.inventory.length > items) {
+      const item = s.inventory[items]!;
+      if (!HIDDEN.has(item)) { flying.set(item, { x, y }); stage.motion.play(`let:${item}`, 0.55, 0.15); }
+    }
+    ctx.audio.play(s.solved ? 'clear' : 'pickup');
+    if (spot.gives || spot.solves) stage.juice.float(x, y - 24, s.solved ? 'Výborně!' : '+50', herniPaleta.zluta, s.solved ? 30 : 20);
+  };
 
   const finish = (): void => {
     if (finished) return;
     finished = true;
     ctx.audio.play('win');
+    stage.celebrate();
     const durationMs = game.state.ticks * (1000 / 60);
     void ctx.scores.submit({
       runId: null, mode: ctx.mode, score: game.state.score, durationMs,
@@ -214,78 +136,82 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     });
   };
 
-  const draw = (): void => {
-    const c = surface.ctx;
+  const draw = (c: CanvasRenderingContext2D): void => {
     const s = game.state;
+    const time = ctx.theme.reducedMotion ? 0 : stage.time;
     const scene = game.scenes[s.scene]!;
-    c.fillStyle = ctx.theme.background;
+    c.fillStyle = '#2A1D12';
     c.fillRect(0, 0, VIEW_W, VIEW_H);
-
-    // Hlavička
-    c.font = '500 13px system-ui, sans-serif';
+    backdrop(c, VIEW_W, SCENE_TOP, { top: '#5A3D22', bottom: '#3A2614', light: '#FFD9A0', vignette: 0 });
+    c.font = '600 15px Inter, system-ui, sans-serif';
     c.textBaseline = 'middle';
     c.textAlign = 'left';
-    c.fillStyle = ctx.theme.textMuted;
-    c.fillText(`Scéna ${s.scene + 1}/${game.scenes.length} · ${scene.name}`, 12, SCENE_TOP / 2);
+    c.fillStyle = '#FFEFD6';
+    c.fillText(`Scéna ${s.scene + 1}/${game.scenes.length} · ${scene.name}`, 14, SCENE_TOP / 2);
     c.textAlign = 'right';
-    c.fillStyle = ctx.theme.text;
-    c.font = '600 18px system-ui, sans-serif';
-    c.fillText(String(s.score), VIEW_W - 12, SCENE_TOP / 2);
+    c.font = '800 19px Inter, system-ui, sans-serif';
+    c.fillText(String(Math.round(stage.motion.to('body', s.score, 9))), VIEW_W - 14, SCENE_TOP / 2);
 
     c.save();
     c.translate(0, SCENE_TOP);
-    drawBackdrop(c, scene.backdrop, s.ticks);
-
-    const spots = game.spots();
-    spots.forEach((spot, i) => {
-      drawHotspot(c, spot, i === focus % Math.max(1, spots.length), ctx.theme.accent, s.ticks);
-    });
-
-    drawMonkey(c, 305, 300, 56, s.mood, s.ticks);
+    c.beginPath(); c.rect(0, 0, SCENE_W, SCENE_H); c.clip();
+    drawBackdrop(c, scene, time, stage.motion.to(`svetlo${s.scene}`, s.solved ? 1 : 0, 4));
+    const has = (id: string): boolean => s.inventory.includes(id) || (id === 'svazano' && s.solved);
+    for (const spot of scene.hotspots) drawProp(c, spot, s.used.includes(spot.id) || (s.solved && !!spot.solves), stage.motion.t(`${scene.name}:${spot.id}`), time, has);
+    const [mx, my, size] = MONKEY[scene.name] ?? [305, 356, 1];
+    // V poslední scéně opice po liáně vyšplhá domů.
+    const climb = s.solved && scene.name === 'Domů' ? ease.inOut(Math.min(1, s.ticks / 100)) : 0;
+    drawMonkey(c, mx + (340 - mx) * Math.min(1, climb * 2), my - climb * 220, size, stage.motion.to('nalada', s.mood, 5), stage.time, s.solved && climb === 0 ? 1 : 0);
+    drawWeather(c, scene, time, ctx.theme.reducedMotion);
+    if (!s.solved) game.spots().forEach((spot, i, all) => drawHint(c, spot, showFocus && i === focus % all.length, i, stage.time));
 
     if (s.messageTicks > 0) {
       const fade = Math.min(1, s.messageTicks / 30);
       c.globalAlpha = fade;
-      c.fillStyle = withAlpha(paleta.noc, 0.82);
-      roundRect(c, 40, 16, SCENE_W - 80, 40, 10);
-      c.fill();
-      centerText(c, s.message, SCENE_W / 2, 36, '500 15px system-ui, sans-serif', paleta.text);
+      c.font = '600 15px Inter, system-ui, sans-serif';
+      const w = Math.min(SCENE_W - 30, c.measureText(s.message).width + 44);
+      c.fillStyle = 'rgba(0,0,0,0.3)'; c.beginPath(); c.roundRect((SCENE_W - w) / 2 + 2, 15, w, 40, 20); c.fill();
+      c.fillStyle = '#FFF8EA'; c.beginPath(); c.roundRect((SCENE_W - w) / 2, 12, w, 40, 20); c.fill();
+      centerText(c, s.message, SCENE_W / 2, 33, '600 15px Inter, system-ui, sans-serif', '#3A2614');
       c.globalAlpha = 1;
     }
     c.restore();
 
     // Batoh
-    c.fillStyle = withAlpha(ctx.theme.text, 0.05);
-    roundRect(c, 12, BAG_Y, VIEW_W - 24, BAG_H - 12, 8);
-    c.fill();
-    c.textAlign = 'left';
-    c.font = '500 12px system-ui, sans-serif';
-    c.fillStyle = ctx.theme.textMuted;
-    c.fillText('Batoh', 22, BAG_Y + 21);
-    if (s.inventory.length === 0) {
-      c.fillStyle = withAlpha(ctx.theme.text, 0.3);
-      c.fillText('zatím prázdný', 76, BAG_Y + 21);
-    }
-    s.inventory.forEach((item, i) => {
-      const x = 76 + i * 108;
-      const held = s.held === item;
-      c.fillStyle = held ? withAlpha(ctx.theme.accent, 0.22) : withAlpha(ctx.theme.text, 0.07);
-      roundRect(c, x, BAG_Y + 9, 100, 24, 6);
-      c.fill();
-      c.fillStyle = held ? ctx.theme.accent : ctx.theme.text;
-      c.font = '500 12px system-ui, sans-serif';
-      c.fillText(ITEM_LABELS[item] ?? item, x + 10, BAG_Y + 21);
+    backdropBag(c);
+    const items = bag();
+    if (items.length === 0) { c.textAlign = 'left'; c.font = '500 13px Inter, system-ui, sans-serif'; c.fillStyle = 'rgba(255,239,214,0.6)'; c.fillText('zatím prázdný', 88, BAG_Y + 21); }
+    items.forEach((item, i) => {
+      const x = 82 + i * SLOT, held = s.held === item;
+      block(c, x, BAG_Y + 2, SLOT - 6, 36, held ? '#C98A3A' : '#7A5230', { radius: 9, depth: 2, shadow: false });
+      const from = flying.get(item), k = ease.inOut(stage.motion.t(`let:${item}`));
+      if (from && k < 1) drawItem(c, item, from.x + (x + 20 - from.x) * k, from.y + (BAG_Y + 20 - from.y) * k - Math.sin(k * Math.PI) * 60, 44 - k * 16);
+      else drawItem(c, item, x + 20, BAG_Y + 20, 28);
+      c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '600 11px Inter, system-ui, sans-serif'; c.fillStyle = '#FFF3DF'; c.fillText(ITEM_LABELS[item] ?? item, x + 38, BAG_Y + 21, SLOT - 48);
     });
+    stage.particles.render(c);
 
     if (s.won) {
-      c.fillStyle = withAlpha(ctx.theme.background, 0.88);
+      c.fillStyle = 'rgba(30,18,8,0.72)';
       c.fillRect(0, 0, VIEW_W, VIEW_H);
-      centerText(c, 'Opice je šťastná!', VIEW_W / 2, VIEW_H / 2 - 10,
-        '600 28px system-ui, sans-serif', ctx.theme.accent);
-      centerText(c, `${s.score} bodů`, VIEW_W / 2, VIEW_H / 2 + 24,
-        '500 16px system-ui, sans-serif', ctx.theme.textMuted);
+      centerText(c, 'Opice je šťastná!', VIEW_W / 2, VIEW_H / 2 - 10, '800 30px Inter, system-ui, sans-serif', '#FFD75E');
+      centerText(c, `${s.score} bodů`, VIEW_W / 2, VIEW_H / 2 + 26, '600 16px Inter, system-ui, sans-serif', '#FFEFD6');
     }
   };
+  const backdropBag = (c: CanvasRenderingContext2D): void => {
+    c.fillStyle = '#3A2614'; c.fillRect(0, SCENE_TOP + SCENE_H, VIEW_W, BAG_H);
+    c.fillStyle = 'rgba(255,217,160,0.25)'; c.fillRect(0, SCENE_TOP + SCENE_H, VIEW_W, 2);
+    c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '700 14px Inter, system-ui, sans-serif'; c.fillStyle = '#FFEFD6'; c.fillText('Batoh', 22, BAG_Y + 21);
+  };
+
+  const spotAt = (x: number, y: number): number => game.spots().findIndex((spot) => x >= spot.x && x <= spot.x + spot.w && y >= spot.y && y <= spot.y + spot.h);
+  const onPointerMove = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') return;
+    const at = surface.toLogical(e.clientX, e.clientY), over = spotAt(at.x, at.y - SCENE_TOP);
+    showFocus = over >= 0;
+    if (over >= 0) focus = over;
+  };
+  surface.canvas.addEventListener('pointermove', onPointerMove);
 
   const onPointerUp = (e: PointerEvent): void => {
     if (game.state.won) return;
@@ -293,9 +219,9 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 
     // Klik do batohu vezme předmět do ruky.
     if (local.y >= BAG_Y) {
-      game.state.inventory.forEach((item, i) => {
-        const x = 76 + i * 108;
-        if (local.x >= x && local.x <= x + 100) {
+      bag().forEach((item, i) => {
+        const x = 82 + i * SLOT;
+        if (local.x >= x && local.x <= x + SLOT - 6) {
           game.hold(game.state.held === item ? null : item);
           ctx.audio.play('tick');
         }
@@ -303,32 +229,25 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       return;
     }
 
-    const sceneY = local.y - SCENE_TOP;
-    for (const spot of game.spots()) {
-      if (local.x < spot.x || local.x > spot.x + spot.w) continue;
-      if (sceneY < spot.y || sceneY > spot.y + spot.h) continue;
-      ctx.audio.play(game.click(spot.id) ? 'pickup' : 'error');
-      return;
-    }
-    ctx.audio.play('tick');
-    game.click('mimo');
+    use(game.spots()[spotAt(local.x, local.y - SCENE_TOP)]);
   };
   surface.canvas.addEventListener('pointerup', onPointerUp);
 
   const loop = createLoop(
     {
       update() {
+        stage.step();
         if (finished) return;
         input.sample();
 
         // Klávesnicová alternativa: šipky vybírají místo, mezerník použije.
         const spots = game.spots();
         if (spots.length > 0) {
-          if (input.pressed('right')) focus = (focus + 1) % spots.length;
-          if (input.pressed('left')) focus = (focus - 1 + spots.length) % spots.length;
+          if (input.pressed('right')) { focus = showFocus ? (focus + 1) % spots.length : 0; showFocus = true; }
+          if (input.pressed('left')) { focus = showFocus ? (focus - 1 + spots.length) % spots.length : spots.length - 1; showFocus = true; }
           if (input.pressed('a')) {
-            const spot = spots[focus % spots.length];
-            if (spot) ctx.audio.play(game.click(spot.id) ? 'pickup' : 'error');
+            showFocus = true;
+            use(spots[focus % spots.length]);
           }
         }
 
@@ -344,6 +263,9 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           clicksBefore = 0;
           lastScene = game.state.scene;
           focus = 0;
+          flying.clear();
+          stage.motion.clear();
+          stage.motion.set('body', lastScore);
           ctx.audio.play('levelUp');
         }
         if (game.state.won) {
@@ -351,10 +273,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           finish();
         }
       },
-      render() {
-        surface.begin();
-        draw();
-      },
+      frozen: stage.juice.frozen,
+      render(_alpha, dt) { stage.frame(surface, dt, draw); },
     },
     { onAutoPause: () => ctx.emit({ type: 'paused' }) },
   );
@@ -369,9 +289,12 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     destroy() {
       loop.stop();
       surface.canvas.removeEventListener('pointerup', onPointerUp);
+      surface.canvas.removeEventListener('pointermove', onPointerMove);
       surface.destroy();
     },
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchHints };
+export const hintAnchor = 'vpravo-dole' as const;
+
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchHints, hintAnchor };

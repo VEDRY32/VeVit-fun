@@ -33,33 +33,53 @@ export interface KvizAnswer<R, V> {
   xp?: XpAward;
 }
 
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+/** `net` = spojení nebo server vypadly, tip má smysl poslat znovu. */
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; net: boolean };
+
+/** Rozehraná hra tak, jak ji zná server. */
+export interface KvizState<R> { score: number; done: boolean; round: R | null; summary?: unknown }
+
+/** Bez odpovědi do téhle doby bereme spojení za ztracené. */
+const TIMEOUT_MS = 12_000;
 
 async function call<T>(url: string, init?: RequestInit): Promise<Result<T>> {
   try {
     const response = await fetch(url, {
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       ...init,
     });
     const body = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
     if (!response.ok || !body) {
-      return { ok: false, error: body?.error ?? 'Server neodpovídá. Zkus to za chvíli.' };
+      return { ok: false, error: body?.error ?? 'Server neodpovídá. Zkus to za chvíli.', net: response.ok || response.status >= 500 || response.status === 429 };
     }
     return { ok: true, data: body };
   } catch {
-    return { ok: false, error: 'Jsi offline nebo server neodpovídá.' };
+    return { ok: false, error: 'Jsi offline nebo server neodpovídá.', net: true };
   }
 }
 
 export function createKvizClient<R, V>(slug: string) {
+  const answer = (sessionId: string, guess: unknown) =>
+    call<KvizAnswer<R, V>>(`/api/kviz/${slug}/answer`, { method: 'POST', body: JSON.stringify({ sessionId, guess }) });
   return {
     start: (mode: KvizMode) =>
       call<KvizStart<R>>(`/api/kviz/${slug}/start`, { method: 'POST', body: JSON.stringify({ mode }) }),
-    answer: (sessionId: string, guess: unknown) =>
-      call<KvizAnswer<R, V>>(`/api/kviz/${slug}/answer`, {
-        method: 'POST', body: JSON.stringify({ sessionId, guess }),
-      }),
+    answer,
+    /**
+     * Pošle tip znovu po výpadku. Nejdřív se zeptá, kde hra na serveru je:
+     * když první pokus dorazil a ztratila se jen odpověď, tip se podruhé
+     * neposílá (počítal by se do dalšího kola) a hra naváže tam, kde je
+     * server. Vyhodnocení ztraceného kola pak chybí (`reveal` je `null`).
+     */
+    async retry(sessionId: string, guess: unknown, untouched: (round: R) => boolean): Promise<Result<KvizAnswer<R, V | null>>> {
+      const state = await call<KvizState<R>>(`/api/kviz/${slug}/session/${sessionId}`);
+      if (!state.ok) return state;
+      const { score, done, round, summary } = state.data;
+      if (!done && round && untouched(round)) return answer(sessionId, guess);
+      return { ok: true, data: { reveal: null, score, done, round, summary } };
+    },
   };
 }
 
@@ -75,7 +95,7 @@ export function rankedNote(start: Pick<KvizStart<unknown>, 'mode' | 'ranked' | '
 }
 
 /** Odpověď posledního tipu převedená na tvar, který zná obrazovka výsledku. */
-export function toSubmission(start: KvizStart<unknown>, last: KvizAnswer<unknown, unknown>): SubmitResponse {
+export function toSubmission(start: KvizStart<unknown>, last: Pick<KvizAnswer<unknown, unknown>, 'rank' | 'xp'>): SubmitResponse {
   return {
     accepted: start.ranked,
     personalBest: false,

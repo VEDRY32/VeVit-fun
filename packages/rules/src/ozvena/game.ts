@@ -8,7 +8,7 @@
  * začátku tahu; dveře se nezavřou, dokud v nich někdo stojí.
  */
 
-export const OZVENA_RULES_VERSION = 1;
+export const OZVENA_RULES_VERSION = 2;
 
 export type Move = 'U' | 'D' | 'L' | 'R' | 'W';
 export interface Level { name: string; rows: string[]; loop: number; echoes: number; hint: string }
@@ -118,6 +118,10 @@ export interface Ozvena {
   /** Smaže poslední ozvěnu a začne smyčku znovu. */
   undoEcho(): void;
   restart(): void;
+  /** Smaže ozvěnu s daným pořadím a začne smyčku znovu. */
+  removeEcho(index: number): void;
+  /** Vrátí poslední tah smyčky: přehraje ji od začátku o krok kratší. */
+  rewind(): boolean;
 }
 
 export function createOzvena(levelIndex: number): Ozvena {
@@ -165,6 +169,18 @@ export function createOzvena(levelIndex: number): Ozvena {
     undoEcho() {
       state.echoes.pop();
       resetLoop();
+    },
+    removeEcho(index) {
+      if (index < 0 || index >= state.echoes.length) return;
+      state.echoes.splice(index, 1);
+      resetLoop();
+    },
+    rewind() {
+      if (state.won || state.moves.length === 0) return false;
+      const moves = state.moves.slice(0, -1);
+      resetLoop();
+      for (const m of moves) game.act(m);
+      return true;
     },
     restart() {
       state.echoes = [];

@@ -47,4 +47,34 @@ describe('Spojovačka', () => {
     g.begin(s0);
     expect(g.extend(blocked)).toBe(false);
   });
+
+  it('při couvání se přetnutá čára obnoví a krok zpět vrátí celý tah', () => {
+    const size = 5;
+    let tried = 0;
+    for (let seed = 0; seed < 20; seed++) {
+      const g = createSpojovacka(`couvani${seed}`, size);
+      const first = g.puzzle.solution[0]!;
+      g.begin(first[0]!);
+      first.slice(1).forEach((c) => g.extend(c));
+      g.end();
+      const whole = [...g.paths[0]!];
+      for (let col = 1; col < g.puzzle.pairs.length; col++) {
+        const start = g.puzzle.pairs[col]![0];
+        const cut = first.slice(1, -1).find((c) => adjacent(size, start, c));
+        if (cut == null) continue;
+        g.begin(start);
+        expect(g.extend(cut)).toBe(true);
+        expect(g.paths[0]!.length).toBeLessThan(whole.length);
+        g.extend(start);
+        expect(g.paths[0]).toEqual(whole);
+        g.extend(cut);
+        g.end();
+        expect(g.undo()).toBe(true);
+        expect(g.paths[0]).toEqual(whole);
+        expect(g.paths[col]).toEqual([]);
+        tried++;
+      }
+    }
+    expect(tried).toBeGreaterThan(3);
+  });
 });

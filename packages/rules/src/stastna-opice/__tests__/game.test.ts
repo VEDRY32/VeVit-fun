@@ -117,3 +117,12 @@ describe('postup scénami', () => {
     expect(pomaly.state.score).toBeLessThan(rychleSkore);
   });
 });
+
+describe('body', () => {
+  it('opakované klikání na místo, které jen něco řekne, body nedává', () => {
+    const index = SCENES.findIndex((s) => s.hotspots.some((h) => h.id === 'mys'));
+    const game = createStastnaOpice('mys', index);
+    for (let i = 0; i < 20; i++) expect(game.click('mys')).toBe(true);
+    expect(game.state.score).toBe(0);
+  });
+});

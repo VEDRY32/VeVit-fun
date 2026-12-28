@@ -26,6 +26,10 @@ export interface SkladnikGame {
   restart(): void;
   solved(): boolean;
   isGoal(i: number): boolean;
+  /** Nejkratší cesta na pole bez posunutí bedny (pole po krocích), nebo null. */
+  route(to: number): number[] | null;
+  /** Bedny, které už z místa nikdo nedostane a nestojí na cíli. */
+  stuck(): number[];
 }
 
 export function createSkladnik(level: number): SkladnikGame {
@@ -76,5 +80,38 @@ export function createSkladnik(level: number): SkladnikGame {
     },
     solved: () => state.boxes.every((b) => goals.has(b)),
     isGoal: (i) => goals.has(i),
+    route(to) {
+      if (map.walls[to] !== false || state.boxes.includes(to)) return null;
+      const from = new Map<number, number>([[state.player, -1]]);
+      const queue = [state.player];
+      for (let q = 0; q < queue.length && !from.has(to); q++) {
+        for (const d of [1, -1, map.width, -map.width]) {
+          const next = queue[q]! + d;
+          if (map.walls[next] !== false || from.has(next) || state.boxes.includes(next)) continue;
+          from.set(next, queue[q]!);
+          queue.push(next);
+        }
+      }
+      if (!from.has(to)) return null;
+      const path: number[] = [];
+      for (let i = to; i !== state.player; i = from.get(i)!) path.unshift(i);
+      return path;
+    },
+    stuck() {
+      const w = map.width;
+      const solid = (i: number): boolean => map.walls[i] !== false;
+      const full = (i: number): boolean => solid(i) || state.boxes.includes(i);
+      const bad = new Set<number>();
+      for (const b of state.boxes) {
+        // Roh ze dvou stěn.
+        if (!goals.has(b) && (solid(b - 1) || solid(b + 1)) && (solid(b - w) || solid(b + w))) bad.add(b);
+        // Čtverec 2×2 z beden a stěn už nejde rozebrat.
+        for (const corner of [b, b - 1, b - w, b - w - 1]) {
+          const four = [corner, corner + 1, corner + w, corner + w + 1];
+          if (four.every(full)) for (const i of four) if (state.boxes.includes(i) && !goals.has(i)) bad.add(i);
+        }
+      }
+      return [...bad];
+    },
   };
 }

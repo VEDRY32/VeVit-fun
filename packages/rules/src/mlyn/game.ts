@@ -6,7 +6,7 @@
  */
 
 import { createRng } from '@vevit-games/engine/core';
-import { bestMove, WIN, type SearchGame } from '../ai/minimax.js';
+import { finish, searchMove, WIN, type SearchGame } from '../ai/minimax.js';
 
 export const MLYN_RULES_VERSION = 1;
 
@@ -117,7 +117,10 @@ export const mlynSearch: SearchGame<MlynState, MlynMove> = {
 export type Level = 'lehka' | 'stredni' | 'tezka';
 const DEPTH: Record<Level, number> = { lehka: 1, stredni: 2, tezka: 4 };
 
-export function aiMove(s: MlynState, level: Level, seed: string): MlynMove | null {
+/** Rozmýšlení po kouskách; hra volá `next()` jednou za krok, obraz tak neškubne. */
+export function* aiThink(s: MlynState, level: Level, seed: string): Generator<void, MlynMove | null> {
   const rng = createRng(`mlyn:${seed}:${s.board.join('')}:${s.hand.join(',')}`);
-  return bestMove(mlynSearch, s, DEPTH[level], rng, level === 'lehka' ? 150 : 1);
+  return yield* searchMove(mlynSearch, s, DEPTH[level], rng, level === 'lehka' ? 150 : 1);
 }
+
+export const aiMove = (s: MlynState, level: Level, seed: string): MlynMove | null => finish(aiThink(s, level, seed));

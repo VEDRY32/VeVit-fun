@@ -8,7 +8,7 @@
 
 import { createRng, type Rng } from '@vevit-games/engine/core';
 
-export const HLEDAC_RULES_VERSION = 2;
+export const HLEDAC_RULES_VERSION = 3;
 
 /** `wrongFlag` vzniká až po prohře: vlajka, pod kterou mina nebyla. */
 export type CellState = 'hidden' | 'revealed' | 'flagged' | 'question' | 'wrongFlag';
@@ -166,6 +166,30 @@ export function createHledacMin(seed: string, config: Partial<HledacConfig> = {}
         if (count === flags) {
           for (const n of hidden) floodFrom(n);
           progress = true;
+        }
+      }
+      if (progress) continue;
+
+      // Teprve když základní pravidla nestačí: má-li jedno číslo všechna svá
+      // skrytá pole i mezi poli druhého, rozdíl prozradí zbytek.
+      const facts: { cells: number[]; mines: number }[] = [];
+      for (const i of revealed) {
+        if (counts[i]! <= 0) continue;
+        const around = neighbours(i);
+        const cells = around.filter((n) => !revealed.has(n) && !flagged.has(n));
+        if (cells.length > 0) facts.push({ cells, mines: counts[i]! - around.filter((n) => flagged.has(n)).length });
+      }
+      outer: for (const small of facts) {
+        for (const big of facts) {
+          if (small === big || small.cells.length >= big.cells.length) continue;
+          if (Math.abs(small.cells[0]! % cfg.width - big.cells[0]! % cfg.width) > 4 || !small.cells.every((n) => big.cells.includes(n))) continue;
+          const rest = big.cells.filter((n) => !small.cells.includes(n));
+          const mines = big.mines - small.mines;
+          if (mines === 0) for (const n of rest) floodFrom(n);
+          else if (mines === rest.length) for (const n of rest) flagged.add(n);
+          else continue;
+          progress = true;
+          break outer;
         }
       }
     }

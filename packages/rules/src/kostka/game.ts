@@ -8,7 +8,7 @@
 import { BIT, justPressed } from '../input-bits.js';
 import { LEVELS, type LevelSpec } from './levels.js';
 
-export const KOSTKA_RULES_VERSION = 1;
+export const KOSTKA_RULES_VERSION = 2;
 
 export type Tile = 'prazdno' | 'pevna' | 'krehka' | 'spinac' | 'most' | 'cil';
 export type Orientation = 'stojici' | 'lezici-x' | 'lezici-y';
@@ -44,6 +44,8 @@ export interface KostkaState {
   won: boolean;
   tick: number;
   previousMask: number;
+  /** Stavy před jednotlivými tahy v úrovni, pro krok zpět. */
+  history: { block: Block; bridgeOn: boolean[]; broken: boolean[] }[];
 }
 
 export interface KostkaGame {
@@ -55,6 +57,8 @@ export interface KostkaGame {
   move(direction: Dir): boolean;
   /** Načte úroveň znovu; počítá se to jako prohra, ne jako nový běh. */
   restartLevel(): void;
+  /** Vrátí poslední tah v úrovni; do celkového skóre se tah počítá dál. */
+  undo(): boolean;
   loadLevel(index: number): void;
   /** Pole obsazená kostkou. */
   blockCells(): Point[];
@@ -95,6 +99,7 @@ export function createKostka(seed: string, startLevel = 0): KostkaGame {
     won: false,
     tick: 0,
     previousMask: 0,
+    history: [],
   };
 
   const index = (x: number, y: number): number => y * state.width + x;
@@ -139,6 +144,7 @@ export function createKostka(seed: string, startLevel = 0): KostkaGame {
     state.fallTicks = 0;
     state.lost = false;
     state.solved = false;
+    state.history = [];
 
     spec.rows.forEach((row, y) => {
       [...row].forEach((char, x) => {
@@ -225,6 +231,7 @@ export function createKostka(seed: string, startLevel = 0): KostkaGame {
 
   const move = (direction: Dir): boolean => {
     if (state.solved || state.lost || state.won || state.fallTicks > 0) return false;
+    state.history.push({ block: { ...state.block }, bridgeOn: [...state.bridgeOn], broken: [...state.broken] });
     state.block = rolled(direction);
     state.moves++;
     state.totalMoves++;
@@ -240,6 +247,20 @@ export function createKostka(seed: string, startLevel = 0): KostkaGame {
     loadLevel(state.level);
   };
 
+  /** Jde vrátit i pád: hráč nemusí skládat celou úroveň znovu. */
+  const undo = (): boolean => {
+    if (state.solved || state.won) return false;
+    const last = state.history.pop();
+    if (!last) return false;
+    state.block = last.block;
+    state.bridgeOn = last.bridgeOn;
+    state.broken = last.broken;
+    state.moves--;
+    state.lost = false;
+    state.fallTicks = 0;
+    return true;
+  };
+
   loadLevel(startLevel);
 
   return {
@@ -251,6 +272,7 @@ export function createKostka(seed: string, startLevel = 0): KostkaGame {
     blockCells,
     move,
     restartLevel,
+    undo,
     loadLevel,
 
     step(mask) {
@@ -258,6 +280,8 @@ export function createKostka(seed: string, startLevel = 0): KostkaGame {
       state.previousMask = mask;
       if (state.won) return;
       state.tick++;
+
+      if (justPressed(mask, previous, BIT.x) && undo()) return;
 
       if (state.fallTicks > 0) {
         if (--state.fallTicks > 0) return;

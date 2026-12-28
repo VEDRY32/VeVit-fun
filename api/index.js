@@ -46172,6 +46172,7 @@ function shapePolygon(shape, cx, cy, r, angle) {
   if (shape === "hvezda") for (let k = 0; k < 10; k++) add(angle + k * Math.PI / 5, k % 2 ? r * 0.55 : r * 1.35);
   return points;
 }
+var mix = (a, b, k) => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * k));
 function drawRound(round) {
   const rng = createRng(round.seed);
   const palette = PALETTES[round.palette];
@@ -46206,8 +46207,15 @@ function drawRound(round) {
   for (const [x, y] of placed) {
     const color = rng.pick(palette.colors);
     const r = radius * rng.range(0.85, 1.1);
-    if (round.shape === "kolecko") fillCircle(raster, x, y, r, color);
-    else fillPolygon(raster, shapePolygon(round.shape, x, y, r, rng.range(0, Math.PI * 2)), color);
+    const angle = round.shape === "kolecko" ? 0 : rng.range(0, Math.PI * 2);
+    const paint = (dx, dy, size, tone) => {
+      if (round.shape === "kolecko") fillCircle(raster, x + dx, y + dy, size, tone);
+      else fillPolygon(raster, shapePolygon(round.shape, x + dx, y + dy, size, angle), tone);
+    };
+    paint(r * 0.2, r * 0.26, r, mix(palette.bg, [0, 0, 0], 0.4));
+    paint(0, 0, r, mix(color, [0, 0, 0], 0.28));
+    paint(-r * 0.05, -r * 0.07, r * 0.86, color);
+    paint(-r * 0.16, -r * 0.2, r * 0.42, mix(color, [255, 255, 255], 0.28));
   }
   return raster;
 }

@@ -12,10 +12,10 @@ export const manifest: GameManifest = {
   modes: [{ id: 'postup', name: { cs: 'Smyčky', en: 'Loops' }, ranked: false, scoring: 'low', unit: 'moves' }],
   players: { min: 1, max: 1, local: false, online: false },
   controls: { keyboard: true, touch: true, gamepad: true, mouse: true },
-  aspect: { width: 720, height: 520 },
+  aspect: { width: 720, height: 580 },
   orientation: 'landscape',
   avgSessionMin: 10,
   difficulty: 3,
-  rulesVersion: 1,
+  rulesVersion: 2,
   levels: { count: 8 },
 };

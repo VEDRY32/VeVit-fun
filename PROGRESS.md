@@ -323,3 +323,9 @@ Zbývá: nasadit migraci 0003 a nastavit `GAMES_SSO_SECRET` na obou stranách
 Zbývá: nasadit podle „Nasazení oprav z 28. 12. 2026“ v `docs/NASAZENI-VERCEL.md`.
 Známý limit: u her, které vyhodnocuje klient, server neověřuje, jestli není čas
 nebo počet tahů podezřele nízký.
+
+### Vlna 2: vzhled 32 her (28. 12. 2026)
+
+- Nové kreslení, pohyb a zvuky 32 her, Kolik jich je kreslí obrázky na serveru (D-030).
+
+Zbývá: vyzkoušet na skutečném telefonu, hlavně plynulost Minigolfu a Náklonu.

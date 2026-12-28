@@ -146,7 +146,7 @@ Pořadí je důležité:
 
 1. Spustit `apps/api/migrations/0007_daily_guesses.sql`. Jen přidá tabulku, staré
    API běží dál. Bez ní nové API denní slovo neobslouží.
-2. Nasadit web a API **najednou**. Šest her má novou `rulesVersion` a denní slovo
+2. Nasadit web a API **najednou**. Řada her má novou `rulesVersion` a denní slovo
    nové rozhraní.
 3. Ověřit denní slovo: tip, obnovení stránky, tip je pořád vidět.
 4. Zazálohovat databázi.

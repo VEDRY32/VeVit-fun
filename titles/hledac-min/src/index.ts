@@ -1,27 +1,18 @@
 /** Hledač min — moderní vyvýšené dlaždice, čísla v paletě ověřené pro barvoslepé. */
 
 import {
-  paleta, herniPaleta,
-  createLoop, createSurface, roundRect, centerText, withAlpha, shade,
+  backdrop, block, createLoop, createStage, createSurface, ease, herniPaleta, roundRect, withAlpha,
   type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createHledacMin, DIFFICULTIES, type HledacConfig } from '@vevit-games/rules/hledac-min';
 import { manifest } from './manifest.js';
+import { drawBoard, drawDug, drawFlag, drawMine, drawNumber, drawQuestion, drawTile, toneOf } from './render.js';
 
 const VIEW_W = 620;
 const VIEW_H = 640;
 const HEADER = 56;
 /** Jak dlouho podržet prst, než položí vlajku (kroky po 1/60 s). */
 const LONG_PRESS = 21;
-
-/**
- * Barvy čísel. Nejsou jen odstíny jedné škály — sousední hodnoty se liší
- * i světlostí, takže jsou rozlišitelné i při poruše barvocitu.
- */
-const NUMBER_COLORS = [
-  '', herniPaleta.indigo, herniPaleta.zelena, herniPaleta.oranzova, herniPaleta.fialova,
-  herniPaleta.ruzova, herniPaleta.tyrkys, paleta.text, paleta.textTlumeny,
-];
 
 const CONFIGS: Record<string, Partial<HledacConfig>> = {
   zacatecnik: DIFFICULTIES.zacatecnik,
@@ -61,44 +52,16 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
   const { width, height } = canvas;
-  c.fillStyle = paleta.noc;
-  c.fillRect(0, 0, width, height);
-
-  const cols = 9;
-  const rows = 6;
-  const cell = Math.min(width / (cols + 1), height / (rows + 1));
-  const originX = (width - cols * cell) / 2;
-  const originY = (height - rows * cell) / 2;
-
-  // Odkrývání se rozlévá od středu — deterministicky, podle vzdálenosti.
-  const wave = (t * 2.2) % 9;
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      const distance = Math.hypot(x - cols / 2, y - rows / 2);
-      const revealed = distance < wave;
-      const px = originX + x * cell + 1.5;
-      const py = originY + y * cell + 1.5;
-      const dim = cell - 3;
-
-      if (revealed) {
-        c.fillStyle = paleta.pult;
-        roundRect(c, px, py, dim, dim, 3);
-        c.fill();
-        const noise = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
-        const number = noise < 0.45 ? 0 : Math.min(4, Math.ceil(noise * 4));
-        if (number > 0) {
-          centerText(
-            c, String(number), px + dim / 2, py + dim / 2,
-            `600 ${Math.round(cell * 0.5)}px system-ui, sans-serif`,
-            NUMBER_COLORS[number]!,
-          );
-        }
-      } else {
-        c.fillStyle = paleta.linka;
-        roundRect(c, px, py, dim, dim, 3);
-        c.fill();
-      }
-    }
+  backdrop(c, width, height, { top: '#22364A', bottom: '#0C141E', light: '#9FD0FF', pattern: 'tecky', cell: 26 });
+  const cols = 10, rows = 6, cell = Math.min(width / (cols + 0.6), height / (rows + 0.6)), ox = (width - cols * cell) / 2, oy = (height - rows * cell) / 2;
+  drawBoard(c, ox, oy, cols * cell, rows * cell);
+  // Skutečné počty kolem pevně rozmístěných min; odkrývá se od středu ve vlně.
+  const mines = [2, 7, 13, 28, 39, 41, 46, 50, 58], wave = Math.min(7.5, (t * 2.2) % 11);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const px = ox + x * cell, py = oy + y * cell, i = y * cols + x, mine = mines.includes(i), k = Math.max(0, Math.min(1, (wave - Math.hypot(x - 4.6, y - 2.6)) * 1.6));
+    const count = mines.filter((m) => m !== i && Math.abs((m % cols) - x) <= 1 && Math.abs(Math.floor(m / cols) - y) <= 1).length;
+    drawDug(c, px, py, cell); if (!mine) drawNumber(c, count, px, py, cell);
+    if (mine || k < 1) { c.save(); if (!mine) { c.globalAlpha = 1 - k; c.translate(px + cell / 2, py + cell / 2 - k * cell * 0.3); c.scale(1 - k * 0.3, 1 - k * 0.3); c.translate(-px - cell / 2, -py - cell / 2); } drawTile(c, px, py, cell, 0, toneOf(x, y)); c.restore(); if (mine && k > 0) drawFlag(c, px, py, cell, k, t); }
   }
 }
 
@@ -107,11 +70,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     logicalWidth: VIEW_W, logicalHeight: VIEW_H, letterbox: ctx.theme.background,
   });
   const { input } = ctx;
+  const stage = createStage(ctx, VIEW_W, VIEW_H);
   const config = CONFIGS[ctx.mode] ?? DIFFICULTIES.zacatecnik;
 
   const makeGame = () => createHledacMin(ctx.seed, config);
   let game = makeGame();
   let finished = false;
+  let overTicks = 0;
 
   // Dotykový režim: přepínač určuje, jestli tap odkrývá, nebo dává vlajku.
   let flagMode = false;
@@ -129,8 +94,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   } | null = null;
 
   const cell = Math.min(
-    (VIEW_W - 24) / game.config.width,
-    (VIEW_H - HEADER - 24) / game.config.height,
+    (VIEW_W - 36) / game.config.width,
+    (VIEW_H - HEADER - 36) / game.config.height,
   );
   const boardW = cell * game.config.width;
   const boardH = cell * game.config.height;
@@ -148,6 +113,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     if (finished) return;
     finished = true;
     ctx.audio.play(game.state.won ? 'win' : 'lose');
+    if (game.state.won) stage.celebrate();
     const durationMs = game.elapsedMs();
     if (game.state.won) {
       void ctx.scores.submit({
@@ -160,77 +126,62 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     }
   };
 
-  const drawCells = (x0: number, y0: number, x1: number, y1: number): void => {
-    const c = surface.ctx;
-    for (let y = y0; y < y1; y++) {
-      for (let x = x0; x < x1; x++) {
-        const index = game.index(x, y);
-        const state = game.state.cells[index]!;
-        const px = originX + x * cell;
-        const py = originY + y * cell;
-        const inset = 1;
+  /** Čas, kdy se změna pole ukáže; odkrývání se šíří od místa kliknutí. */
+  const total = game.config.width * game.config.height;
+  const shown = game.state.cells.slice();
+  const changedAt = new Float64Array(total).fill(-9);
+  const boomed = new Set<number>();
+  let source = 0;
+  let hover = -1;
 
-        if (state === 'revealed') {
-          c.fillStyle = game.state.explodedAt === index ? herniPaleta.cervena : shade(ctx.theme.background, 0.06);
-          roundRect(c, px + inset, py + inset, cell - inset * 2, cell - inset * 2, 3);
-          c.fill();
+  /** Porovná pole se stavem na obraze a novým změnám naplánuje animaci. */
+  const sync = (): void => {
+    const { cells, explodedAt, counts } = game.state;
+    const sx = source % game.config.width, sy = Math.floor(source / game.config.width);
+    let opened = 0;
+    for (let i = 0; i < total; i++) {
+      if (cells[i] === shown[i]) continue;
+      const far = Math.hypot((i % game.config.width) - sx, Math.floor(i / game.config.width) - sy);
+      const flag = cells[i] === 'flagged' || cells[i] === 'hidden' || cells[i] === 'question';
+      changedAt[i] = stage.time + (flag || ctx.theme.reducedMotion ? 0 : counts[i] === -1 ? 0.25 + far * 0.09 : far * 0.028);
+      if (explodedAt === i) changedAt[i] = stage.time;
+      if (cells[i] === 'revealed') opened++;
+      shown[i] = cells[i]!;
+    }
+    if (explodedAt === null && opened > 6) ctx.audio.play('whoosh', 1.3);
+  };
 
-          const count = game.state.counts[index]!;
-          if (count === -1) {
-            // Mina, na které hra skončila, sedí na červeném poli; ostatní
-            // se dokreslují po prohře, proto musí být vidět i na tmavém.
-            c.fillStyle = game.state.explodedAt === index ? ctx.theme.background : herniPaleta.cervena;
-            c.beginPath();
-            c.arc(px + cell / 2, py + cell / 2, cell * 0.26, 0, Math.PI * 2);
-            c.fill();
-          } else if (count > 0) {
-            centerText(
-              c, String(count), px + cell / 2, py + cell / 2,
-              `600 ${Math.round(cell * 0.52)}px system-ui, sans-serif`,
-              NUMBER_COLORS[count] ?? ctx.theme.text,
-            );
+  const drawCells = (c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number): void => {
+    const cursor = showCursor ? game.index(cursorX, cursorY) : hover;
+    // Při najetí na číslo se prosvítí skrytá pole kolem něj.
+    const near = cursor >= 0 && game.state.cells[cursor] === 'revealed' && game.state.counts[cursor]! > 0 ? game.neighbours(cursor) : [];
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = game.index(x, y), state = game.state.cells[i]!, px = originX + x * cell, py = originY + y * cell;
+      const age = stage.time - changedAt[i]!, count = game.state.counts[i]!, open = state === 'revealed';
+      if (open) {
+        drawDug(c, px, py, cell, game.state.explodedAt === i && age > 0);
+        if (count === -1) {
+          drawMine(c, px, py, cell, age < 0 ? 0 : 1 + 0.4 * ease.pulse(Math.min(1, age * 4)));
+          if (age >= 0 && age < 1 && !boomed.has(i)) {
+            boomed.add(i);
+            stage.particles.emit({ x: px + cell / 2, y: py + cell / 2, count: game.state.explodedAt === i ? 46 : 12, color: i % 2 ? '#FFB347' : '#FF6A3D', speed: game.state.explodedAt === i ? 5 : 2.4, life: 34, size: cell * 0.16, gravity: 0.05, shape: 'kruh', glow: true });
           }
-        } else {
-          // Vyvýšená dlaždice: světlá hrana nahoře, tmavá dole.
-          c.fillStyle = ctx.theme.surface;
-          roundRect(c, px + inset, py + inset, cell - inset * 2, cell - inset * 2, 3);
-          c.fill();
-          c.strokeStyle = withAlpha('#ffffff', 0.12);
-          c.lineWidth = 1;
-          c.beginPath();
-          c.moveTo(px + inset + 1, py + cell - inset - 1);
-          c.lineTo(px + inset + 1, py + inset + 1);
-          c.lineTo(px + cell - inset - 1, py + inset + 1);
-          c.stroke();
-
-          if (state === 'flagged') {
-            centerText(c, '⚑', px + cell / 2, py + cell / 2,
-              `600 ${Math.round(cell * 0.5)}px system-ui, sans-serif`, herniPaleta.cervena);
-          } else if (state === 'wrongFlag') {
-            // Vlajka vedle: po prohře se přeškrtne, ať je chyba vidět.
-            centerText(c, '⚑', px + cell / 2, py + cell / 2,
-              `600 ${Math.round(cell * 0.5)}px system-ui, sans-serif`, ctx.theme.textMuted);
-            c.strokeStyle = herniPaleta.cervena;
-            c.lineWidth = 2;
-            c.beginPath();
-            c.moveTo(px + cell * 0.25, py + cell * 0.25);
-            c.lineTo(px + cell * 0.75, py + cell * 0.75);
-            c.moveTo(px + cell * 0.75, py + cell * 0.25);
-            c.lineTo(px + cell * 0.25, py + cell * 0.75);
-            c.stroke();
-          } else if (state === 'question') {
-            centerText(c, '?', px + cell / 2, py + cell / 2,
-              `600 ${Math.round(cell * 0.5)}px system-ui, sans-serif`, ctx.theme.textMuted);
-          }
+        } else drawNumber(c, count, px, py, cell);
+        if (age < 0.22) {
+          const k = Math.max(0, age / 0.22);
+          c.save(); c.globalAlpha *= 1 - k; c.translate(px + cell / 2, py + cell / 2 - k * cell * 0.35); c.scale(1 - k * 0.35, 1 - k * 0.35); c.translate(-px - cell / 2, -py - cell / 2); drawTile(c, px, py, cell, 0, toneOf(x, y)); c.restore();
         }
+      } else {
+        drawTile(c, px, py, cell, game.state.over ? 0 : i === hover ? 1 : near.includes(i) ? 0.9 : 0, toneOf(x, y));
+        if (state === 'flagged' || state === 'wrongFlag') drawFlag(c, px, py, cell, state === 'wrongFlag' ? 1 : Math.min(1, Math.max(0, age / 0.32)), ctx.theme.reducedMotion ? 0 : stage.time, state === 'wrongFlag');
+        else if (state === 'question') drawQuestion(c, px, py, cell);
       }
     }
   };
 
   /** Lupa nad prstem: na expertu má pole na telefonu jen pár milimetrů. */
-  const drawLoupe = (): void => {
+  const drawLoupe = (c: CanvasRenderingContext2D): void => {
     if (!press?.cell || press.held) return;
-    const c = surface.ctx;
     const { x, y } = press.cell;
     const cssCell = (cell * surface.canvas.getBoundingClientRect().width) / VIEW_W;
     if (cssCell >= 30) return;
@@ -254,7 +205,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     c.scale(zoom, zoom);
     c.translate(-(originX + (x + 0.5) * cell), -(originY + (y + 0.5) * cell));
     drawCells(
-      Math.max(0, x - 2), Math.max(0, y - 2),
+      c, Math.max(0, x - 2), Math.max(0, y - 2),
       Math.min(game.config.width, x + 3), Math.min(game.config.height, y + 3),
     );
     c.strokeStyle = ctx.theme.accent;
@@ -269,36 +220,44 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     c.restore();
   };
 
-  const draw = (): void => {
-    const c = surface.ctx;
-    c.fillStyle = ctx.theme.background;
-    c.fillRect(0, 0, VIEW_W, VIEW_H);
+  const draw = (c: CanvasRenderingContext2D): void => {
+    sync();
+    backdrop(c, VIEW_W, VIEW_H, { top: '#22364A', bottom: '#0C141E', light: '#9FD0FF', pattern: 'tecky', cell: 26 });
 
-    // Hlavička: zbývající miny, čas, přepínač vlajky.
+    // Hlavička: zbývající miny, čas a tlačítko režimu.
     const remaining = game.config.mines - game.state.flagsUsed;
-    c.font = '600 20px system-ui, sans-serif';
-    c.textAlign = 'left';
+    for (const x of [14, VIEW_W - 124]) { c.fillStyle = 'rgba(4,8,14,0.6)'; roundRect(c, x, 11, 110, 34, 9); c.fill(); }
+    drawFlag(c, 20, 11, 34, 1, 0);
     c.textBaseline = 'middle';
-    c.fillStyle = ctx.theme.text;
-    c.fillText(`⚑ ${remaining}`, 20, HEADER / 2);
+    c.font = '700 20px Inter, system-ui, sans-serif';
+    c.textAlign = 'left'; c.fillStyle = remaining < 0 ? herniPaleta.cervena : '#F1F5F9'; c.fillText(String(remaining), 60, HEADER / 2 + 1);
+    c.textAlign = 'right'; c.fillStyle = '#F1F5F9'; c.fillText(`${(game.elapsedMs() / 1000).toFixed(1)} s`, VIEW_W - 26, HEADER / 2 + 1);
+    block(c, VIEW_W / 2 - 88, 11, 176, 31, flagMode ? '#B4304A' : '#3E5A78', { radius: 9, depth: 3 });
+    c.textAlign = 'center'; c.font = '600 13px Inter, system-ui, sans-serif'; c.fillStyle = '#FFFFFF';
+    c.fillText(flagMode ? '⚑ Klik pokládá vlajku' : 'Klik odkrývá', VIEW_W / 2, HEADER / 2);
 
-    c.textAlign = 'right';
-    c.fillText(`${(game.elapsedMs() / 1000).toFixed(1)} s`, VIEW_W - 20, HEADER / 2);
+    drawBoard(c, originX, originY, boardW, boardH);
+    drawCells(c, 0, 0, game.config.width, game.config.height);
+    if (showCursor) { c.strokeStyle = herniPaleta.zluta; c.lineWidth = 2.5; roundRect(c, originX + cursorX * cell + 1, originY + cursorY * cell + 1, cell - 2, cell - 2, cell * 0.14); c.stroke(); }
+    // Držení prstu: prstenec ukazuje, kdy se položí vlajka.
+    if (press?.cell && !press.held && !press.moved && press.ticks > 5) { const r = cell * 0.62; c.strokeStyle = withAlpha(herniPaleta.cervena, 0.95); c.lineWidth = 4; c.beginPath(); c.arc(originX + (press.cell.x + 0.5) * cell, originY + (press.cell.y + 0.5) * cell, r, -Math.PI / 2, -Math.PI / 2 + (press.ticks / LONG_PRESS) * Math.PI * 2); c.stroke(); }
+    stage.particles.render(c);
+    drawLoupe(c);
+  };
 
-    c.textAlign = 'center';
-    c.font = '500 13px system-ui, sans-serif';
-    c.fillStyle = flagMode ? ctx.theme.accent : ctx.theme.textMuted;
-    c.fillText(flagMode ? 'režim vlajky' : 'režim odkrývání', VIEW_W / 2, HEADER / 2);
-
-    drawCells(0, 0, game.config.width, game.config.height);
-
-    if (showCursor) {
-      c.strokeStyle = ctx.theme.accent;
-      c.lineWidth = 2;
-      roundRect(c, originX + cursorX * cell, originY + cursorY * cell, cell, cell, 3);
-      c.stroke();
-    }
-    drawLoupe();
+  /** Odkrytí nebo dokrytí okolí čísla se zvukem a otřesem při výbuchu. */
+  const dig = (x: number, y: number): void => {
+    source = game.index(x, y);
+    const before = game.state.revealedCount;
+    if (game.state.cells[source] === 'revealed') game.chord(x, y);
+    else game.reveal(x, y);
+    if (game.state.explodedAt !== null) { source = game.state.explodedAt; stage.juice.shake(9); ctx.audio.play('explode'); }
+    else ctx.audio.play(game.state.revealedCount > before ? 'click' : 'tick');
+  };
+  const flag = (x: number, y: number): void => {
+    const was = game.state.flagsUsed;
+    game.toggleFlag(x, y);
+    ctx.audio.play(game.state.flagsUsed > was ? 'place' : 'tick');
   };
 
   const onPointerDown = (e: PointerEvent): void => {
@@ -307,6 +266,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     press = { id: e.pointerId, start, cell: toCell(start.x, start.y), ticks: 0, moved: false, held: false };
   };
   const onPointerMove = (e: PointerEvent): void => {
+    if (e.pointerType === 'mouse') { const at = surface.toLogical(e.clientX, e.clientY), over = toCell(at.x, at.y); hover = over ? game.index(over.x, over.y) : -1; }
     if (press?.id !== e.pointerId) return;
     const local = surface.toLogical(e.clientX, e.clientY);
     // Prst se při držení vždycky trochu chvěje; to ještě není posun.
@@ -342,15 +302,11 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 
     const rightClick = e.button === 2;
     if (rightClick || flagMode) {
-      game.toggleFlag(target.x, target.y);
-      ctx.audio.play('tick');
+      flag(target.x, target.y);
       return;
     }
 
-    const index = game.index(target.x, target.y);
-    if (game.state.cells[index] === 'revealed') game.chord(target.x, target.y);
-    else game.reveal(target.x, target.y);
-    ctx.audio.play(game.state.over && !game.state.won ? 'hit' : 'click');
+    dig(target.x, target.y);
   };
 
   const onContextMenu = (e: Event): void => e.preventDefault();
@@ -363,6 +319,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   const loop = createLoop(
     {
       update() {
+        stage.step();
         if (finished) return;
         input.sample();
         game.tick();
@@ -370,8 +327,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (input.pressed('y')) flagMode = !flagMode;
         if (press?.cell && !press.held && !press.moved && !flagMode && ++press.ticks >= LONG_PRESS) {
           press.held = true;
-          game.toggleFlag(press.cell.x, press.cell.y);
-          ctx.audio.play('tick');
+          flag(press.cell.x, press.cell.y);
+          if (!ctx.theme.reducedMotion) navigator.vibrate?.(18);
         }
 
         // Ovládání klávesnicí — plnohodnotná alternativa k myši.
@@ -380,22 +337,17 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (input.pressed('up')) { cursorY = Math.max(0, cursorY - 1); showCursor = true; }
         if (input.pressed('down')) { cursorY = Math.min(game.config.height - 1, cursorY + 1); showCursor = true; }
         if (input.pressed('a')) {
-          const index = game.index(cursorX, cursorY);
-          if (game.state.cells[index] === 'revealed') game.chord(cursorX, cursorY);
-          else game.reveal(cursorX, cursorY);
-          ctx.audio.play('click');
+          dig(cursorX, cursorY);
         }
         if (input.pressed('b')) {
-          game.toggleFlag(cursorX, cursorY);
-          ctx.audio.play('tick');
+          flag(cursorX, cursorY);
         }
 
-        if (game.state.over) finish();
+        // Chvíli počkat, ať je vidět vlna výbuchů nebo poslední odkrytí.
+        if (game.state.over && ++overTicks > (game.state.won ? 25 : 80)) finish();
       },
-      render() {
-        surface.begin();
-        draw();
-      },
+      frozen: stage.juice.frozen,
+      render(_alpha, dt) { stage.frame(surface, dt, draw); },
     },
     { onAutoPause: () => ctx.emit({ type: 'paused' }) },
   );

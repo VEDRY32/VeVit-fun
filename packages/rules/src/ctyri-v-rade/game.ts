@@ -48,6 +48,8 @@ export interface CtyriGame {
   legalMoves(): number[];
   /** Tah, který by zahrála AI dané obtížnosti. */
   aiMove(difficulty: Difficulty): number;
+  /** Totéž po kouskách: `next()` jednou za krok, obraz se při rozmýšlení nezadrhne. */
+  aiThink(difficulty: Difficulty): Generator<void, number>;
   undo(): boolean;
   reset(): void;
 }
@@ -92,6 +94,18 @@ function findWin(board: CtyriCell[][], col: number, row: number): { col: number;
   return null;
 }
 
+/** Totéž bez skládání seznamu — hledání se na to ptá statisíckrát. */
+function wins(board: CtyriCell[][], col: number, row: number): boolean {
+  const player = board[col]![row]!;
+  for (const [dc, dr] of DIRECTIONS) {
+    let n = 1;
+    for (let c = col + dc, r = row + dr; board[c]?.[r] === player; c += dc, r += dr) n++;
+    for (let c = col - dc, r = row - dr; board[c]?.[r] === player; c -= dc, r -= dr) n++;
+    if (n >= WIN_LENGTH) return true;
+  }
+  return false;
+}
+
 /**
  * Hodnocení pozice.
  *
@@ -109,10 +123,8 @@ function evaluate(board: CtyriCell[][], me: CtyriPlayer): number {
     else if (board[center]![row] === other) score -= 6;
   }
 
-  const windowScore = (cells: CtyriCell[]): number => {
-    const mine = cells.filter((c) => c === me).length;
-    const theirs = cells.filter((c) => c === other).length;
-    const empty = cells.filter((c) => c === 0).length;
+  const windowScore = (mine: number, theirs: number): number => {
+    const empty = WIN_LENGTH - mine - theirs;
     if (mine > 0 && theirs > 0) return 0;
     if (mine === 3 && empty === 1) return 60;
     if (mine === 2 && empty === 2) return 12;
@@ -127,9 +139,13 @@ function evaluate(board: CtyriCell[][], me: CtyriPlayer): number {
         const endCol = col + dc * (WIN_LENGTH - 1);
         const endRow = row + dr * (WIN_LENGTH - 1);
         if (endCol < 0 || endCol >= CTYRI_COLS || endRow < 0 || endRow >= CTYRI_ROWS) continue;
-        const cells: CtyriCell[] = [];
-        for (let i = 0; i < WIN_LENGTH; i++) cells.push(board[col + dc * i]![row + dr * i]!);
-        score += windowScore(cells);
+        let mine = 0, theirs = 0;
+        for (let i = 0; i < WIN_LENGTH; i++) {
+          const cell = board[col + dc * i]![row + dr * i]!;
+          if (cell === me) mine++;
+          else if (cell === other) theirs++;
+        }
+        score += windowScore(mine, theirs);
       }
     }
   }
@@ -160,7 +176,7 @@ function minimax(
   for (const col of moves) {
     const row = heightOf(board, col);
     board[col]![row] = player;
-    const win = findWin(board, col, row);
+    const win = wins(board, col, row);
     board[col]![row] = 0;
     if (win) {
       // Bližší výhra je lepší než vzdálená — proto se odečítá hloubka.
@@ -243,6 +259,11 @@ export function createCtyriVRade(seed: string): CtyriGame {
       Array.from({ length: CTYRI_COLS }, (_, col) => col).filter((col) => heightOf(state.board, col) < CTYRI_ROWS),
 
     aiMove(difficulty) {
+      const steps = game.aiThink(difficulty);
+      for (;;) { const r = steps.next(); if (r.done) return r.value; }
+    },
+
+    *aiThink(difficulty) {
       const moves = game.legalMoves();
       if (moves.length === 0) return -1;
 
@@ -253,7 +274,28 @@ export function createCtyriVRade(seed: string): CtyriGame {
         if (Math.abs(immediate.score) < 100_000) return rng.pick(moves);
       }
 
-      return minimax(state.board, DEPTH[difficulty], -Infinity, Infinity, true, state.current).col;
+      // Deska se počítá na kopii: hráč mezitím může vzít tah zpět.
+      const board = state.board.map((column) => [...column]);
+      const me = state.current;
+      const order = SEARCH_ORDER.filter((col) => heightOf(board, col) < CTYRI_ROWS);
+      for (const col of order) {
+        const row = heightOf(board, col);
+        board[col]![row] = me;
+        const win = wins(board, col, row);
+        board[col]![row] = 0;
+        if (win) return col;
+      }
+      let best = -Infinity;
+      let bestCol = order[0]!;
+      for (const col of order) {
+        const row = heightOf(board, col);
+        board[col]![row] = me;
+        const { score } = minimax(board, DEPTH[difficulty] - 1, best, Infinity, false, me);
+        board[col]![row] = 0;
+        if (score > best) { best = score; bestCol = col; }
+        yield;
+      }
+      return bestCol;
     },
 
     undo() {

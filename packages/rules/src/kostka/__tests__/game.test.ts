@@ -209,3 +209,21 @@ describe('rychlý řešič', () => {
     }
   });
 });
+
+describe('krok zpět', () => {
+  it('vrátí kvádr, mosty i pád, ale celkové tahy nechá', () => {
+    const game = createKostka('zpet');
+    const start = { ...game.state.block };
+    expect(game.undo()).toBe(false);
+    let moved = 0;
+    for (const dir of ['left', 'left', 'left', 'left'] as const) { if (!game.move(dir)) break; moved++; }
+    expect(game.state.lost).toBe(true);
+    expect(game.undo()).toBe(true);
+    expect(game.state.lost).toBe(false);
+    expect(game.state.fallTicks).toBe(0);
+    while (game.undo()) { /* až na začátek */ }
+    expect(game.state.block).toEqual(start);
+    expect(game.state.moves).toBe(0);
+    expect(game.state.totalMoves).toBe(moved);
+  });
+});

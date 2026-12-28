@@ -27,6 +27,8 @@ export * from './render/draw.js';
 export * from './render/juice.js';
 export * from './render/interpolace.js';
 export * from './render/svetlo.js';
+export * from './render/sada.js';
+export * from './stage.js';
 export * from './render/cards.js';
 export * from './render3d/index.js';
 

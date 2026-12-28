@@ -1,11 +1,12 @@
 /** Paprsek — klik na zrcadlo ho otočí. */
 
 import {
-  mountCanvasGame, drawHeader, starsFor, herniPaleta, paleta, withAlpha,
+  createMotion, createParticles, drawHeader, ease, herniPaleta, mountCanvasGame, starsFor,
   type GameContext, type GameInstance, type GameModule,
 } from '@vevit-games/engine';
-import { createPaprsek, trace, PAPRSEK_LEVELS, DX, DY, type PaprsekGame } from '@vevit-games/rules/paprsek';
+import { createPaprsek, trace, PAPRSEK_LEVELS, type BeamSegment, type PaprsekGame } from '@vevit-games/rules/paprsek';
 import { manifest } from './manifest.js';
+import { drawLevel, drawRoom } from './render.js';
 
 export { manifest };
 
@@ -22,95 +23,20 @@ export const touchHints = [
   { action: 'pointer', keys: 'ťukni', label: 'na zrcadlo = otočit' },
 ];
 
-function drawLevel(c: CanvasRenderingContext2D, g: PaprsekGame, time: number): void {
-  const { size, cells } = g.level;
-  const cell = BOARD / size;
-  c.fillStyle = '#101218';
-  c.beginPath();
-  c.roundRect(BX - 4, BY - 4, BOARD + 8, BOARD + 8, 12);
-  c.fill();
-  c.strokeStyle = 'rgba(238,242,255,0.06)';
-  c.lineWidth = 1;
-  for (let k = 1; k < size; k++) {
-    c.beginPath();
-    c.moveTo(BX + k * cell, BY); c.lineTo(BX + k * cell, BY + BOARD);
-    c.moveTo(BX, BY + k * cell); c.lineTo(BX + BOARD, BY + k * cell);
-    c.stroke();
-  }
-  const { segments, lit } = trace(g.level);
+function banner(c: CanvasRenderingContext2D, text: string, y: number, k: number, color: string): void {
   c.save();
-  c.globalCompositeOperation = 'lighter';
-  for (const s of segments) {
-    const col = BEAM[s.color]!;
-    for (const [w, a] of [[cell * 0.28, 0.18], [cell * 0.08, 0.9]] as const) {
-      c.strokeStyle = withAlpha(col, a);
-      c.lineWidth = w;
-      c.lineCap = 'round';
-      c.beginPath();
-      c.moveTo(BX + (s.x0 + 0.5) * cell, BY + (s.y0 + 0.5) * cell);
-      c.lineTo(BX + (s.x1 + 0.5) * cell, BY + (s.y1 + 0.5) * cell);
-      c.stroke();
-    }
-  }
+  c.translate(VW / 2, y);
+  c.scale(k, k);
+  c.font = '800 26px Inter, system-ui, sans-serif';
+  const w = c.measureText(text).width + 56;
+  c.fillStyle = 'rgba(10,16,26,0.82)';
+  c.beginPath(); c.roundRect(-w / 2, -28, w, 56, 16); c.fill();
+  c.strokeStyle = color; c.lineWidth = 2; c.stroke();
+  c.fillStyle = color;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(text, 0, 1);
   c.restore();
-  cells.forEach((p, i) => {
-    const x = BX + (i % size) * cell, y = BY + Math.floor(i / size) * cell;
-    const cx = x + cell / 2, cy = y + cell / 2;
-    switch (p.kind) {
-      case 'wall':
-        c.fillStyle = '#3A3F4A';
-        c.fillRect(x + 4, y + 4, cell - 8, cell - 8);
-        break;
-      case 'emitter': {
-        c.fillStyle = '#1F2229';
-        c.fillRect(x + 6, y + 6, cell - 12, cell - 12);
-        c.fillStyle = BEAM[p.color]!;
-        c.beginPath();
-        const ax = DX[p.dir]!, ay = DY[p.dir]!;
-        c.moveTo(cx + ax * cell * 0.3, cy + ay * cell * 0.3);
-        c.lineTo(cx - ay * cell * 0.2 - ax * cell * 0.15, cy + ax * cell * 0.2 - ay * cell * 0.15);
-        c.lineTo(cx + ay * cell * 0.2 - ax * cell * 0.15, cy - ax * cell * 0.2 - ay * cell * 0.15);
-        c.fill();
-        break;
-      }
-      case 'target': {
-        const on = lit.get(i)?.has(p.color) && lit.get(i)!.size === 1;
-        c.strokeStyle = BEAM[p.color]!;
-        c.lineWidth = 4;
-        c.beginPath();
-        c.arc(cx, cy, cell * 0.3, 0, Math.PI * 2);
-        c.stroke();
-        if (on) {
-          c.fillStyle = withAlpha(BEAM[p.color]!, 0.6 + Math.sin(time * 6) * 0.2);
-          c.fill();
-        }
-        break;
-      }
-      case 'mirror':
-      case 'splitter': {
-        c.strokeStyle = p.kind === 'splitter' ? withAlpha('#BAE6FD', 0.7) : '#E5E7EB';
-        c.lineWidth = p.kind === 'splitter' ? 4 : 6;
-        c.lineCap = 'round';
-        c.beginPath();
-        const r = cell * 0.34;
-        if (p.slash) { c.moveTo(cx - r, cy + r); c.lineTo(cx + r, cy - r); }
-        else { c.moveTo(cx - r, cy - r); c.lineTo(cx + r, cy + r); }
-        c.stroke();
-        break;
-      }
-      case 'filter':
-        c.fillStyle = withAlpha(BEAM[p.color]!, 0.3);
-        c.strokeStyle = BEAM[p.color]!;
-        c.lineWidth = 2;
-        c.beginPath();
-        c.roundRect(x + cell * 0.2, y + cell * 0.2, cell * 0.6, cell * 0.6, 6);
-        c.fill();
-        c.stroke();
-        break;
-      default:
-        break;
-    }
-  });
 }
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
@@ -118,38 +44,67 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     const index = (ctx.startLevel ?? 0) % PAPRSEK_LEVELS;
     const game = createPaprsek('kampan', index);
     const cell = BOARD / game.level.size;
+    const motion = createMotion(ctx.theme.reducedMotion);
+    const fx = createParticles(ctx.rng.fork('fx'), 160);
+    motion.play('svetlo', 0.9);
+    const cellAt = (): number => {
+      const { x, y } = ctx.input.pointer;
+      const gx = Math.floor((x - BX) / cell), gy = Math.floor((y - BY) / cell);
+      return gx < 0 || gy < 0 || gx >= game.level.size || gy >= game.level.size ? -1 : gy * game.level.size + gx;
+    };
+    let look: { key: string; list: BeamSegment[] } = { key: '', list: [] };
+    /** Kudy by světlo šlo po otočení zrcadla pod kurzorem. */
+    const preview = (i: number): BeamSegment[] => {
+      const p = game.level.cells[i];
+      if (!p || (p.kind !== 'mirror' && p.kind !== 'splitter')) return [];
+      const key = `${i}:${game.clicks}`;
+      if (look.key !== key) { const cells = [...game.level.cells]; cells[i] = { ...p, slash: !p.slash }; look = { key, list: trace({ size: game.level.size, cells }).segments }; }
+      return look.list;
+    };
+    const lit = (): number => { const t = trace(game.level); return game.level.cells.filter((p, i) => p.kind === 'target' && t.lit.get(i)?.has(p.color) && t.lit.get(i)!.size === 1).length; };
+    const targets = game.level.cells.filter((p) => p.kind === 'target').length;
+    let shining = lit();
     return {
       update() {
+        fx.update();
         if (api.isFinished()) return;
         const p = ctx.input.pointer;
         if (!p.released) return;
-        const x = Math.floor((p.x - BX) / cell), y = Math.floor((p.y - BY) / cell);
-        if (x < 0 || y < 0 || x >= game.level.size || y >= game.level.size) return;
-        if (!game.toggle(y * game.level.size + x)) return;
+        const i = cellAt();
+        if (i < 0) return;
+        if (!game.toggle(i)) { if (game.level.cells[i]!.kind !== 'empty') ctx.audio.play('tick', 0.6); return; }
         ctx.audio.play('rotate');
+        motion.play(`zrc${i}`, 0.22);
+        motion.play('svetlo', 0.45);
+        fx.emit({ x: BX + (i % game.level.size + 0.5) * cell, y: BY + (Math.floor(i / game.level.size) + 0.5) * cell, count: 8, color: '#DCEBFF', speed: 1.8, life: 20, size: 3, shape: 'jiskra', glow: true });
+        const now = lit();
+        if (now > shining) ctx.audio.play('pickup');
+        shining = now;
         api.score(game.clicks);
         if (game.solved()) {
           const min = game.minClicks();
           ctx.emit({ type: 'level', index, stars: starsFor(game.clicks, min, min + 3) });
-          api.juice.flash('#FFFFFF', 0.15);
+          motion.play('konec', 0.4, 0.45);
           api.finish({ win: true, score: game.clicks });
         }
       },
-      draw(c, time) {
-        drawHeader(c, VW, `Úroveň ${index + 1}/${PAPRSEK_LEVELS}`, `otočení ${game.clicks}`, ctx.theme);
-        drawLevel(c, game, time);
-        if (api.isFinished()) {
-          c.fillStyle = herniPaleta.zluta;
-          c.font = '800 22px Inter, system-ui, sans-serif';
-          c.textAlign = 'center';
-          c.textBaseline = 'middle';
-          c.fillText('Všechny cíle svítí!', VW / 2, VH - 18);
-        }
+      draw(c, time, { dt }) {
+        motion.tick(dt);
+        drawRoom(c, VW, VH);
+        drawHeader(c, VW, `Úroveň ${index + 1}/${PAPRSEK_LEVELS}`, `cíle ${shining}/${targets} · otočení ${game.clicks} (nejméně ${game.minClicks()})`, ctx.theme);
+        const hover = api.isFinished() ? -1 : cellAt();
+        const piece = game.level.cells[hover];
+        const turns = piece?.kind === 'mirror' || piece?.kind === 'splitter';
+        drawLevel(c, game, { bx: BX, by: BY, board: BOARD, beam: BEAM, time: ctx.theme.reducedMotion ? 0 : time, motion, hover: turns ? hover : -1, letters: ctx.theme.colorblind, preview: turns ? preview(hover) : [] });
+        fx.render(c);
+        if (api.isFinished()) banner(c, 'Všechny cíle svítí!', VH / 2, ease.back(motion.t('konec')), '#FFE27A');
       },
     };
   });
 }
 
+const show = createMotion(false);
+let shown = 0;
 let attract: PaprsekGame | null = null;
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
@@ -157,14 +112,16 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   attract ??= createPaprsek('kampan', 8);
   const g = attract;
   const k = Math.floor(t * 0.8);
-  g.level.cells.forEach((p, i) => { if (p.kind === 'mirror') p.slash = ((i * 7 + k) % 5 < 2) !== g.level.solution[i] ? !g.level.solution[i] : g.level.solution[i]!; });
-  c.fillStyle = paleta.noc;
-  c.fillRect(0, 0, canvas.width, canvas.height);
+  // Každou chvíli se jedno zrcadlo pootočí a zase vrátí.
+  g.level.cells.forEach((p, i) => { if (p.kind !== 'mirror') return; const slash = (i * 7 + k) % 5 === 0 ? !g.level.solution[i] : g.level.solution[i]!; if (slash !== p.slash) { p.slash = slash; show.play(`zrc${i}`, 0.25); } });
+  show.tick(Math.max(0, Math.min(0.05, t - shown)));
+  shown = t;
+  drawRoom(c, canvas.width, canvas.height);
   const scale = Math.min(canvas.width, canvas.height) / (BOARD + 16);
   c.save();
   c.translate((canvas.width - BOARD * scale) / 2 - BX * scale, (canvas.height - BOARD * scale) / 2 - BY * scale);
   c.scale(scale, scale);
-  drawLevel(c, g, t);
+  drawLevel(c, g, { bx: BX, by: BY, board: BOARD, beam: BEAM, time: t, motion: show, hover: -1, letters: false, preview: [] });
   c.restore();
 }
 

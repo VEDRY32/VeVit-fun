@@ -92,6 +92,9 @@ function shapePolygon(shape: Shape, cx: number, cy: number, r: number, angle: nu
   return points;
 }
 
+/** Smíchá dvě barvy; `k` je podíl druhé. */
+const mix = (a: Rgb, b: Rgb, k: number): Rgb => [0, 1, 2].map((i) => Math.round(a[i]! + (b[i]! - a[i]!) * k)) as unknown as Rgb;
+
 /** Nakreslí kolo. Stejný seed dá vždy stejný obrázek. */
 export function drawRound(round: PocetRound): Raster {
   const rng = createRng(round.seed);
@@ -133,8 +136,17 @@ export function drawRound(round: PocetRound): Raster {
   for (const [x, y] of placed) {
     const color = rng.pick(palette.colors);
     const r = radius * rng.range(0.85, 1.1);
-    if (round.shape === 'kolecko') fillCircle(raster, x, y, r, color);
-    else fillPolygon(raster, shapePolygon(round.shape, x, y, r, rng.range(0, Math.PI * 2)), color);
+    const angle = round.shape === 'kolecko' ? 0 : rng.range(0, Math.PI * 2);
+    // Stín vpravo dole, tmavší hrana a světlejší vršek dají tvaru objem.
+    // Počet ani rozmístění se tím nemění.
+    const paint = (dx: number, dy: number, size: number, tone: Rgb): void => {
+      if (round.shape === 'kolecko') fillCircle(raster, x + dx, y + dy, size, tone);
+      else fillPolygon(raster, shapePolygon(round.shape, x + dx, y + dy, size, angle), tone);
+    };
+    paint(r * 0.2, r * 0.26, r, mix(palette.bg, [0, 0, 0], 0.4));
+    paint(0, 0, r, mix(color, [0, 0, 0], 0.28));
+    paint(-r * 0.05, -r * 0.07, r * 0.86, color);
+    paint(-r * 0.16, -r * 0.2, r * 0.42, mix(color, [255, 255, 255], 0.28));
   }
   return raster;
 }

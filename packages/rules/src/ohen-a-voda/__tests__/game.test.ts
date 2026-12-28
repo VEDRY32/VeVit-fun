@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createOhenVoda, TILE, type OhenVodaGame } from '../game.js';
+import { createOhenVoda, hitsSolid, TILE, type OhenVodaGame } from '../game.js';
 import { LEVELS, validateLevel } from '../levels.js';
 import { BIT } from '../../input-bits.js';
 
@@ -97,6 +97,9 @@ describe('brána a tlačítko', () => {
     place(game, 'ohen', button.x, button.y);
     game.step(0, 0);
     expect(game.state.gateOpen).toBe(true);
+    // Vysouvá se plynule, projít jde až po chvíli.
+    expect(game.grid.solid(gate.x, gate.y)).toBe(true);
+    run(game, 0, 0, 25);
     expect(game.grid.solid(gate.x, gate.y)).toBe(false);
   });
 
@@ -109,6 +112,66 @@ describe('brána a tlačítko', () => {
     place(game, 'ohen', 1, 1);
     game.step(0, 0);
     expect(game.state.gateOpen).toBe(false);
+  });
+});
+
+describe('bedny a brána', () => {
+  it('brána nesjede na postavu, která pod ní stojí', () => {
+    const game = createOhenVoda('drceni', 4);
+    const button = findTile(game, 'B')!;
+    place(game, 'ohen', button.x, button.y);
+    run(game, 0, 0, 30);
+    place(game, 'voda', 11, 8);
+    place(game, 'ohen', 5, 8);
+    run(game, 0, 0, 120);
+    expect(game.state.gate).toBe(1);
+    const { x, y } = game.state.voda.body;
+    run(game, 0, BIT.right, 30);
+    expect(game.state.voda.body.x).toBeGreaterThan(x);
+    expect(game.state.voda.body.y).toBeCloseTo(y);
+    run(game, 0, 0, 40);
+    expect(game.state.gate).toBe(0);
+  });
+
+  it('bedna se rozjíždí postupně a po puštění dokluzuje', () => {
+    const game = createOhenVoda('bedna', 6);
+    const crate = game.state.crates[0]!.body;
+    place(game, 'voda', 3, 8);
+    place(game, 'ohen', 5, 9);
+    run(game, 0, 0, 5);
+    const start = crate.x;
+    run(game, BIT.right, 0, 6);
+    const early = crate.vx;
+    run(game, BIT.right, 0, 25);
+    expect(crate.vx).toBeGreaterThan(early);
+    const released = crate.x;
+    run(game, 0, 0, 30);
+    expect(crate.x).toBeGreaterThan(released);
+    expect(crate.vx).toBe(0);
+    expect(released).toBeGreaterThan(start);
+  });
+
+  it('bedna na tlačítku drží bránu otevřenou', () => {
+    const game = createOhenVoda('zavazi', 6);
+    game.state.crates[0]!.body.x = findTile(game, 'B')!.x * TILE + 2;
+    run(game, 0, 0, 30);
+    expect(game.state.gate).toBe(1);
+  });
+
+  it('postavy se s bednou nikdy nepřekrývají ani nekončí ve zdi', () => {
+    for (const level of [6, 7]) {
+      const game = createOhenVoda('nahoda', level);
+      let x = 7;
+      for (let i = 0; i < 6000; i++) {
+        if (i % 13 === 0) x = (x * 1103515245 + 12345) & 0x7fffffff;
+        const pick = (bits: number): number => ((bits & 3) === 1 ? BIT.left : (bits & 3) >= 2 ? BIT.right : 0) | (bits & 4 ? BIT.up : 0);
+        game.step(pick(x >> 8), pick(x >> 14));
+        for (const hero of [game.state.ohen, game.state.voda]) {
+          expect(hitsSolid(game.grid, hero.body.x, hero.body.y, hero.body.w, hero.body.h)).toBe(false);
+        }
+        for (const { body } of game.state.crates) expect(hitsSolid(game.grid, body.x, body.y, body.w, body.h)).toBe(false);
+      }
+    }
   });
 });
 

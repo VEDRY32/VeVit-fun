@@ -70,6 +70,8 @@ export interface SpojovackaGame {
   /** Prodlouží aktivní čáru o sousední pole. */
   extend(cell: number): boolean;
   end(): void;
+  /** Vrátí poslední tah. */
+  undo(): boolean;
   connected(color: number): boolean;
   solved(): boolean;
   moves: number;
@@ -81,6 +83,17 @@ export function createSpojovacka(seed: string, size: number): SpojovackaGame {
   const endpoint = new Map<number, number>();
   puzzle.pairs.forEach(([a, b], c) => { endpoint.set(a, c); endpoint.set(b, c); });
   let active = -1;
+  /** Stav čar na začátku tahu: přetnutá cizí čára se při couvání obnoví. */
+  let before: number[][] = [];
+  const history: number[][][] = [];
+  const recut = (): void => {
+    const own = new Set(paths[active]);
+    before.forEach((p, c) => {
+      if (c === active) return;
+      const at = p.findIndex((cell) => own.has(cell));
+      paths[c] = at < 0 ? [...p] : p.slice(0, at);
+    });
+  };
 
   const colorAt = (cell: number): number => paths.findIndex((p) => p.includes(cell));
   const connected = (c: number): boolean => {
@@ -97,6 +110,7 @@ export function createSpojovacka(seed: string, size: number): SpojovackaGame {
     endpointColor: (cell) => endpoint.get(cell) ?? -1,
     begin(cell) {
       const ep = endpoint.get(cell);
+      before = paths.map((p) => [...p]);
       if (ep != null) {
         paths[ep] = [cell];
         active = ep;
@@ -114,19 +128,27 @@ export function createSpojovacka(seed: string, size: number): SpojovackaGame {
       const last = p[p.length - 1]!;
       if (cell === last) return false;
       const at = p.indexOf(cell);
-      if (at >= 0) { paths[active] = p.slice(0, at + 1); return true; }
+      if (at >= 0) { paths[active] = p.slice(0, at + 1); recut(); return true; }
       if (!adjacent(size, last, cell)) return false;
       if (connected(active)) return false;
       const ep = endpoint.get(cell);
       if (ep != null && ep !== active) return false;
-      const other = colorAt(cell);
-      if (other >= 0) paths[other] = paths[other]!.slice(0, paths[other]!.indexOf(cell));
       p.push(cell);
+      recut();
       return true;
     },
     end() {
-      if (active >= 0) game.moves++;
+      if (active >= 0) {
+        game.moves++;
+        if (paths.some((p, c) => p.join() !== before[c]!.join())) history.push(before);
+      }
       active = -1;
+    },
+    undo() {
+      const last = history.pop();
+      if (!last || active >= 0) return false;
+      last.forEach((p, c) => { paths[c] = p; });
+      return true;
     },
     connected,
     solved() {

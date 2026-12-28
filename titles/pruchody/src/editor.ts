@@ -223,7 +223,7 @@ export function mountEditor(el: HTMLElement, ctx: GameContext): GameInstance {
 
     if (mode === 'edit') for (const b of toolButtons()) drawButton(c, b, theme);
     else {
-      c.font = '500 13px system-ui, sans-serif';
+      c.font = '500 13px Inter, system-ui, sans-serif';
       c.textAlign = 'left';
       c.textBaseline = 'middle';
       c.fillStyle = ctx.theme.textMuted;
@@ -253,18 +253,18 @@ export function mountEditor(el: HTMLElement, ctx: GameContext): GameInstance {
     if (mode === 'test' && play.state.levelDone) {
       c.fillStyle = withAlpha(ctx.theme.background, 0.84);
       c.fillRect(0, HEADER, VIEW_W, VIEW_H - HEADER);
-      centerText(c, 'Kulička v cíli!', VIEW_W / 2, VIEW_H / 2 + 6, '600 24px system-ui, sans-serif', ctx.theme.accent);
+      centerText(c, 'Kulička v cíli!', VIEW_W / 2, VIEW_H / 2 + 6, '600 24px Inter, system-ui, sans-serif', ctx.theme.accent);
     }
 
     if (messageTicks > 0) {
-      c.font = '500 13px system-ui, sans-serif';
+      c.font = '500 13px Inter, system-ui, sans-serif';
       const w = Math.min(VIEW_W - 24, c.measureText(message).width + 28);
       c.globalAlpha = Math.min(1, messageTicks / 30);
       c.fillStyle = withAlpha(ctx.theme.background, 0.9);
       c.beginPath();
       c.roundRect((VIEW_W - w) / 2, VIEW_H - 34, w, 26, 13);
       c.fill();
-      centerText(c, message, VIEW_W / 2, VIEW_H - 21, '500 13px system-ui, sans-serif', ctx.theme.text);
+      centerText(c, message, VIEW_W / 2, VIEW_H - 21, '500 13px Inter, system-ui, sans-serif', ctx.theme.text);
       c.globalAlpha = 1;
     }
   };

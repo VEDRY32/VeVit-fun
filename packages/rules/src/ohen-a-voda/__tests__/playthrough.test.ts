@@ -38,7 +38,15 @@ function play(level: number, phases: Phase[]): OhenVodaGame {
   return g;
 }
 
-describe('Oheň a Voda — nové úrovně jdou dohrát', () => {
+describe('Oheň a Voda — všechny úrovně jdou dohrát', () => {
+  it('Seznámení, Přes žíravinu a Brána', () => {
+    for (const [level, phases] of [
+      [0, [{ who: 'ohen', to: 6 }, { who: 'ohen', to: 3 }, { who: 'voda', to: 13 }, { who: 'voda', to: 20 }]],
+      [1, [{ who: 'ohen', to: 4 }, { who: 'ohen', to: 5 }, { who: 'voda', to: 18 }, { who: 'voda', to: 16 }]],
+      [2, [{ who: 'ohen', to: 5 }, { who: 'ohen', to: 4 }, { who: 'voda', to: 15 }, { who: 'voda', to: 19 }]],
+    ] as [number, Phase[]][]) expect(play(level, phases).state.levelDone, String(level)).toBe(true);
+  });
+
   it('Výměna stran', () => {
     const g = play(3, [{ who: 'voda', to: 17, jumpAt: [5] }, { who: 'voda', to: 16 }, { who: 'ohen', to: 7, jumpAt: [18] }, { who: 'ohen', to: 5 }]);
     expect({ done: g.state.levelDone, failed: g.state.failed }).toEqual({ done: true, failed: false });
@@ -55,5 +63,15 @@ describe('Oheň a Voda — nové úrovně jdou dohrát', () => {
       { who: 'voda', to: 20, jumpAt: [18] }, { who: 'voda', to: 16, jumpAt: [19] }, { who: 'voda', to: 11, jumpAt: [15] }, { who: 'voda', to: 17, jumpAt: [13] },
     ]);
     expect({ done: g.state.levelDone, failed: g.state.failed, o: col(g, 'ohen'), v: col(g, 'voda'), oy: Math.round(g.state.ohen.body.y / TILE), vy: Math.round(g.state.voda.body.y / TILE) }).toMatchObject({ done: true, failed: false });
+  });
+
+  it('Bedna na stráži', () => {
+    const g = play(6, [{ who: 'voda', to: 10 }, { who: 'voda', to: 19, jumpAt: [11, 15] }, { who: 'ohen', to: 16 }, { who: 'ohen', to: 13 }, { who: 'voda', to: 21 }]);
+    expect({ done: g.state.levelDone, failed: g.state.failed }).toEqual({ done: true, failed: false });
+  });
+
+  it('Schod navíc', () => {
+    const g = play(7, [{ who: 'voda', to: 10 }, { who: 'voda', to: 18, jumpAt: [13] }, { who: 'ohen', to: 14 }, { who: 'ohen', to: 13 }, { who: 'voda', to: 21 }]);
+    expect({ done: g.state.levelDone, failed: g.state.failed }).toEqual({ done: true, failed: false });
   });
 });

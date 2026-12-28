@@ -1,22 +1,23 @@
 /** Kostka — převalující se kvádr nad dlaždicovým ostrovem. */
 
 import {
-  createSwipe, paleta, herniPaleta,
-  createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha, easing,
+  createSwipe, herniPaleta, createLoop, createStage, createSurface, starsFor, createReplayRecorder, centerText, withAlpha,
   type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createKostka, LEVELS, FALL_TICKS,
-  type KostkaGame, type Tile, type Dir,
+  type Block, type KostkaGame, type Dir,
 } from '@vevit-games/rules/kostka';
+import { BIT } from '@vevit-games/rules';
 import { manifest } from './manifest.js';
+import { drawAbyss, drawBoard, fitView, point, smooth, type Pose } from './render.js';
 
 const VIEW_W = 640;
 const VIEW_H = 520;
 const HEADER = 56;
-const CELL = 40;
-/** Výška kvádru nastojato; naležato je poloviční. */
-const BLOCK_RISE = 26;
+/** Délka převalení v sekundách. */
+const ROLL = 0.15;
+const COLOR = '#2EC4D6';
 
 export { manifest };
 
@@ -26,16 +27,19 @@ export const keymap: Partial<Keymap> = {
   up: ['ArrowUp', 'KeyW'],
   down: ['ArrowDown', 'KeyS'],
   b: ['KeyR'],
+  x: ['KeyZ', 'Backspace'],
 };
 
 export const controlHints = [
   { action: 'left', label: 'Převalit kostku', keys: '← ↑ → ↓' },
+  { action: 'x', label: 'Krok zpět', keys: 'Z' },
   { action: 'b', label: 'Úroveň znovu', keys: 'R' },
 ];
 
 export const touchControls: TouchControls = {
   left: { dirs: ['left', 'right', 'up', 'down'] },
   right: [
+    { action: 'x', label: 'Zpět', icon: '↶', primary: true },
     { action: 'b', label: 'Znovu', icon: '⟲' },
   ],
 };
@@ -44,132 +48,19 @@ export const touchHints = [
   { action: 'pointer', keys: 'švihni', label: 'převalit kostku' },
 ];
 
-const TILE_COLORS: Record<Tile, string> = {
-  prazdno: 'transparent',
-  pevna: paleta.pultSvetly,
-  krehka: herniPaleta.zluta,
-  spinac: herniPaleta.tyrkys,
-  most: herniPaleta.fialova,
-  cil: herniPaleta.zelena,
-};
-
-/** Vykreslí jednu dlaždici i s bočnicí, aby deska měla tloušťku. */
-function drawTile(
-  ctx: CanvasRenderingContext2D,
-  x: number, y: number, tile: Tile, broken: boolean, bridgeOn: boolean,
-): void {
-  if (tile === 'prazdno') return;
-  if (tile === 'krehka' && broken) return;
-  if (tile === 'most' && !bridgeOn) {
-    // Vypnutý most je jen obrys — hráč má vidět, kudy by cesta vedla.
-    ctx.strokeStyle = withAlpha(TILE_COLORS.most, 0.35);
-    ctx.setLineDash([4, 4]);
-    ctx.lineWidth = 2;
-    roundRect(ctx, x + 3, y + 3, CELL - 6, CELL - 6, 5);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    return;
-  }
-
-  ctx.fillStyle = withAlpha(paleta.noc, 0.55);
-  roundRect(ctx, x + 2, y + 6, CELL - 4, CELL - 4, 6);
-  ctx.fill();
-
-  ctx.fillStyle = TILE_COLORS[tile];
-  roundRect(ctx, x + 2, y + 2, CELL - 4, CELL - 4, 6);
-  ctx.fill();
-
-  if (tile === 'cil') {
-    // Cíl je díra: tmavý kotouč se světlým okrajem.
-    ctx.fillStyle = paleta.noc;
-    ctx.beginPath();
-    ctx.arc(x + CELL / 2, y + CELL / 2, CELL * 0.28, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (tile === 'spinac') {
-    ctx.fillStyle = paleta.noc;
-    ctx.beginPath();
-    ctx.arc(x + CELL / 2, y + CELL / 2, CELL * 0.16, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (tile === 'krehka') {
-    // Prasklina naznačí, že dlaždice nevydrží stojící kostku.
-    ctx.strokeStyle = withAlpha(paleta.noc, 0.5);
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x + 8, y + CELL - 10);
-    ctx.lineTo(x + CELL / 2, y + 12);
-    ctx.lineTo(x + CELL - 8, y + CELL - 8);
-    ctx.stroke();
-  }
-}
-
-function drawBlock(
-  ctx: CanvasRenderingContext2D,
-  cells: { x: number; y: number }[],
-  originX: number, originY: number,
-  accent: string, drop: number,
-): void {
-  const standing = cells.length === 1;
-  const rise = (standing ? BLOCK_RISE : BLOCK_RISE * 0.45) * (1 - drop);
-  const minX = Math.min(...cells.map((c) => c.x));
-  const minY = Math.min(...cells.map((c) => c.y));
-  const maxX = Math.max(...cells.map((c) => c.x));
-  const maxY = Math.max(...cells.map((c) => c.y));
-
-  const x = originX + minX * CELL + 4;
-  const y = originY + minY * CELL + 4;
-  const w = (maxX - minX + 1) * CELL - 8;
-  const h = (maxY - minY + 1) * CELL - 8;
-
-  // Stín pod kostkou se s pádem zmenšuje.
-  ctx.fillStyle = withAlpha(paleta.noc, 0.45 * (1 - drop));
-  roundRect(ctx, x + 3, y + 5, w, h, 6);
-  ctx.fill();
-
-  ctx.fillStyle = withAlpha(accent, 0.55);
-  roundRect(ctx, x, y - rise + 6, w, h, 6);
-  ctx.fill();
-
-  ctx.fillStyle = accent;
-  roundRect(ctx, x, y - rise, w, h, 6);
-  ctx.fill();
-
-  // Světlá hrana nahoře dává kvádru objem.
-  ctx.strokeStyle = withAlpha('#ffffff', 0.35 * (1 - drop));
-  ctx.lineWidth = 2;
-  roundRect(ctx, x + 2, y - rise + 2, w - 4, h - 4, 5);
-  ctx.stroke();
-}
-
+let sample: KostkaGame | null = null;
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
   const { width, height } = canvas;
-  c.fillStyle = paleta.noc;
-  c.fillRect(0, 0, width, height);
-
-  const rows = 5;
-  const cols = 8;
-  const scale = Math.min(width / (cols * CELL + 40), height / (rows * CELL + 40));
-  c.save();
-  c.translate((width - cols * CELL * scale) / 2, (height - rows * CELL * scale) / 2);
-  c.scale(scale, scale);
-
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      const tile: Tile = x === cols - 2 && y === rows - 2 ? 'cil' : 'pevna';
-      drawTile(c, x * CELL, y * CELL, tile, false, true);
-    }
-  }
-
-  // Kostka obchází desku dokola: stojí, lehne si, znovu se postaví.
-  const phase = Math.floor(t * 1.4) % 4;
-  const cells = phase % 2 === 0
-    ? [{ x: 1 + phase / 2, y: 1 }]
-    : [{ x: 1 + (phase - 1) / 2, y: 1 }, { x: 2 + (phase - 1) / 2, y: 1 }];
-  drawBlock(c, cells, 0, 0, herniPaleta.tyrkys, 0);
-  c.restore();
+  sample ??= createKostka('ukazka', 4);
+  const game = sample;
+  drawAbyss(c, width, height, t);
+  // Kvádr se po začátku úrovně převaluje tam a zase zpět.
+  const legal: Dir | undefined = (['right', 'down', 'left', 'up'] as const).find((d) => { const ok = game.move(d) && !game.state.lost; game.undo(); return ok; });
+  const there = Math.floor(t * 1.3) % 2 === 0, k = smooth(Math.min(1, ((t * 1.3) % 1) * 2.2));
+  const v = fitView(game.state.width, game.state.height, width, height, 0);
+  drawBoard(c, v, game, { from: game.state.block, dir: legal ?? null, roll: there ? k : 1 - k, fall: 0, sink: false }, COLOR, t, { bridge: () => 1, lift: () => 0, broken: () => 0 });
 }
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
@@ -177,6 +68,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     logicalWidth: VIEW_W, logicalHeight: VIEW_H, letterbox: ctx.theme.background,
   });
   const { input } = ctx;
+  const stage = createStage(ctx, VIEW_W, VIEW_H);
 
   const game: KostkaGame = createKostka(ctx.seed, ctx.startLevel ?? 0);
   let movesAtLevelStart = 0;
@@ -195,15 +87,24 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   let wonEmitted = false;
   let lastMoves = 0;
 
-  const origin = (): { x: number; y: number } => ({
-    x: (VIEW_W - game.state.width * CELL) / 2,
-    y: HEADER + (VIEW_H - HEADER - game.state.height * CELL) / 2,
-  });
+  /** Poslední převalení na obraze. */
+  let from: Block = { ...game.state.block };
+  let rollDir: Dir | null = null;
+  let rolledAt = -9;
+  let loadedAt = 0;
+  let droppedAt = 0.2;
+  let landed = true;
+  /** Tahy z prstu a myši; projdou stejnou maskou jako klávesy, aby se dostaly i do záznamu. */
+  const pending: Dir[] = [];
+  const best = ctx.storage.get<Record<string, number>>('nejlepsi', {});
+
+  const view = (): ReturnType<typeof fitView> => fitView(game.state.width, game.state.height, VIEW_W, VIEW_H, HEADER);
 
   const finish = (): void => {
     if (finished) return;
     finished = true;
     ctx.audio.play('win');
+    stage.celebrate();
     const durationMs = game.state.tick * (1000 / 60);
     void ctx.scores.submit({
       runId: null, mode: ctx.mode, score: game.state.totalMoves, durationMs,
@@ -217,94 +118,108 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     });
   };
 
-  const draw = (): void => {
-    const c = surface.ctx;
-    c.fillStyle = ctx.theme.background;
-    c.fillRect(0, 0, VIEW_W, VIEW_H);
-
-    const spec = LEVELS[game.state.level];
-    c.font = '500 14px system-ui, sans-serif';
+  const draw = (c: CanvasRenderingContext2D): void => {
+    const s = game.state, time = stage.time, spec = LEVELS[s.level], calm = ctx.theme.reducedMotion;
+    drawAbyss(c, VIEW_W, VIEW_H, calm ? 0 : time);
+    c.font = '600 15px Inter, system-ui, sans-serif';
     c.textBaseline = 'middle';
     c.textAlign = 'left';
-    c.fillStyle = ctx.theme.textMuted;
-    c.fillText(`Úroveň ${game.state.level + 1}/${LEVELS.length} · ${spec?.name ?? ''}`, 18, HEADER / 2);
-
+    c.fillStyle = '#F1F5F9';
+    c.fillText(`Úroveň ${s.level + 1}/${LEVELS.length} · ${spec?.name ?? ''}`, 18, HEADER / 2);
     c.textAlign = 'right';
-    c.fillStyle = game.state.moves > (spec?.par ?? 0) ? ctx.theme.textMuted : ctx.theme.accent;
-    c.fillText(`Tahy ${game.state.moves} / ${spec?.par ?? 0}`, VIEW_W - 18, HEADER / 2);
+    c.fillStyle = s.moves > (spec?.par ?? 0) ? '#C4CEDD' : '#7CFFB2';
+    const record = best[s.level];
+    c.fillText(`Tahy ${s.moves} / ${spec?.par ?? 0}${record ? ` · nejlíp ${record}` : ''}`, VIEW_W - 18, HEADER / 2);
 
-    const { x: ox, y: oy } = origin();
-    for (let y = 0; y < game.state.height; y++) {
-      for (let x = 0; x < game.state.width; x++) {
-        const i = game.index(x, y);
-        drawTile(
-          c, ox + x * CELL, oy + y * CELL,
-          game.state.tiles[i]!, game.state.broken[i]!, game.state.bridgeOn[i]!,
-        );
-      }
+    const roll = rollDir && !calm ? smooth(Math.min(1, (time - rolledAt) / ROLL)) : 1;
+    // Pád začne, až se kvádr dovalí.
+    const fall = s.fallTicks > 0 ? Math.max(0, Math.min(1, (FALL_TICKS - s.fallTicks - (calm ? 0 : 9)) / (FALL_TICKS - (calm ? 1 : 9)))) : 0;
+    const pose: Pose = { from, dir: rollDir, roll, fall, sink: s.solved, up: calm ? 0 : 9 * (1 - smooth(Math.min(1, Math.max(0, (time - droppedAt) / 0.35)))) };
+    const v = view();
+    if (!landed && roll >= 1) {
+      landed = true;
+      if (s.fallTicks === 0) for (const cell of game.blockCells()) { const [x, y] = point(v, cell.x + 0.5, cell.y + 0.9); stage.particles.emit({ x, y, count: 5, color: '#B9C7DD', speed: 1.1, life: 16, size: 3, gravity: 0.02, shape: 'kruh' }); }
     }
+    drawBoard(c, v, game, pose, COLOR, time, {
+      bridge: (i) => stage.motion.to(`most${s.level}:${i}`, s.bridgeOn[i] ? 1 : 0, 12),
+      lift: (i) => (calm ? 0 : -3 * (1 - Math.min(1, Math.max(0, (time - loadedAt - ((i % s.width) + Math.floor(i / s.width)) * 0.022) / 0.3))) ** 3),
+      broken: (i) => (s.broken[i] ? fall : 0),
+    });
+    stage.particles.render(c);
+    if (s.solved && fall > 0) { const cell = game.blockCells()[0]!, [x, y] = point(v, cell.x + 0.5, cell.y + 0.5); c.strokeStyle = withAlpha('#7CFFB2', 1 - fall); c.lineWidth = 4; c.beginPath(); c.ellipse(x, y, v.size * (0.5 + fall * 1.6), v.size * (0.4 + fall * 1.2), 0, 0, Math.PI * 2); c.stroke(); }
 
-    // Pád: kostka se propadne a zmenší. Při vypnutém pohybu jen zmizí.
-    const fall = game.state.fallTicks > 0
-      ? easing.inQuad(1 - game.state.fallTicks / FALL_TICKS)
-      : 0;
-    const drop = ctx.theme.reducedMotion ? (fall > 0 ? 1 : 0) : fall;
-    if (drop < 1) {
-      drawBlock(c, game.blockCells(), ox, oy, ctx.theme.accent, drop);
-    }
-
-    if (game.state.won) {
-      c.fillStyle = withAlpha(ctx.theme.background, 0.86);
+    if (s.won) {
+      c.fillStyle = 'rgba(8,14,28,0.72)';
       c.fillRect(0, 0, VIEW_W, VIEW_H);
-      centerText(c, 'Všechny úrovně hotové', VIEW_W / 2, VIEW_H / 2 - 12,
-        '600 30px system-ui, sans-serif', ctx.theme.accent);
-      centerText(c, `${game.state.totalMoves} tahů celkem`, VIEW_W / 2, VIEW_H / 2 + 24,
-        '500 16px system-ui, sans-serif', ctx.theme.textMuted);
+      centerText(c, 'Všechny úrovně hotové', VIEW_W / 2, VIEW_H / 2 - 12, '700 30px Inter, system-ui, sans-serif', herniPaleta.zluta);
+      centerText(c, `${s.totalMoves} tahů celkem`, VIEW_W / 2, VIEW_H / 2 + 24, '500 16px Inter, system-ui, sans-serif', '#E2E8F0');
     }
   };
 
   const swipe = createSwipe(surface.canvas, (dir) => {
-    if (!game.state.won && game.move(dir)) ctx.audio.play('move');
+    if (!game.state.won && pending.length < 3) pending.push(dir);
   });
 
   /** Klik nebo tap ve směru od kostky = tah tím směrem. */
   const onPointerUp = (e: PointerEvent): void => {
     if (game.state.won || swipe.swiped()) return;
     const local = surface.toLogical(e.clientX, e.clientY);
-    const { x: ox, y: oy } = origin();
+    const v = view();
     const cells = game.blockCells();
-    const cx = ox + (cells.reduce((s, c) => s + c.x, 0) / cells.length + 0.5) * CELL;
-    const cy = oy + (cells.reduce((s, c) => s + c.y, 0) / cells.length + 0.5) * CELL;
+    const [cx, cy] = point(v, cells.reduce((s, c) => s + c.x, 0) / cells.length + 0.5, cells.reduce((s, c) => s + c.y, 0) / cells.length + 0.5, 0.5);
     const dx = local.x - cx;
     const dy = local.y - cy;
-    if (Math.hypot(dx, dy) < CELL * 0.4) return;
+    if (Math.hypot(dx, dy) < v.size * 0.5) return;
     const dir: Dir = Math.abs(dx) > Math.abs(dy)
       ? (dx > 0 ? 'right' : 'left')
       : (dy > 0 ? 'down' : 'up');
-    if (game.move(dir)) ctx.audio.play('move');
+    if (pending.length < 3) pending.push(dir);
   };
   surface.canvas.addEventListener('pointerup', onPointerUp);
 
   const loop = createLoop(
     {
       update() {
+        stage.step();
         if (finished) return;
         input.sample();
-        const mask = input.snapshot();
+        let mask = input.snapshot();
+        // Tah z prstu potřebuje hranu stisku, proto počká na krok, kdy bit nesvítí.
+        if (pending.length > 0 && game.state.fallTicks === 0 && (game.state.previousMask & BIT[pending[0]!]) === 0) mask |= BIT[pending.shift()!];
         recorder.record(mask);
 
         const levelBefore = game.state.level;
-        const movesBefore = game.state.moves;
+        const movesBefore = game.state.totalMoves;
+        const depth = game.state.history.length;
+        const blockBefore = { ...game.state.block };
+        const bridges = game.state.bridgeOn.join();
         const solvedBefore = game.state.solved;
         const lostBefore = game.state.lost;
 
         game.step(mask);
 
-        if (game.state.moves > movesBefore && game.state.level === levelBefore) {
-          ctx.audio.play('move');
+        const s = game.state;
+        if (s.totalMoves > movesBefore) {
+          const { x, y } = s.block;
+          from = blockBefore;
+          rollDir = x > blockBefore.x ? 'right' : x < blockBefore.x ? 'left' : y > blockBefore.y ? 'down' : 'up';
+          rolledAt = stage.time;
+          landed = false;
+          ctx.audio.play('place', s.block.orientation === 'stojici' ? 0.8 : 1);
+          if (s.bridgeOn.join() !== bridges) ctx.audio.play('slide');
+        } else if (s.level !== levelBefore || s.history.length < depth || (lostBefore && !s.lost)) {
+          from = { ...s.block };
+          rollDir = null;
+          pending.length = 0;
+          if (s.level !== levelBefore) loadedAt = stage.time;
+          if (s.history.length === 0) droppedAt = stage.time + (s.level === levelBefore ? 0 : 0.25);
+          else ctx.audio.play('whoosh', 1.4);
         }
-        if (game.state.solved && !solvedBefore) ctx.audio.play('levelUp');
-        if (game.state.lost && !lostBefore) ctx.audio.play('lose');
+        if (s.solved && !solvedBefore) {
+          ctx.audio.play('levelUp');
+          if (!best[s.level] || s.moves < best[s.level]!) { best[s.level] = s.moves; ctx.storage.set('nejlepsi', best); }
+        }
+        if (s.lost && !lostBefore) ctx.audio.play('lose');
         if (game.state.level !== lastLevel) {
           emitLevel(lastLevel);
           lastLevel = game.state.level;
@@ -320,10 +235,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         }
         if (game.state.won) finish();
       },
-      render() {
-        surface.begin();
-        draw();
-      },
+      frozen: stage.juice.frozen,
+      render(_alpha, dt) { stage.frame(surface, dt, draw); },
     },
     { onAutoPause: () => ctx.emit({ type: 'paused' }) },
   );

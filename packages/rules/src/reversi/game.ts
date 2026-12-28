@@ -4,7 +4,7 @@
  */
 
 import { createRng } from '@vevit-games/engine/core';
-import { bestMove, WIN, type SearchGame } from '../ai/minimax.js';
+import { finish, searchMove, WIN, type SearchGame } from '../ai/minimax.js';
 
 export const REVERSI_RULES_VERSION = 1;
 
@@ -91,7 +91,10 @@ export const reversiSearch: SearchGame<ReversiState, number> = {
 export type Level = 'lehka' | 'stredni' | 'tezka';
 const DEPTH: Record<Level, number> = { lehka: 1, stredni: 3, tezka: 5 };
 
-export function aiMove(s: ReversiState, level: Level, seed: string): number {
+/** Rozmýšlení po kouskách; hra volá `next()` jednou za krok, obraz tak neškubne. */
+export function* aiThink(s: ReversiState, level: Level, seed: string): Generator<void, number> {
   const rng = createRng(`reversi:${seed}:${s.board.join('')}`);
-  return bestMove(reversiSearch, s, DEPTH[level], rng, level === 'lehka' ? 200 : 0) ?? -1;
+  return (yield* searchMove(reversiSearch, s, DEPTH[level], rng, level === 'lehka' ? 200 : 0)) ?? -1;
 }
+
+export const aiMove = (s: ReversiState, level: Level, seed: string): number => finish(aiThink(s, level, seed));

@@ -8,7 +8,7 @@
 
 import { createRng, type Rng } from '@vevit-games/engine/core';
 
-export const PISKVORKY_RULES_VERSION = 1;
+export const PISKVORKY_RULES_VERSION = 2;
 
 export const WIN_LENGTH = 5;
 /** Jak daleko od zahraných tahů se hledají kandidáti. */
@@ -70,6 +70,9 @@ function lineScore(length: number, openEnds: number): number {
   if (!entry) return 0;
   return openEnds === 2 ? entry[1] : entry[0];
 }
+
+/** Cena pětipolního okna podle počtu vlastních značek (včetně zvažované). */
+const WINDOW = [0, 1, 14, 120, 900, 100_000] as const;
 
 export function createPiskvorky(
   seed: string,
@@ -169,6 +172,77 @@ export function createPiskvorky(
     return total;
   };
 
+  /** Kolik různých polí v okolí by hráči hned dalo pětici. */
+  const fives = (x: number, y: number, mark: Mark): number => {
+    let n = 0;
+    for (const [dx, dy] of DIRECTIONS) {
+      for (let k = -4; k <= 4; k++) {
+        const cx = x + dx * k, cy = y + dy * k;
+        if (!k || markAt(cx, cy) !== null || !inBounds(cx, cy)) continue;
+        let length = 1;
+        for (const sign of [1, -1] as const) {
+          for (let a = cx + dx * sign, b = cy + dy * sign; markAt(a, b) === mark; a += dx * sign, b += dy * sign) length++;
+        }
+        if (length >= WIN_LENGTH) n++;
+      }
+    }
+    return n;
+  };
+
+  /** Dvojí hrozba: po tomhle tahu by hráč mohl dát pětici na dvou místech. */
+  const fork = (x: number, y: number, mark: Mark): boolean => {
+    state.board.set(key(x, y), mark);
+    const n = fives(x, y, mark);
+    state.board.delete(key(x, y));
+    return n >= 2;
+  };
+
+  /** Řady s mezerou: kolik pětic se tudy ještě dá postavit a jak jsou rozestavěné. */
+  const windowScore = (x: number, y: number, mark: Mark): number => {
+    let total = 0;
+    for (const [dx, dy] of DIRECTIONS) {
+      let line = 0;
+      for (let start = -4; start <= 0; start++) {
+        let own = 1;
+        for (let k = start; k < start + WIN_LENGTH; k++) {
+          if (!k) continue;
+          const cx = x + dx * k, cy = y + dy * k, there = markAt(cx, cy);
+          if (there === mark) own++;
+          else if (there !== null || !inBounds(cx, cy)) { own = 0; break; }
+        }
+        line += WINDOW[own]!;
+      }
+      total += line;
+    }
+    return total;
+  };
+
+  /**
+   * Těžký počítač: výhra, zákryt, vlastní dvojí hrozba, zákryt soupeřovy
+   * dvojí hrozby a teprve potom nejlepší stavba.
+   */
+  const hardMove = (options: { x: number; y: number }[], me: Mark, other: Mark): { x: number; y: number } => {
+    const block = options.find((o) => scoreFor(o.x, o.y, other) >= 1_000_000);
+    if (block) return block;
+    const rated = options
+      .map((o) => ({ ...o, score: windowScore(o.x, o.y, me) * 1.1 + windowScore(o.x, o.y, other) }))
+      .sort((a, b) => b.score - a.score);
+    const near = rated.slice(0, 40);
+    const winning = near.find((o) => fork(o.x, o.y, me));
+    if (winning) return winning;
+    const threats = near.filter((o) => fork(o.x, o.y, other));
+    if (threats.length) {
+      // Dobrý zákryt je ten, po kterém soupeři žádná dvojí hrozba nezbude.
+      for (const o of near) {
+        state.board.set(key(o.x, o.y), me);
+        const safe = threats.every((t) => (t.x === o.x && t.y === o.y) || !fork(t.x, t.y, other));
+        state.board.delete(key(o.x, o.y));
+        if (safe) return o;
+      }
+    }
+    return near[0]!;
+  };
+
   const game: PiskvorkyGame = {
     state,
     rulesVersion: PISKVORKY_RULES_VERSION,
@@ -211,6 +285,11 @@ export function createPiskvorky(
         if (scoreFor(option.x, option.y, me) >= 1_000_000) {
           return { x: option.x, y: option.y };
         }
+      }
+
+      if (difficulty === 'tezka' && state.moves.length > 1) {
+        const { x, y } = hardMove(options, me, other);
+        return { x, y };
       }
 
       // Útok i obrana: vlastní hodnota pole plus váha toho, co bychom

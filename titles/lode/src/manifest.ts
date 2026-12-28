@@ -17,9 +17,9 @@ export const manifest: GameManifest = {
   ],
   players: { min: 1, max: 2, local: true, online: false },
   controls: { keyboard: false, touch: true, gamepad: false, mouse: true },
-  aspect: { width: 720, height: 460 },
+  aspect: { width: 720, height: 480 },
   orientation: 'landscape',
   avgSessionMin: 8,
   difficulty: 1,
-  rulesVersion: 1,
+  rulesVersion: 2,
 };

@@ -52,4 +52,14 @@ describe('Člověče, nezlob se', () => {
       expect(g.state.winner).toBeGreaterThanOrEqual(0);
     }
   });
+
+  it('kostka je poctivá: 60 000 hodů odpovídá rovnoměrnému rozdělení', () => {
+    const counts = [0, 0, 0, 0, 0, 0];
+    const g = createClovece('statistika', [0, 1, 2, 3]);
+    // Bez tahů se hra nikdy neskončí a hází se pořád dokola.
+    for (let i = 0; i < 60_000; i++) { counts[g.roll() - 1]!++; g.pass(); }
+    const chi = counts.reduce((sum, n) => sum + (n - 10_000) ** 2 / 10_000, 0);
+    // Pět stupňů volnosti: nad 20,5 by poctivá kostka vyšla jednou z tisíce.
+    expect(chi).toBeLessThan(20.5);
+  });
 });

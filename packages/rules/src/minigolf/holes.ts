@@ -1,7 +1,7 @@
 /**
- * Jamky minigolfu. Znaky: `#` mantinel, `.` tráva, `:` písek, `~` voda,
- * `^>v<` svah tlačící daným směrem, `b` odrazový sloupek, `S` start,
- * `O` jamka, mezera = mimo hřiště.
+ * Jamky minigolfu. Znaky: `#` dřevěný mantinel, `=` kamenná zídka (odráží
+ * hůř), `.` tráva, `:` písek, `~` voda, `^>v<` svah klesající daným směrem,
+ * `b` gumový sloupek, `S` start, `O` jamka, mezera = mimo hřiště.
  */
 
 export interface Hole { name: string; par: number; rows: string[] }
@@ -59,21 +59,21 @@ export const HOLES: Hole[] = [
   ] },
   { name: 'Pískoviště', par: 3, rows: [
     '###########',
-    '#S..#..:O.#',
-    '#...#..:..#',
-    '#...#.....#',
-    '#...#.###.#',
+    '#S..=..:O.#',
+    '#...=..:..#',
+    '#...=.....#',
+    '#...=.===.#',
     '#.........#',
     '#....::...#',
     '###########',
   ] },
   { name: 'Cikcak', par: 4, rows: [
     '#########',
-    '#O..#...#',
-    '#...#...#',
-    '#...#.#.#',
-    '#.....#.#',
-    '#######.#',
+    '#O..=...#',
+    '#...=...#',
+    '#...=.=.#',
+    '#.....=.#',
+    '#======.#',
     '#S......#',
     '#########',
   ] },

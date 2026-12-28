@@ -40,4 +40,19 @@ describe('Mahjong páskování', () => {
     expect(after).toEqual(before);
     expect(g.moves().length).toBeGreaterThan(0);
   });
+
+  it('po zamíchání jde hrát dál na 200 rozdáních, i když kameny leží na sobě', () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const g = createMahjong(`zamichat${seed}`);
+      for (let guard = 0; guard < 400 && !g.cleared(); guard++) {
+        const move = g.moves()[0];
+        if (move) { g.match(move[0], move[1]); continue; }
+        const left = g.tiles.filter((t) => !t.removed).length;
+        g.shuffle(`${seed}:${guard}`);
+        expect(g.tiles.filter((t) => !t.removed).length).toBe(left);
+        expect(g.moves().length).toBeGreaterThan(0);
+      }
+      expect(g.cleared()).toBe(true);
+    }
+  }, 60_000);
 });

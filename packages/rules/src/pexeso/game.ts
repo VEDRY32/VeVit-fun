@@ -10,11 +10,16 @@ import { createRng, type Rng } from '@vevit-games/engine/core';
 export const PEXESO_RULES_VERSION = 1;
 
 /** Motivy jsou vlastní vektorové ilustrace, identifikované jménem sady. */
-export type MotifSet = 'zvirata' | 'ovoce' | 'doprava' | 'vesmir';
+export type MotifSet = 'zvirata' | 'ovoce' | 'doprava' | 'vesmir' | 'velka';
+
+const ANIMALS = ['jezek', 'liska', 'sova', 'bobr', 'rys', 'vydra', 'los', 'zajic',
+    'datel', 'kamzik', 'krtek', 'capek', 'tchor', 'sokol', 'strakapoud', 'kuna'];
 
 export const MOTIFS: Record<MotifSet, string[]> = {
-  zvirata: ['jezek', 'liska', 'sova', 'bobr', 'rys', 'vydra', 'los', 'zajic',
-    'datel', 'kamzik', 'krtek', 'capek', 'tchor', 'sokol', 'strakapoud', 'kuna'],
+  zvirata: ANIMALS,
+  // Deska 8×8 potřebuje 32 dvojic: samé různé, žádný motiv dvakrát.
+  velka: [...ANIMALS, 'jablko', 'hruska', 'tresne', 'jahoda', 'hrozen', 'houba', 'slunecnice', 'raketa',
+    'planeta', 'mesic', 'vlak', 'kolo', 'lod', 'letadlo', 'balon', 'dum'],
   ovoce: ['jablko', 'hruska', 'svestka', 'tresne', 'jahoda', 'malina', 'boruvka', 'rybiz',
     'meruňka', 'broskev', 'hrozen', 'angrest', 'ostruzina', 'brusinka', 'visne', 'kdoule'],
   doprava: ['tramvaj', 'vlak', 'autobus', 'kolo', 'lod', 'letadlo', 'metro', 'trolejbus',

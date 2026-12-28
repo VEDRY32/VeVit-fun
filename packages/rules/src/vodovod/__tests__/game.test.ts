@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '@vevit-games/engine/core';
-import { createVodovod, generateLevel, levelSpec, rotateMask, N, E, S, W } from '../index.js';
+import { createVodovod, type VodovodGame, generateLevel, levelSpec, rotateMask, N, E, S, W } from '../index.js';
 
 /** Otočí dílky do řešení (hledá rotaci, která dá stejnou masku). */
 function solve(game: ReturnType<typeof createVodovod>, solution: number[]): void {
@@ -62,5 +62,34 @@ describe('Vodovod', () => {
     const first = lvl.path[0]!;
     expect(game.wet(first)).toBe(true);
     expect(game.rotate(first)).toBe(false);
+  });
+});
+
+describe('hotová trasa', () => {
+  /** Otáčí první dílek, na kterém se trasa láme, dokud nedojde k odtoku. */
+  const connect = (game: VodovodGame): boolean => {
+    const visit = (depth: number): boolean => {
+      const at = game.trace();
+      if (at.complete) return true;
+      if (depth > 60) return false;
+      for (let k = 0; k < 4; k++) {
+        game.rotate(at.stop);
+        const next = game.trace();
+        if ((next.complete || next.steps > at.steps) && visit(depth + 1)) return true;
+      }
+      return false;
+    };
+    return visit(0);
+  };
+
+  it('trace pozná trasu až k odtoku a voda na ní nevyteče', () => {
+    const game = createVodovod('trasa');
+    expect(game.trace().complete).toBe(false);
+    expect(connect(game)).toBe(true);
+    game.state.countdown = 0;
+    let steps = 0;
+    while (game.state.levelDone === 0 && !game.state.over && steps++ < 5000) game.step();
+    expect(game.state.over).toBe(false);
+    expect(game.state.levelDone).toBeGreaterThan(0);
   });
 });

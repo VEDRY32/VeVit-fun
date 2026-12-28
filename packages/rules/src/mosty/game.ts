@@ -162,6 +162,10 @@ export interface MostyGame {
   readonly counts: number[];
   /** Přidá most mezi ostrovy (0 → 1 → 2 → 0). Vrací false, když by most křížil jiný. */
   cycle(a: number, b: number): boolean;
+  /** Hrana s mostem, který by nový most mezi ostrovy křížil, nebo -1. */
+  blocker(a: number, b: number): number;
+  /** Vrátí poslední postavený nebo zbořený most. */
+  undo(): boolean;
   /** Soused ostrova v daném směru, nebo -1. */
   neighbor(island: number, dx: number, dy: number): number;
   bridgesAt(island: number): number;
@@ -173,6 +177,7 @@ export function createMosty(seed: string, width: number, height: number, target:
   const puzzle = generateMosty(seed, width, height, target);
   const counts = Array<number>(puzzle.edges.length).fill(0);
   const edgeOf = (a: number, b: number): number => puzzle.edges.findIndex((e) => (e.a === a && e.b === b) || (e.a === b && e.b === a));
+  const history: [number, number][] = [];
   const game: MostyGame = {
     puzzle,
     counts,
@@ -181,9 +186,20 @@ export function createMosty(seed: string, width: number, height: number, target:
       const k = edgeOf(a, b);
       if (k < 0) return false;
       const next = (counts[k]! + 1) % 3;
-      if (next > 0 && puzzle.edges.some((f, j) => counts[j]! > 0 && crosses(puzzle.islands, puzzle.edges[k]!, f))) return false;
+      if (next > 0 && game.blocker(a, b) >= 0) return false;
+      history.push([k, counts[k]!]);
       counts[k] = next;
       game.moves++;
+      return true;
+    },
+    blocker(a, b) {
+      const k = edgeOf(a, b);
+      return k < 0 ? -1 : puzzle.edges.findIndex((f, j) => counts[j]! > 0 && crosses(puzzle.islands, puzzle.edges[k]!, f));
+    },
+    undo() {
+      const last = history.pop();
+      if (!last) return false;
+      counts[last[0]] = last[1];
       return true;
     },
     neighbor(island, dx, dy) {

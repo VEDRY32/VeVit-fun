@@ -44,7 +44,8 @@ export interface CaraState {
   level: number;
   lines: Seg[][];
   ink: number;
-  ball: { x: number; y: number; vx: number; vy: number; rot: number };
+  /** `rot` je natočení, `spin` rychlost otáčení. */
+  ball: { x: number; y: number; vx: number; vy: number; rot: number; spin: number };
   running: boolean;
   tick: number;
   inGoal: number;
@@ -89,16 +90,24 @@ export function createCara(levelIndex: number): {
   const level = LEVELS[levelIndex]!;
   const state: CaraState = {
     level: levelIndex, lines: [], ink: level.ink,
-    ball: { x: level.ball[0], y: level.ball[1], vx: 0, vy: 0, rot: 0 },
+    ball: { x: level.ball[0], y: level.ball[1], vx: 0, vy: 0, rot: 0, spin: 0 },
     running: false, tick: 0, inGoal: 0, result: null, reason: '',
   };
-  const colliders = (): Collider[] => [
+  let cached: { key: string; list: Collider[] } | null = null;
+  const build = (): Collider[] => [
     ...level.walls.map((s) => ({ s, r: 4, kind: 'zed' as const })),
     ...goalSegments(level.goal).map((s) => ({ s, r: 4, kind: 'zed' as const })),
     ...(level.spikes ?? []).map((s) => ({ s, r: 4, kind: 'osten' as const })),
     ...(level.bumpers ?? []).map((s) => ({ s, r: 5, kind: 'odraz' as const })),
     ...state.lines.flat().map((s) => ({ s, r: INK_R, kind: 'zed' as const })),
   ];
+
+  /** Tělesa se skládají znovu, jen když se změní čáry. */
+  const colliders = (): Collider[] => {
+    const key = `${state.lines.length}:${state.ink}`;
+    if (cached?.key !== key) cached = { key, list: build() };
+    return cached.list;
+  };
 
   return {
     state,
@@ -127,7 +136,7 @@ export function createCara(levelIndex: number): {
     },
     launch() { if (!state.result) state.running = true; },
     resetBall() {
-      state.ball = { x: level.ball[0], y: level.ball[1], vx: 0, vy: 0, rot: 0 };
+      state.ball = { x: level.ball[0], y: level.ball[1], vx: 0, vy: 0, rot: 0, spin: 0 };
       state.running = false; state.tick = 0; state.inGoal = 0; state.result = null; state.reason = '';
     },
     step() {
@@ -142,6 +151,8 @@ export function createCara(levelIndex: number): {
         b.x += b.vx / SUB;
         b.y += b.vy / SUB;
         for (const c of cols) {
+          const far = BALL_R + c.r;
+          if (Math.max(c.s[0], c.s[2]) < b.x - far || Math.min(c.s[0], c.s[2]) > b.x + far || Math.max(c.s[1], c.s[3]) < b.y - far || Math.min(c.s[1], c.s[3]) > b.y + far) continue;
           const [cx, cy] = closest(c.s, b.x, b.y);
           let nx = b.x - cx, ny = b.y - cy;
           const d = Math.hypot(nx, ny), min = BALL_R + c.r;
@@ -160,11 +171,13 @@ export function createCara(levelIndex: number): {
               // Valivé tření podél povrchu.
               const tx = -ny, ty = nx, vt = b.vx * tx + b.vy * ty;
               b.vx -= vt * 0.004 * tx; b.vy -= vt * 0.004 * ty;
+              // Roztáčí ji tření o povrch, ve vzduchu si rotaci drží.
+              b.spin += (vt / BALL_R - b.spin) * 0.3;
             }
           }
         }
       }
-      b.rot += b.vx / BALL_R;
+      b.rot += b.spin;
       if (hit) ev.push('naraz');
       const [gx, gy, gw] = level.goal;
       if (b.x > gx && b.x < gx + gw && b.y > gy - 44 && b.y < gy) {

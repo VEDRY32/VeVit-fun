@@ -8,7 +8,7 @@
 
 import { SCENES, type Hotspot, type Scene } from './scenes.js';
 
-export const OPICE_RULES_VERSION = 1;
+export const OPICE_RULES_VERSION = 2;
 
 /** Kroků, po které nahoře visí hláška. */
 export const MESSAGE_TICKS = 200;
@@ -105,7 +105,8 @@ export function createStastnaOpice(seed: string, startScene = 0): OpiceGame {
 
     say(spot.hint);
     state.mood = Math.min(1, state.mood + 0.18);
-    state.score += 50;
+    // Místa, která jen něco řeknou, body nedávají; jinak by šlo body naklikat.
+    if (spot.gives || spot.solves) state.score += 50;
 
     if (spot.gives && !state.inventory.includes(spot.gives)) {
       state.inventory.push(spot.gives);

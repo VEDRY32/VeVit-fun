@@ -10,7 +10,8 @@
  *   `F` start Ohně   `W` start Vody
  *   `D` dveře Ohně   `E` dveře Vody
  *   `r` rubín (bere Oheň)   `m` modrá kapka (bere Voda)
- *   `B` tlačítko   `G` brána (otevřená, dokud někdo stojí na tlačítku)
+ *   `B` tlačítko   `G` brána (otevřená, dokud na tlačítku někdo nebo něco stojí)
+ *   `K` bedna: dá se tlačit, vylézt na ni i položit na tlačítko
  */
 
 export interface LevelSpec {
@@ -127,6 +128,43 @@ export const LEVELS: LevelSpec[] = [
       '########################',
     ],
   },
+  {
+    name: 'Bedna na stráži',
+    rows: [
+      '########################',
+      '#............#.........#',
+      '#............#.........#',
+      '#............G.........#',
+      '#..r.........G.........#',
+      '#.===........G.........#',
+      '#.......m....G.........#',
+      '#......===...G..r..m...#',
+      '#............G.........#',
+      '#.F.W.K....B#G.........#',
+      '################ff#ww###',
+      '#....r.......D.......E.#',
+      '########################',
+    ],
+  },
+  {
+    // Žíravina vlevo je i pojistka: s bednou v koutě se jde začít znovu.
+    name: 'Schod navíc',
+    rows: [
+      '########################',
+      '#......................#',
+      '#......................#',
+      '#......................#',
+      '#....r.......m.........#',
+      '#...===.....===........#',
+      '#........m........r....#',
+      '#.......===......===...#',
+      '#......................#',
+      '#...........##ff##ww####',
+      '#...........#..........#',
+      '#x.F.W..K...#D.......E.#',
+      '########################',
+    ],
+  },
 ];
 
 export function validateLevel(level: LevelSpec): string[] {
@@ -135,7 +173,7 @@ export function validateLevel(level: LevelSpec): string[] {
   level.rows.forEach((row, i) => {
     if (row.length !== width) problems.push(`Řádek ${i} má ${row.length} znaků místo ${width}.`);
     for (const char of row) {
-      if (!'.#=fwxFWDErmBG'.includes(char)) problems.push(`Neznámý znak „${char}" na řádku ${i}.`);
+      if (!'.#=fwxFWDErmBGK'.includes(char)) problems.push(`Neznámý znak „${char}" na řádku ${i}.`);
     }
   });
   const count = (char: string): number =>

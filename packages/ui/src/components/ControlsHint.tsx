@@ -61,7 +61,7 @@ export function ControlsHint({
     <div className={`napoveda napoveda--${anchor}`} aria-live="polite">
       <ul className="napoveda__seznam">
         {remaining.map((item) => (
-          <li key={item.action}>
+          <li key={item.keys + item.label}>
             <kbd className="napoveda__klavesa">{item.keys}</kbd>
             <span>{item.label}</span>
           </li>

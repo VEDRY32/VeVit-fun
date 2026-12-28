@@ -28,4 +28,23 @@ describe('Skladník', () => {
     expect(g.state.boxes).toEqual(g.state.map.boxes);
     expect(g.state.moves).toBe(0);
   });
+
+  it('chůze na pole nikdy neposune bednu', () => {
+    for (let level = 0; level < 30; level++) {
+      const g = createSkladnik(level);
+      const { map } = g.state;
+      const boxes = [...g.state.boxes];
+      map.walls.forEach((_, to) => {
+        g.restart();
+        for (const i of g.route(to) ?? []) {
+          const d = i - g.state.player;
+          expect(g.move(Math.abs(d) === 1 ? d : 0, Math.abs(d) === map.width ? Math.sign(d) : 0)).toBe('move');
+        }
+        expect(g.state.boxes).toEqual(boxes);
+      });
+      g.restart();
+      // Začátek řešitelné úrovně nesmí hlásit zaseknutou bednu.
+      expect(g.stuck()).toEqual([]);
+    }
+  });
 });

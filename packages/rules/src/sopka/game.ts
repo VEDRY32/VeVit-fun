@@ -8,7 +8,7 @@
 
 import { createRng } from '@vevit-games/engine/core';
 
-export const SOPKA_RULES_VERSION = 1;
+export const SOPKA_RULES_VERSION = 2;
 export const GW = 40;
 export const GH = 26;
 export const LEVEL_COUNT = 12;
@@ -17,6 +17,8 @@ export interface House { x: number; y: number; alive: boolean }
 export interface SopkaState {
   height: Float32Array;
   lava: Float32Array;
+  /** Teplota lávy 0..1. */
+  heat: Float32Array;
   houses: House[];
   source: [number, number];
   tick: number;
@@ -33,42 +35,58 @@ export type SopkaEvent = { type: 'dum'; index: number } | { type: 'erupce' } | {
 
 const idx = (x: number, y: number): number => y * GW + x;
 
-export function flowStep(h: Float32Array, l: Float32Array): void {
-  const delta = new Float32Array(GW * GH);
+/** Pracovní pole se vyrobí jednou, krok simulace už nic nového nezakládá. */
+export interface Flow { delta: Float32Array; carried: Float32Array; heat: Float32Array; drained: number }
+export const createFlow = (): Flow => ({ delta: new Float32Array(GW * GH), carried: new Float32Array(GW * GH), heat: new Float32Array(GW * GH), drained: 0 });
+
+const NX = [1, -1, 0, 0], NY = [0, 0, 1, -1];
+const drop = new Float64Array(4);
+
+/**
+ * Jeden krok lávy. Dělí se mezi sousedy podle toho, o kolik jsou níž.
+ * Žhavá láva je řídká a teče rychle, chladnoucí houstne a tuhne v kámen.
+ */
+export function flowStep(h: Float32Array, l: Float32Array, f: Flow): void {
+  const { delta, carried, heat } = f;
+  delta.fill(0);
+  carried.fill(0);
   for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
     const i = idx(x, y);
     const amount = l[i]!;
     if (amount <= 0.001) continue;
     const s = h[i]! + amount;
     let total = 0;
-    const outs: [number, number][] = [];
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      const nx = x + dx, ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) {
-        // Okraj mapy: láva odtéká pryč, jen když je to z kopce dolů (spodní okraj).
-        if (ny >= GH) { outs.push([-1, 0.5]); total += 0.5; }
-        continue;
-      }
-      const j = idx(nx, ny);
-      const d = s - (h[j]! + l[j]!);
-      if (d > 0) { outs.push([j, d]); total += d; }
+    for (let k = 0; k < 4; k++) {
+      const nx = x + NX[k]!, ny = y + NY[k]!;
+      drop[k] = 0;
+      if (nx < 0 || nx >= GW || ny < 0) continue;
+      // Spodním okrajem láva odtéká z mapy.
+      const d = ny >= GH ? 0.5 : s - (h[idx(nx, ny)]! + l[idx(nx, ny)]!);
+      if (d > 0) { drop[k] = d; total += d; }
     }
     if (!total) continue;
-    const move = Math.min(amount * 0.9, total * 0.3);
-    for (const [j, d] of outs) {
-      const m = move * (d / total);
+    const move = Math.min(amount * 0.9, total * (0.1 + 0.22 * heat[i]!));
+    for (let k = 0; k < 4; k++) {
+      if (!drop[k]) continue;
+      const m = move * (drop[k]! / total);
       delta[i]! -= m;
-      if (j >= 0) delta[j]! += m;
+      carried[i]! -= m * heat[i]!;
+      const ny = y + NY[k]!;
+      if (ny >= GH) { f.drained += m; continue; }
+      const j = idx(x + NX[k]!, ny);
+      delta[j]! += m;
+      carried[j]! += m * heat[i]!;
     }
   }
   for (let i = 0; i < l.length; i++) {
-    l[i] = Math.max(0, l[i]! + delta[i]!);
-    // Chladnutí: tenká vrstva tuhne rychleji.
-    if (l[i]! > 0) {
-      const cool = Math.min(l[i]!, l[i]! * 0.0016 + 0.00025);
-      l[i]! -= cool;
-      h[i]! += cool;
-    }
+    const was = l[i]!, now = Math.max(0, was + delta[i]!);
+    if (now <= 0) { l[i] = 0; heat[i] = 0; continue; }
+    const mixed = Math.max(0, Math.min(1, (was * heat[i]! + carried[i]!) / now));
+    // Tenká vrstva chladne i tuhne rychleji než tlustá.
+    heat[i] = mixed * (1 - 0.0012 - 0.0016 / (0.25 + now));
+    const cool = Math.min(now, (now * 0.0016 + 0.00025) * (1.5 - 0.7 * heat[i]!));
+    l[i] = now - cool;
+    h[i]! += cool;
   }
 }
 
@@ -77,9 +95,11 @@ function dryRun(height: Float32Array, source: [number, number], rate: number, er
   const h = new Float32Array(height);
   const l = new Float32Array(GW * GH);
   const touched = new Uint8Array(GW * GH);
+  const f = createFlow();
+  const at = idx(source[0], source[1]);
   for (let t = 0; t < erupt + 1200; t++) {
-    if (t < erupt) l[idx(source[0], source[1])]! += rate;
-    flowStep(h, l);
+    if (t < erupt) { l[at]! += rate; f.heat[at] = 1; }
+    flowStep(h, l, f);
     for (let i = 0; i < l.length; i++) if (l[i]! > 0.06) touched[i] = 1;
   }
   return touched;
@@ -119,9 +139,10 @@ export function createSopka(level: number, seed = 'sopka'): { state: SopkaState;
   };
   place(threatened, Math.ceil(spec.houses * 0.7));
   place(safe, spec.houses);
-  const state: SopkaState = { height, lava: new Float32Array(GW * GH), houses, source: [sx, sy], tick: 0, phase: 'priprava', prepTicks: spec.prep, eruptTicks: spec.erupt, rate: spec.rate, budget: spec.budget, level, eruptStart: 0 };
+  const work = createFlow();
+  const state: SopkaState = { height, lava: new Float32Array(GW * GH), heat: work.heat, houses, source: [sx, sy], tick: 0, phase: 'priprava', prepTicks: spec.prep, eruptTicks: spec.erupt, rate: spec.rate, budget: spec.budget, level, eruptStart: 0 };
 
-  const flow = (): void => flowStep(state.height, state.lava);
+  const flow = (): void => flowStep(state.height, state.lava, work);
   const api = {
     state,
     start() { if (state.phase === 'priprava') state.prepTicks = 0; },
@@ -134,7 +155,8 @@ export function createSopka(level: number, seed = 'sopka'): { state: SopkaState;
         return ev;
       }
       if (state.phase === 'erupce') {
-        state.lava[idx(...state.source)]! += state.rate;
+        state.lava[idx(state.source[0], state.source[1])]! += state.rate;
+        state.heat[idx(state.source[0], state.source[1])] = 1;
         if (--state.eruptTicks <= 0) state.phase = 'dohasinani';
       }
       flow();

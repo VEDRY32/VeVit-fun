@@ -8,9 +8,9 @@
  */
 
 import { createRng } from '@vevit-games/engine/core';
-import { bestMove, WIN, type SearchGame } from '../ai/minimax.js';
+import { finish, searchMove, WIN, type SearchGame } from '../ai/minimax.js';
 
-export const DAMA_RULES_VERSION = 1;
+export const DAMA_RULES_VERSION = 2;
 
 /** 1 bílý kámen, 2 bílá dáma, -1 černý kámen, -2 černá dáma. Bílý hraje zdola nahoru. */
 export interface DamaState { board: number[]; turn: 1 | -1; quiet: number }
@@ -110,6 +110,8 @@ export const damaSearch: SearchGame<DamaState, DamaMove> = {
   moves: legalMoves,
   play,
   terminal: (s) => result(s) != null,
+  // Povinné braní se musí dohrát, jinak počítač nabídne kámen těsně za obzorem.
+  unsettled: (s) => (legalMoves(s)[0]?.captured.length ?? 0) > 0,
   evaluate(s) {
     const r = result(s);
     if (r != null) return r === 0 ? 0 : r === s.turn ? WIN : -WIN;
@@ -128,7 +130,10 @@ export const damaSearch: SearchGame<DamaState, DamaMove> = {
 export type Level = 'lehka' | 'stredni' | 'tezka';
 const DEPTH: Record<Level, number> = { lehka: 1, stredni: 3, tezka: 5 };
 
-export function aiMove(s: DamaState, level: Level, seed: string): DamaMove | null {
+/** Rozmýšlení po kouskách; hra volá `next()` jednou za krok, obraz tak neškubne. */
+export function* aiThink(s: DamaState, level: Level, seed: string): Generator<void, DamaMove | null> {
   const rng = createRng(`dama:${seed}:${s.board.join('')}`);
-  return bestMove(damaSearch, s, DEPTH[level], rng, level === 'lehka' ? 120 : 2);
+  return yield* searchMove(damaSearch, s, DEPTH[level], rng, level === 'lehka' ? 120 : 2);
 }
+
+export const aiMove = (s: DamaState, level: Level, seed: string): DamaMove | null => finish(aiThink(s, level, seed));

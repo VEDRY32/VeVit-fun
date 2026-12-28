@@ -1,16 +1,17 @@
 /** Spojovačka — tažením od barevného bodu kreslíš čáru. */
 
 import {
-  mountCanvasGame, drawHeader, formatTime, herniPaleta, paleta, withAlpha,
-  type GameContext, type GameInstance, type GameModule,
+  clickedButton, createMotion, createParticles, drawButton, drawHeader, ease, formatTime, herniPaleta, mountCanvasGame,
+  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import { createSpojovacka, type SpojovackaGame } from '@vevit-games/rules/spojovacka';
 import { manifest } from './manifest.js';
+import { drawBoard, drawFill, drawRoom } from './render.js';
 
 export { manifest };
 
 const VW = 520;
-const VH = 580;
+const VH = 610;
 const BOARD = 480;
 const BX = 20;
 const BY = 64;
@@ -19,7 +20,12 @@ export const COLORS = [
   herniPaleta.tyrkys, herniPaleta.ruzova, herniPaleta.limetka, herniPaleta.hneda, '#F4F4F5', herniPaleta.indigo,
 ];
 
-export const controlHints = [{ action: 'pointer', label: 'Táhni od barevné tečky', keys: 'myš / prst' }];
+export const keymap: Partial<Keymap> = { b: ['KeyZ', 'Backspace'] };
+
+export const controlHints = [
+  { action: 'pointer', label: 'Táhni od barevné tečky', keys: 'myš / prst' },
+  { action: 'b', label: 'Krok zpět', keys: 'Z' },
+];
 
 export const touchHints = [
   { action: 'pointer', keys: 'táhni', label: 'od barevné tečky k druhé' },
@@ -27,52 +33,22 @@ export const touchHints = [
 
 const SIZES: Record<string, number> = { male: 5, stredni: 7, velke: 9, denni: 7 };
 
-function drawBoard(c: CanvasRenderingContext2D, g: SpojovackaGame, showSolution = false): void {
-  const size = g.puzzle.size;
-  const cell = BOARD / size;
-  c.fillStyle = paleta.pult;
-  c.beginPath();
-  c.roundRect(BX - 4, BY - 4, BOARD + 8, BOARD + 8, 12);
-  c.fill();
-  // Vyplněná pole slabě podbarvená barvou čáry.
-  const paths = showSolution ? g.puzzle.solution : g.paths;
-  paths.forEach((p, col) => {
-    c.fillStyle = withAlpha(COLORS[col % COLORS.length]!, 0.16);
-    for (const i of p) c.fillRect(BX + (i % size) * cell, BY + Math.floor(i / size) * cell, cell, cell);
-  });
-  c.strokeStyle = 'rgba(238,242,255,0.08)';
-  c.lineWidth = 1;
-  for (let k = 1; k < size; k++) {
-    c.beginPath();
-    c.moveTo(BX + k * cell, BY); c.lineTo(BX + k * cell, BY + BOARD);
-    c.moveTo(BX, BY + k * cell); c.lineTo(BX + BOARD, BY + k * cell);
-    c.stroke();
-  }
-  const ctr = (i: number): [number, number] => [BX + (i % size + 0.5) * cell, BY + (Math.floor(i / size) + 0.5) * cell];
-  paths.forEach((p, col) => {
-    if (p.length < 2) return;
-    c.strokeStyle = COLORS[col % COLORS.length]!;
-    c.lineWidth = cell * 0.32;
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    c.beginPath();
-    p.forEach((i, k) => { const [x, y] = ctr(i); if (k === 0) c.moveTo(x, y); else c.lineTo(x, y); });
-    c.stroke();
-  });
-  g.puzzle.pairs.forEach((pair, col) => {
-    for (const i of pair) {
-      const [x, y] = ctr(i);
-      c.fillStyle = COLORS[col % COLORS.length]!;
-      c.beginPath();
-      c.arc(x, y, cell * 0.34, 0, Math.PI * 2);
-      c.fill();
-      if (!showSolution && g.connected(col)) {
-        c.strokeStyle = '#FFFFFF';
-        c.lineWidth = 2;
-        c.stroke();
-      }
-    }
-  });
+const undoButton: CanvasButton = { id: 'zpet', label: '↶ Zpět', x: BX, y: VH - 48, w: 104, h: 34 };
+
+function banner(c: CanvasRenderingContext2D, text: string, y: number, k: number, color: string): void {
+  c.save();
+  c.translate(VW / 2, y);
+  c.scale(k, k);
+  c.font = '800 26px Inter, system-ui, sans-serif';
+  const w = c.measureText(text).width + 56;
+  c.fillStyle = 'rgba(10,16,26,0.82)';
+  c.beginPath(); c.roundRect(-w / 2, -28, w, 56, 16); c.fill();
+  c.strokeStyle = color; c.lineWidth = 2; c.stroke();
+  c.fillStyle = color;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(text, 0, 1);
+  c.restore();
 }
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
@@ -81,7 +57,25 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     const game = createSpojovacka(ctx.seed, size);
     const cell = BOARD / size;
     let dragging = false;
-    let lastConnected = 0;
+    const motion = createMotion(ctx.theme.reducedMotion);
+    const fx = createParticles(ctx.rng.fork('fx'), 240);
+    const linked = game.puzzle.pairs.map(() => false);
+    let last = { x: 0, y: 0 };
+    let active = -1;
+    let doneAt = 0;
+    /** Zahraje a rozsvítí spoje, které přibyly; vrátí jejich počet. */
+    const refresh = (): number => {
+      game.puzzle.pairs.forEach((pair, col) => {
+        const now = game.connected(col);
+        if (now && !linked[col]) {
+          motion.play(`spoj${col}`, 0.5);
+          ctx.audio.play('pickup', 0.9 + linked.filter(Boolean).length * 0.06);
+          for (const i of pair) fx.emit({ x: BX + (i % size + 0.5) * cell, y: BY + (Math.floor(i / size) + 0.5) * cell, count: 10, color: COLORS[col]!, speed: 2.4, life: 26, size: 4, shape: 'jiskra', glow: true });
+        }
+        linked[col] = now;
+      });
+      return linked.filter(Boolean).length;
+    };
     const cellAt = (x: number, y: number): number => {
       const cx = Math.floor((x - BX) / cell), cy = Math.floor((y - BY) / cell);
       return cx >= 0 && cy >= 0 && cx < size && cy < size ? cy * size + cx : -1;
@@ -90,44 +84,66 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       update() {
         if (api.isFinished()) return;
         const p = ctx.input.pointer;
+        fx.update();
+        if (!p.down && (ctx.input.pressed('b') || clickedButton(p, [undoButton]))) {
+          ctx.audio.play(game.undo() ? 'click' : 'error');
+          api.score(refresh());
+          return;
+        }
         if (p.pressed) {
           const c = cellAt(p.x, p.y);
-          dragging = c >= 0 && game.begin(c) >= 0;
+          active = c >= 0 ? game.begin(c) : -1;
+          dragging = active >= 0;
+          last = { x: p.x, y: p.y };
           if (dragging) ctx.audio.play('click');
         }
         if (dragging && p.down) {
-          const c = cellAt(p.x, p.y);
-          if (c >= 0 && game.extend(c)) ctx.audio.play('tick', 1.5);
+          // Rychlý tah přeskočí pole, proto se projde celá úsečka od minula.
+          const steps = Math.max(1, Math.ceil(Math.hypot(p.x - last.x, p.y - last.y) / (cell * 0.3)));
+          for (let k = 1; k <= steps; k++) {
+            const c = cellAt(last.x + ((p.x - last.x) * k) / steps, last.y + ((p.y - last.y) * k) / steps);
+            if (c >= 0 && game.extend(c)) ctx.audio.play('tick', 1.2 + Math.min(0.8, game.paths[active]!.length * 0.05));
+          }
+          last = { x: p.x, y: p.y };
+          refresh();
         }
         if (p.released && dragging) {
           dragging = false;
+          active = -1;
           game.end();
-          const n = game.puzzle.pairs.filter((_, col) => game.connected(col)).length;
-          if (n > lastConnected) ctx.audio.play('pickup');
-          lastConnected = n;
-          api.score(n);
+          api.score(refresh());
           if (game.solved()) {
-            api.juice.flash(herniPaleta.zelena, 0.2);
+            doneAt = 1;
+            motion.play('konec', 0.4);
             api.finish({ win: true, score: api.elapsedMs(), stats: { tahy: game.moves } });
           }
         }
       },
-      draw(c) {
+      draw(c, time, { dt }) {
+        motion.tick(dt);
+        drawRoom(c, VW, VH);
         const filled = game.paths.reduce((n, p) => n + p.length, 0);
         const connected = game.puzzle.pairs.filter((_, col) => game.connected(col)).length;
         drawHeader(c, VW, `${connected}/${game.puzzle.pairs.length} spojeno · ${Math.round((filled / (size * size)) * 100)} %`, formatTime(api.elapsedMs()), ctx.theme);
-        drawBoard(c, game);
+        const p = ctx.input.pointer;
+        drawBoard(c, game, { bx: BX, by: BY, board: BOARD, colors: COLORS, time: ctx.theme.reducedMotion ? 0 : time, motion, active, hover: api.isFinished() ? -1 : cellAt(p.x, p.y), letters: ctx.theme.colorblind, done: doneAt });
+        fx.render(c);
+        drawFill(c, BX + 120, VH - 37, BOARD - 120, motion.to('plno', filled / (size * size), 9), herniPaleta.zelena);
+        if (!api.isFinished()) drawButton(c, undoButton, ctx.theme);
         if (!api.isFinished() && connected === game.puzzle.pairs.length && filled < size * size) {
-          c.fillStyle = ctx.theme.textMuted;
-          c.font = '500 14px Inter, system-ui, sans-serif';
+          c.fillStyle = '#FFE9A8';
+          c.font = '600 13px Inter, system-ui, sans-serif';
           c.textAlign = 'center';
-          c.fillText('Všechno spojeno — ještě vyplň prázdná pole.', VW / 2, VH - 18);
+          c.textBaseline = 'middle';
+          c.fillText('Všechno spojeno, ještě vyplň prázdná pole.', BX + 120 + (BOARD - 120) / 2, VH - 12);
         }
+        if (doneAt) banner(c, 'Celá deska pod proudem!', VH / 2, ease.back(motion.t('konec')), '#8FF0B4');
       },
     };
   });
 }
 
+const still = createMotion(true);
 let attract: SpojovackaGame | null = null;
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
@@ -142,14 +158,15 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
     budget -= take;
     g.paths[col] = seg.slice(0, take);
   });
-  c.fillStyle = paleta.noc;
-  c.fillRect(0, 0, canvas.width, canvas.height);
+  drawRoom(c, canvas.width, canvas.height);
   const scale = Math.min(canvas.width, canvas.height) / (BOARD + 24);
   c.save();
   c.translate((canvas.width - BOARD * scale) / 2 - BX * scale, (canvas.height - BOARD * scale) / 2 - BY * scale);
   c.scale(scale, scale);
-  drawBoard(c, g);
+  drawBoard(c, g, { bx: BX, by: BY, board: BOARD, colors: COLORS, time: t, motion: still, active: -1, hover: -1, letters: false, done: 0 });
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };
+export const hintAnchor = 'vpravo-dole' as const;
+
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchHints, hintAnchor };

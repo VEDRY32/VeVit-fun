@@ -175,41 +175,6 @@ describe('Hledač min — hromadné odkrytí', () => {
   });
 });
 
-describe('Hledač min — režim bez hádání', () => {
-  it('vygeneruje pole, které jde dohrát odvozením', () => {
-    // Menší pole s rozumnou hustotou; generátor má 200 pokusů.
-    let solvableCount = 0;
-    for (let i = 0; i < 20; i++) {
-      const game = createHledacMin(`bez-hadani-${i}`, {
-        width: 9, height: 9, mines: 10, noGuessing: true,
-      });
-      game.reveal(4, 4);
-      // Zkus hru dohrát čistě odvozením: opakuj hromadné odkrytí a vlajkování.
-      for (let round = 0; round < 200 && !game.state.over; round++) {
-        let progress = false;
-        for (let idx = 0; idx < 81; idx++) {
-          if (game.state.cells[idx] !== 'revealed') continue;
-          const count = game.state.counts[idx]!;
-          if (count <= 0) continue;
-          const around = game.neighbours(idx);
-          const hidden = around.filter((n) => game.state.cells[n] === 'hidden');
-          const flags = around.filter((n) => game.state.cells[n] === 'flagged').length;
-          if (hidden.length > 0 && count - flags === hidden.length) {
-            for (const n of hidden) game.toggleFlag(n % 9, Math.floor(n / 9));
-            progress = true;
-          } else if (hidden.length > 0 && count === flags) {
-            game.chord(idx % 9, Math.floor(idx / 9));
-            progress = true;
-          }
-        }
-        if (!progress) break;
-      }
-      if (game.state.won) solvableCount++;
-    }
-    // Generátor nemusí uspět pokaždé, ale drtivá většina musí být čistá.
-    expect(solvableCount).toBeGreaterThanOrEqual(18);
-  });
-});
 
 describe('Hledač min — čas', () => {
   it('čas běží až od prvního odkrytí', () => {
@@ -245,5 +210,47 @@ describe('prohra', () => {
     expect(game.state.over).toBe(true);
     for (const mine of mines) expect(game.state.cells[mine]).toBe('revealed');
     expect(game.state.cells[safe]).toBe('wrongFlag');
+  });
+});
+
+describe('bez hádání na větším počtu zadání', () => {
+  /** Nezávislý řešitel: jen základní pravidla a porovnání dvou čísel. */
+  const finish = (seed: string, difficulty: 'zacatecnik' | 'pokrocily'): boolean => {
+    const game = createHledacMin(seed, { ...DIFFICULTIES[difficulty], noGuessing: true });
+    const { width } = game.config;
+    game.reveal(4, 4);
+    for (let guard = 0; guard < 2000 && !game.state.over; guard++) {
+      const facts = [];
+      let safe = -1;
+      for (let i = 0; i < game.state.cells.length; i++) {
+        if (game.state.cells[i] !== 'revealed' || game.state.counts[i]! <= 0) continue;
+        const around = game.neighbours(i);
+        const cells = around.filter((n) => game.state.cells[n] === 'hidden');
+        const mines = game.state.counts[i]! - around.filter((n) => game.state.cells[n] === 'flagged').length;
+        if (cells.length > 0) facts.push({ cells, mines });
+      }
+      const apply = (cells: number[], mines: number): boolean => {
+        if (cells.length === 0) return false;
+        if (mines === 0) { safe = cells[0]!; return true; }
+        if (mines === cells.length) { for (const n of cells) game.toggleFlag(n % width, Math.floor(n / width)); return true; }
+        return false;
+      };
+      let moved = facts.some((f) => apply(f.cells, f.mines));
+      for (const a of facts) {
+        if (moved) break;
+        for (const b of facts) {
+          if (a === b || !a.cells.every((n) => b.cells.includes(n))) continue;
+          if (apply(b.cells.filter((n) => !a.cells.includes(n)), b.mines - a.mines)) { moved = true; break; }
+        }
+      }
+      if (!moved) return false;
+      if (safe >= 0) game.reveal(safe % width, Math.floor(safe / width));
+    }
+    return game.state.won;
+  };
+
+  it('dvě stě malých a čtyřicet velkých polí jde dohrát čistou logikou', () => {
+    for (let i = 0; i < 200; i++) expect(finish(`male-${i}`, 'zacatecnik'), `male-${i}`).toBe(true);
+    for (let i = 0; i < 40; i++) expect(finish(`velke-${i}`, 'pokrocily'), `velke-${i}`).toBe(true);
   });
 });

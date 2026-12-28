@@ -10,7 +10,7 @@
 
 import { createRng, type Rng } from '@vevit-games/engine/core';
 
-export const VODOVOD_RULES_VERSION = 1;
+export const VODOVOD_RULES_VERSION = 2;
 
 /** Strany jako bity: sever, východ, jih, západ. */
 export const N = 1, E = 2, S = 4, W = 8;
@@ -45,6 +45,8 @@ export interface VodovodState {
   /** Kroky zbývající do další úrovně po úspěchu (0 = hraje se). */
   levelDone: number;
   leak: number;
+  /** Trasa až k odtoku je hotová, voda už jen doběhne. */
+  sure: boolean;
   over: boolean;
 }
 
@@ -54,6 +56,8 @@ export interface VodovodGame {
   /** Pustit vodu hned (a tím zrychlit), odměnou je bonus za ušetřený čas. */
   hurry(): void;
   step(): void;
+  /** Kudy voda poteče od místa, kde je teď: konec trasy a jestli dojde do odtoku. */
+  trace(): { complete: boolean; stop: number; steps: number };
   /** Je dílek s indexem součástí vody? */
   wet(index: number): boolean;
 }
@@ -110,7 +114,7 @@ export function createVodovod(seed: string): VodovodGame {
   const state: VodovodState = {
     level: 0, width: 0, height: 0, tiles: [], fill: [], sourceRow: 0, drainRow: 0,
     countdown: 0, speed: 0, fast: false, head: -1, headFrom: W, headProgress: 0,
-    filled: 0, score: 0, tick: 0, levelDone: 0, leak: -1, over: false,
+    filled: 0, score: 0, tick: 0, levelDone: 0, leak: -1, sure: false, over: false,
   };
 
   const load = (level: number): void => {
@@ -121,7 +125,7 @@ export function createVodovod(seed: string): VodovodGame {
       fill: Array<number>(spec.width * spec.height).fill(0),
       sourceRow: lvl.sourceRow, drainRow: lvl.drainRow,
       countdown: spec.countdown, speed: spec.speed, fast: false,
-      head: -1, headFrom: W, headProgress: 0, filled: 0, levelDone: 0, leak: -1,
+      head: -1, headFrom: W, headProgress: 0, filled: 0, levelDone: 0, leak: -1, sure: false,
     });
   };
   load(0);
@@ -160,8 +164,26 @@ export function createVodovod(seed: string): VodovodGame {
     enter(next, opposite(out));
   };
 
+  const trace = (): { complete: boolean; stop: number; steps: number } => {
+    let i = state.head, from = state.headFrom;
+    if (i < 0) { i = state.sourceRow * state.width; from = W; }
+    const seen = new Set<number>();
+    for (let steps = 0; ; steps++) {
+      if ((state.tiles[i]! & from) === 0 || (i !== state.head && state.fill[i]! > 0) || seen.has(i)) return { complete: false, stop: i, steps };
+      seen.add(i);
+      const out = DIRS.find((d) => (state.tiles[i]! & ~from & d) !== 0)!;
+      const x = (i % state.width) + DX[out]!;
+      const y = Math.floor(i / state.width) + DY[out]!;
+      if (x === state.width && y === state.drainRow && out === E) return { complete: true, stop: i, steps };
+      if (x < 0 || y < 0 || x >= state.width || y >= state.height) return { complete: false, stop: i, steps };
+      i = y * state.width + x;
+      from = opposite(out);
+    }
+  };
+
   return {
     state,
+    trace,
     rotate(index) {
       if (state.over || state.levelDone > 0) return false;
       if (index < 0 || index >= state.tiles.length) return false;
@@ -192,7 +214,11 @@ export function createVodovod(seed: string): VodovodGame {
         if ((state.tiles[first]! & W) === 0) return fail(first);
         enter(first, W);
       }
-      state.headProgress += 1 / (state.fast ? 5 : state.speed);
+      // Hotová trasa už se nemůže pokazit ničím než hráčem, tak voda přidá.
+      state.sure = trace().complete;
+      const bend = state.tiles[state.head]! !== (N | S) && state.tiles[state.head]! !== (E | W);
+      // Koleno je kratší než rovinka, voda ho proteče dřív.
+      state.headProgress += (bend ? 1.27 : 1) / (state.fast ? 5 : state.sure ? Math.min(12, state.speed) : state.speed);
       if (state.headProgress >= 1) advance();
     },
     wet(index) {
