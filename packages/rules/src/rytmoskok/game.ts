@@ -26,7 +26,7 @@ const PATTERNS: Cell[][][] = [
 ];
 
 export type Judge = 'perfektne' | 'dobre' | 'mimo';
-export type Event = { type: 'skok'; judge: Judge } | { type: 'naraz' } | { type: 'nota' } | { type: 'doba'; beat: number } | { type: 'konec' };
+export type Event = { type: 'skok'; judge: Judge; off: number } | { type: 'naraz' } | { type: 'nota' } | { type: 'doba'; beat: number } | { type: 'konec' };
 
 export interface Obstacle { beat: number; kind: 1 | 2 | 3; done: boolean }
 
@@ -39,10 +39,11 @@ export function barPattern(seed: string, bar: number): Cell[] {
   return [...rng.pick(PATTERNS[level]!)];
 }
 
-export function createRytmoskok(seed: string) {
+/** `delay` = o kolik kroků hráč slyší hudbu později; posouvá jen hodnocení, ne překážky. */
+export function createRytmoskok(seed: string, delay = 0) {
   const state = {
     tick: 0, height: 0, jumpStart: -10, buffered: -1, lives: LIVES, combo: 0, best: 0, score: 0,
-    invulnerable: 0, over: false, obstacles: [] as Obstacle[], generatedBars: 0, lastBeat: -1,
+    delay, invulnerable: 0, over: false, obstacles: [] as Obstacle[], generatedBars: 0, lastBeat: -1,
     perfect: 0, good: 0, miss: 0,
   };
   const beatNow = (): number => state.tick / TICKS_PER_BEAT;
@@ -59,7 +60,9 @@ export function createRytmoskok(seed: string) {
   /** `at` = kdy skok začne, `pressed` = kdy hráč zmáčkl (podle toho se hodnotí). */
   const startJump = (at: number, pressed: number, ev: Event[]): void => {
     state.jumpStart = at;
-    const off = Math.abs(pressed - Math.round(pressed)) * TICKS_PER_BEAT;
+    const at0 = pressed - state.delay / TICKS_PER_BEAT;
+    const signed = (at0 - Math.round(at0)) * TICKS_PER_BEAT;
+    const off = Math.abs(signed);
     const judge: Judge = off <= 2.5 ? 'perfektne' : off <= 6 ? 'dobre' : 'mimo';
     if (judge === 'mimo') { state.combo = 0; state.miss++; }
     else {
@@ -68,7 +71,7 @@ export function createRytmoskok(seed: string) {
       state.score += (judge === 'perfektne' ? 100 : 50) * (1 + Math.floor(state.combo / 8));
       if (judge === 'perfektne') state.perfect++; else state.good++;
     }
-    ev.push({ type: 'skok', judge });
+    ev.push({ type: 'skok', judge, off: signed });
   };
 
   return {

@@ -14,7 +14,7 @@ import {
 } from '../platform/index.js';
 import { LEVELS, type LevelSpec } from './levels.js';
 
-export const NAJEZDNIK_RULES_VERSION = 1;
+export const NAJEZDNIK_RULES_VERSION = 2;
 
 export const TILE = 24;
 export const HERO_W = 16;
@@ -26,6 +26,11 @@ const RUN_MAX = 4.1;
 const FRICTION = 0.78;
 const JUMP_VELOCITY = -9.8;
 const COYOTE_TICKS = 6;
+/** Skok stisknutý těsně před dopadem se provede po dopadu. */
+const JUMP_BUFFER_TICKS = 7;
+/** Puštěním skoku se stoupání zkrátí na tuhle rychlost. */
+const JUMP_CUT = -4.6;
+const FALL_DAMAGE = 2;
 const SHOT_SPEED = 7.5;
 const FIRE_INTERVAL = 11;
 const HURT_TICKS = 50;
@@ -69,6 +74,9 @@ export interface NajezdnikState {
   hurtTicks: number;
   fireTimer: number;
   coyote: number;
+  jumpBuffer: number;
+  /** Po pádu do propasti se hrdina vrátí sem. */
+  safe: { x: number; y: number };
   enemies: Enemy[];
   shots: Shot[];
   pickups: Pickup[];
@@ -105,6 +113,8 @@ export function createNajezdnik(seed: string, startLevel = 0): NajezdnikGame {
     hurtTicks: 0,
     fireTimer: 0,
     coyote: 0,
+    jumpBuffer: 0,
+    safe: { x: 0, y: 0 },
     enemies: [],
     shots: [],
     pickups: [],
@@ -156,6 +166,7 @@ export function createNajezdnik(seed: string, startLevel = 0): NajezdnikGame {
         const py = ty * TILE;
         if (char === '@') {
           state.player = createBody(px + 4, py + TILE - HERO_H, HERO_W, HERO_H);
+          state.safe = { x: state.player.x, y: state.player.y };
         } else if (char === 'X') {
           state.exit = { x: px, y: py };
         } else if (char === 'v' || char === 't') {
@@ -187,10 +198,20 @@ export function createNajezdnik(seed: string, startLevel = 0): NajezdnikGame {
     }
   };
 
+  /** Bodáky zraní po celé šířce nohou, jen o kousek zúžené. */
   const onSpikes = (body: Body): boolean => {
-    const tx = Math.floor((body.x + body.w / 2) / TILE);
     const ty = Math.floor((body.y + body.h - 1) / TILE);
-    return charAt(tx, ty) === '^';
+    const from = Math.floor((body.x + 3) / TILE);
+    const to = Math.floor((body.x + body.w - 3) / TILE);
+    for (let tx = from; tx <= to; tx++) if (charAt(tx, ty) === '^') return true;
+    return false;
+  };
+
+  /** Zásah odhodí hrdinu od zdroje. */
+  const knock = (fromX: number): void => {
+    const p = state.player;
+    p.vx = p.x + p.w / 2 < fromX ? -5 : 5;
+    p.vy = Math.min(p.vy, -4);
   };
 
   /** Vidí nepřítel hráče? Stačí přibližně stejná výška a rozumná dálka. */
@@ -254,9 +275,14 @@ export function createNajezdnik(seed: string, startLevel = 0): NajezdnikGame {
 
       if (p.onGround) state.coyote = COYOTE_TICKS;
       else if (state.coyote > 0) state.coyote--;
-      if (justPressed(mask, previous, BIT.up) && state.coyote > 0) {
+      if (justPressed(mask, previous, BIT.up)) state.jumpBuffer = JUMP_BUFFER_TICKS;
+      else if (state.jumpBuffer > 0) state.jumpBuffer--;
+      if (state.jumpBuffer > 0 && state.coyote > 0) {
         p.vy = JUMP_VELOCITY;
         state.coyote = 0;
+        state.jumpBuffer = 0;
+      } else if (!isHeld(mask, BIT.up) && p.vy < JUMP_CUT && state.hurtTicks < HURT_TICKS - 12) {
+        p.vy = JUMP_CUT;
       }
 
       if (isHeld(mask, BIT.a) && state.fireTimer === 0 && state.ammo > 0) {
@@ -296,7 +322,10 @@ export function createNajezdnik(seed: string, startLevel = 0): NajezdnikGame {
           enemyShoot(enemy);
         }
 
-        if (overlaps(p, enemy.body)) hurt(1);
+        if (overlaps(p, enemy.body) && state.hurtTicks === 0) {
+          hurt(1);
+          knock(enemy.body.x + enemy.body.w / 2);
+        }
       }
 
       // --- Střely ---
@@ -324,6 +353,7 @@ export function createNajezdnik(seed: string, startLevel = 0): NajezdnikGame {
         }
 
         if (shot.x > p.x && shot.x < p.x + p.w && shot.y > p.y && shot.y < p.y + p.h) {
+          if (state.hurtTicks === 0) knock(shot.x - shot.vx * 4);
           hurt(1);
           return false;
         }
@@ -341,10 +371,22 @@ export function createNajezdnik(seed: string, startLevel = 0): NajezdnikGame {
         state.score += 50;
       }
 
-      if (onSpikes(p)) hurt(2);
+      if (onSpikes(p) && state.hurtTicks === 0) {
+        hurt(2);
+        p.vy = -7;
+      }
+      // Poslední pevné místo s rezervou od hrany.
+      if (p.onGround && hitsSolid(grid, p.x - 14, p.y + p.h + 1, 1, 2) && hitsSolid(grid, p.x + p.w + 13, p.y + p.h + 1, 1, 2)
+        && !onSpikes(p)) state.safe = { x: p.x, y: p.y };
       if (p.y > state.height * TILE + 60) {
-        state.health = 0;
-        state.over = true;
+        // Pád stojí dva životy a vrátí hrdinu na poslední pevné místo.
+        state.hurtTicks = 0;
+        hurt(FALL_DAMAGE);
+        if (state.over) return;
+        p.x = state.safe.x;
+        p.y = state.safe.y;
+        p.vx = 0;
+        p.vy = 0;
         return;
       }
       if (state.over) return;

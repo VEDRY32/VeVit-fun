@@ -7,31 +7,19 @@
 
 import {
   createSwipe, paleta, herniPaleta,
-  createLoop, createSurface, centerText, withAlpha,
+  createLoop, createSurface, createStage, createLayer, between, centerText, withAlpha,
   type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
-  createHladovec, MAZE_W, MAZE_H, type Dir, type ChaserKind, type Chaser,
+  createHladovec, MAZE_W, MAZE_H, type Dir, 
 } from '@vevit-games/rules/hladovec';
 import { manifest } from './manifest.js';
+import { CHASER_COLORS, PLAYER_COLOR, drawChaser, drawCherry, drawDot, drawMaze, drawPlayer } from './render.js';
 
 const CELL = 24;
 const HEADER = 48;
 const VIEW_W = MAZE_W * CELL;
 const VIEW_H = MAZE_H * CELL + HEADER;
-
-const WALL_COLOR = herniPaleta.kamen;
-const PLAYER_COLOR = paleta.zelena;
-
-/** Každý Prachoš má vlastní barvu; povahu navíc prozradí tvar chomáče. */
-const CHASER_COLORS: Record<ChaserKind, string> = {
-  lovec: herniPaleta.cervena,
-  nadbihac: herniPaleta.zluta,
-  nahoda: herniPaleta.fialova,
-  plachy: herniPaleta.tyrkys,
-};
-
-const FRIGHTENED_COLOR = herniPaleta.indigo;
 
 export { manifest };
 
@@ -54,109 +42,51 @@ export const touchHints = [
   { action: 'pointer', keys: 'švihni', label: 'po bludišti = změna směru' },
 ];
 
-/** Chlupatý chomáč prachu: kruh s nepravidelnými chloupky a očima. */
-function drawChaser(
-  ctx: CanvasRenderingContext2D,
-  chaser: Chaser, x: number, y: number, radius: number, frightened: boolean, phase: number,
-): void {
-  if (chaser.mode === 'navrat') {
-    // Sněžený Prachoš je jen pár očí, které spěchají domů.
-    ctx.fillStyle = paleta.text;
-    for (const dx of [-0.3, 0.3]) {
-      ctx.beginPath();
-      ctx.arc(x + dx * radius, y, radius * 0.26, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    return;
-  }
-
-  ctx.fillStyle = frightened ? FRIGHTENED_COLOR : CHASER_COLORS[chaser.kind];
-  ctx.beginPath();
-  ctx.arc(x, y, radius * 0.78, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Chloupky po obvodu — deterministické podle indexu, ne náhodné.
-  ctx.beginPath();
-  for (let i = 0; i < 12; i++) {
-    const angle = (i / 12) * Math.PI * 2 + phase * 0.06;
-    const length = radius * (0.86 + ((i * 7) % 5) * 0.05);
-    ctx.moveTo(x + Math.cos(angle) * radius * 0.7, y + Math.sin(angle) * radius * 0.7);
-    ctx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
-  }
-  ctx.strokeStyle = frightened ? FRIGHTENED_COLOR : CHASER_COLORS[chaser.kind];
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.fillStyle = frightened ? paleta.noc : paleta.text;
-  for (const dx of [-0.28, 0.28]) {
-    ctx.beginPath();
-    ctx.arc(x + dx * radius, y - radius * 0.1, radius * 0.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-/** Zelený slizoun s očima — mrká podle fáze. */
-function drawPlayer(
-  ctx: CanvasRenderingContext2D,
-  x: number, y: number, radius: number, direction: Dir, phase: number,
-): void {
-  ctx.fillStyle = PLAYER_COLOR;
-  ctx.beginPath();
-  // Spodek je plochý jako kapka slizu.
-  ctx.arc(x, y - radius * 0.08, radius * 0.82, Math.PI, 0);
-  const wobble = Math.sin(phase * 0.25) * radius * 0.08;
-  ctx.bezierCurveTo(
-    x + radius * 0.82, y + radius * 0.7 + wobble,
-    x - radius * 0.82, y + radius * 0.7 - wobble,
-    x - radius * 0.82, y - radius * 0.08,
-  );
-  ctx.fill();
-
-  const look = { up: [0, -0.2], down: [0, 0.2], left: [-0.2, 0], right: [0.2, 0] }[direction]!;
-  ctx.fillStyle = paleta.noc;
-  for (const dx of [-0.28, 0.28]) {
-    ctx.beginPath();
-    ctx.arc(
-      x + dx * radius + look[0]! * radius,
-      y - radius * 0.2 + look[1]! * radius,
-      radius * 0.15, 0, Math.PI * 2,
-    );
-    ctx.fill();
-  }
-}
+const attractMaze = createLayer(VIEW_W, MAZE_H * CELL);
+let attractGame: ReturnType<typeof createHladovec> | null = null;
 
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
   const { width, height } = canvas;
+  // Výřez skutečného bludiště; kamera jede chodbou za slizounem.
+  attractGame ??= createHladovec('ukazka');
+  const game = attractGame;
+  let y = 1;
+  let from = 1;
+  let to = 2;
+  for (let row = 1; row < MAZE_H - 1; row++) {
+    for (let x = 1, start = 1; x < MAZE_W; x++) {
+      if (game.passable(x, row)) continue;
+      if (x - start > to - from + 1) { y = row; from = start; to = x - 1; }
+      start = x + 1;
+    }
+  }
+  const scale = height / (CELL * 9);
+  const view = width / scale;
+  const span = to - from;
+  const cycle = ((t * 3.2) % (span * 2)) / span;
+  const right = cycle < 1;
+  const px = from + (right ? cycle : 2 - cycle) * span;
+  const sx = (px + 0.5) * CELL;
+  const sy = (y + 0.5) * CELL;
   c.fillStyle = paleta.noc;
   c.fillRect(0, 0, width, height);
-
-  const cell = Math.min(width / 11, height / 7);
-  const originX = (width - 11 * cell) / 2;
-  const originY = (height - 7 * cell) / 2;
-
-  // Jednoduchá chodba s tečkami, po které slizoun ujíždí Prachošovi.
-  c.strokeStyle = WALL_COLOR;
-  c.lineWidth = 3;
-  c.strokeRect(originX + cell * 0.5, originY + cell * 1.5, cell * 10, cell * 4);
-
-  const progress = (t * 1.6) % 11;
-  for (let i = 1; i < 10; i++) {
-    if (i < progress) continue;
-    c.fillStyle = herniPaleta.zluta;
-    c.beginPath();
-    c.arc(originX + (i + 0.5) * cell, originY + 3.5 * cell, cell * 0.11, 0, Math.PI * 2);
-    c.fill();
+  c.save();
+  c.scale(scale, scale);
+  c.translate(-Math.max(0, Math.min(MAZE_W * CELL - view, sx - view / 2)), -Math.max(0, Math.min((MAZE_H - 9) * CELL, sy - CELL * 4.5)));
+  drawMaze(attractMaze, c, 0, CELL, game.passable);
+  for (let gy = 0; gy < MAZE_H; gy++) for (let gx = 0; gx < MAZE_W; gx++) {
+    if (gy === y && (right ? gx < px + 0.3 : gx > px - 0.3)) continue;
+    if (game.state.dots[gy]![gx] || game.state.powerDots[gy]![gx]) drawDot(c, (gx + 0.5) * CELL, (gy + 0.5) * CELL, game.state.powerDots[gy]![gx]!, t, gx + gy);
   }
-
-  const px = originX + (progress + 0.5) * cell;
-  drawPlayer(c, px, originY + 3.5 * cell, cell * 0.42, 'right', t * 10);
-
-  const chaser = {
-    kind: 'lovec' as ChaserKind, mode: 'pronasledovani' as const,
-  } as Chaser;
-  drawChaser(c, chaser, px - cell * 2.2, originY + 3.5 * cell, cell * 0.42, false, t * 10);
+  const dir: Dir = right ? 'right' : 'left';
+  (['lovec', 'plachy'] as const).forEach((kind, i) => {
+    const behind = px - (right ? 1 : -1) * (2 + i * 1.4);
+    if (behind >= from && behind <= to) drawChaser(c, { kind, mode: 'pronasledovani', direction: dir }, (behind + 0.5) * CELL, sy, CELL * 0.48, false, t + i);
+  });
+  drawPlayer(c, sx, sy, CELL * 0.48, dir, t, Math.abs(Math.sin(t * 10)));
+  c.restore();
 }
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
@@ -178,6 +108,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     if (finished) return;
     finished = true;
     ctx.audio.play(game.state.won ? 'win' : 'lose');
+    if (game.state.won) stage.celebrate();
     const durationMs = Math.round((game.state.tick * 1000) / 60);
     void ctx.scores.submit({
       runId: null, mode: ctx.mode, score: game.state.score, durationMs,
@@ -189,95 +120,63 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     });
   };
 
-  const draw = (): void => {
-    const c = surface.ctx;
-    c.fillStyle = ctx.theme.background;
+  const stage = createStage(ctx, VIEW_W, VIEW_H);
+  const maze = createLayer(VIEW_W, MAZE_H * CELL);
+  let previous = { px: game.state.playerX, py: game.state.playerY, chasers: game.state.chasers.map((ch) => ({ x: ch.x, y: ch.y })) };
+
+  const draw = (c: CanvasRenderingContext2D, alpha: number): void => {
+    const { state } = game;
+    const time = stage.time;
+    c.fillStyle = '#0A0D1A';
     c.fillRect(0, 0, VIEW_W, VIEW_H);
 
-    c.font = '500 14px system-ui, sans-serif';
+    c.font = '600 14px Inter, system-ui, sans-serif';
     c.textBaseline = 'middle';
     c.textAlign = 'left';
     c.fillStyle = ctx.theme.textMuted;
-    c.fillText(`Úroveň ${game.state.level + 1}`, 12, HEADER / 2);
+    c.fillText(`Úroveň ${state.level + 1}`, 12, HEADER / 2);
     c.textAlign = 'center';
     c.fillStyle = ctx.theme.text;
-    c.font = '600 19px system-ui, sans-serif';
-    c.fillText(String(game.state.score), VIEW_W / 2, HEADER / 2);
-    c.textAlign = 'right';
-    c.fillStyle = PLAYER_COLOR;
-    c.fillText('●'.repeat(Math.max(0, game.state.lives)), VIEW_W - 12, HEADER / 2);
+    c.font = '800 21px Inter, system-ui, sans-serif';
+    c.fillText(String(Math.round(stage.motion.to('skore', state.score, 14))), VIEW_W / 2, HEADER / 2);
+    for (let i = 0; i < state.lives; i++) drawPlayer(c, VIEW_W - 18 - i * 22, HEADER / 2, 8, 'left', 0, 0);
 
-    // Stěny jako neonové obrysy: kreslíme jen hrany mezi zdí a chodbou.
-    c.strokeStyle = WALL_COLOR;
-    c.lineWidth = 2.5;
-    c.lineCap = 'round';
-    c.beginPath();
+    drawMaze(maze, c, state.level, CELL, game.passable, 0, HEADER);
+    const frightened = state.chasers.some((ch) => ch.mode === 'vystraseny');
+    if (frightened) { c.fillStyle = withAlpha('#4F56D8', 0.1 + 0.05 * Math.sin(time * 5)); c.fillRect(0, HEADER, VIEW_W, VIEW_H - HEADER); }
+
     for (let y = 0; y < MAZE_H; y++) {
       for (let x = 0; x < MAZE_W; x++) {
-        if (game.passable(x, y)) continue;
-        const left = x * CELL;
-        const top = HEADER + y * CELL;
-        // Hranu kreslíme, jen když je za ní chodba.
-        if (game.passable(x, y - 1)) { c.moveTo(left + 2, top + 1); c.lineTo(left + CELL - 2, top + 1); }
-        if (game.passable(x, y + 1)) { c.moveTo(left + 2, top + CELL - 1); c.lineTo(left + CELL - 2, top + CELL - 1); }
-        if (game.passable(x - 1, y)) { c.moveTo(left + 1, top + 2); c.lineTo(left + 1, top + CELL - 2); }
-        if (game.passable(x + 1, y)) { c.moveTo(left + CELL - 1, top + 2); c.lineTo(left + CELL - 1, top + CELL - 2); }
-      }
-    }
-    c.stroke();
-
-    // Tečky
-    for (let y = 0; y < MAZE_H; y++) {
-      for (let x = 0; x < MAZE_W; x++) {
+        const big = state.powerDots[y]?.[x] ?? false;
+        if (!big && !state.dots[y]?.[x]) continue;
         const { sx, sy } = toScreen(x, y);
-        if (game.state.dots[y]?.[x]) {
-          c.fillStyle = herniPaleta.zluta;
-          c.beginPath();
-          c.arc(sx, sy, 2.6, 0, Math.PI * 2);
-          c.fill();
-        } else if (game.state.powerDots[y]?.[x]) {
-          // Velká tečka pulzuje, aby byla na první pohled jiná.
-          const pulse = ctx.theme.reducedMotion ? 1 : 1 + Math.sin(game.state.tick * 0.12) * 0.18;
-          c.fillStyle = herniPaleta.zluta;
-          c.beginPath();
-          c.arc(sx, sy, 6 * pulse, 0, Math.PI * 2);
-          c.fill();
-        }
+        drawDot(c, sx, sy, big, ctx.theme.reducedMotion ? 0 : time, x + y * 3);
       }
     }
-
-    if (game.state.fruit) {
-      const { sx, sy } = toScreen(game.state.fruit.x, game.state.fruit.y);
-      c.fillStyle = herniPaleta.ruzova;
-      c.beginPath();
-      c.arc(sx, sy, 8, 0, Math.PI * 2);
-      c.fill();
-      c.strokeStyle = herniPaleta.zelena;
-      c.lineWidth = 2;
-      c.beginPath();
-      c.moveTo(sx, sy - 8);
-      c.lineTo(sx + 4, sy - 13);
-      c.stroke();
+    if (state.fruit) {
+      const { sx, sy } = toScreen(state.fruit.x, state.fruit.y);
+      drawCherry(c, sx, sy, time);
     }
+    stage.particles.render(c, alpha);
 
-    const phase = game.state.tick;
-    for (const chaser of game.state.chasers) {
-      const { sx, sy } = toScreen(chaser.x, chaser.y);
-      const frightened = chaser.mode === 'vystraseny';
+    state.chasers.forEach((chaser, i) => {
+      const was = previous.chasers[i] ?? chaser;
+      const { sx, sy } = toScreen(between(was.x, chaser.x, alpha, 1), between(was.y, chaser.y, alpha, 1));
       // Poslední sekundy vystrašení blikají, aby hráč věděl, že končí.
-      const blinking = frightened && chaser.frightenedTicks < 120
-        && Math.floor(chaser.frightenedTicks / 12) % 2 === 0;
-      drawChaser(c, chaser, sx, sy, CELL * 0.46, frightened && !blinking, phase);
-    }
-
-    const player = toScreen(game.state.playerX, game.state.playerY);
-    drawPlayer(c, player.sx, player.sy, CELL * 0.46, game.state.direction, phase);
+      const scared = chaser.mode === 'vystraseny';
+      const blinking = scared && chaser.frightenedTicks < 120 && Math.floor(chaser.frightenedTicks / 12) % 2 === 0;
+      drawChaser(c, chaser, sx, sy, CELL * 0.48, scared && !blinking, time + i);
+    });
+    const at = toScreen(between(previous.px, state.playerX, alpha, 1), between(previous.py, state.playerY, alpha, 1));
+    const born = state.respawnTimer > 0 ? 0.6 + 0.4 * Math.abs(Math.sin(time * 6)) : 1;
+    drawPlayer(c, at.sx, at.sy, CELL * 0.5, state.direction, time, stage.motion.running('sousto') ? Math.sin(Math.PI * stage.motion.t('sousto')) : 0, born);
+    if (state.respawnTimer > 0 && !state.over) centerText(c, 'Připrav se', VIEW_W / 2, VIEW_H / 2, '800 26px Inter, system-ui, sans-serif', '#ffffff', 'rgba(0,0,0,0.7)');
 
     if (game.state.over || game.state.won) {
       c.fillStyle = withAlpha(ctx.theme.background, 0.84);
       c.fillRect(0, 0, VIEW_W, VIEW_H);
       centerText(c, game.state.won ? 'Bludiště vysbíráno' : 'Prachoši tě dostali',
-        VIEW_W / 2, VIEW_H / 2, '600 26px system-ui, sans-serif',
+        VIEW_W / 2, VIEW_H / 2, '600 26px Inter, system-ui, sans-serif',
         game.state.won ? PLAYER_COLOR : herniPaleta.cervena);
     }
   };
@@ -285,6 +184,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   const loop = createLoop(
     {
       update() {
+        stage.step();
         if (finished) return;
         input.sample();
 
@@ -295,7 +195,34 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         else if (input.pressed('down')) dir = 'down';
 
         const before = game.state.score;
+        const { state } = game;
+        previous = { px: state.playerX, py: state.playerY, chasers: state.chasers.map((ch) => ({ x: ch.x, y: ch.y })) };
+        const modes = state.chasers.map((ch) => ch.mode);
+        const was = { lives: state.lives, level: state.level, fruit: state.fruit, power: state.powerDots.flat().filter(Boolean).length };
+        const spot = toScreen(state.playerX, state.playerY);
         game.step(dir);
+        if (state.score !== before) stage.motion.play('sousto', 0.16);
+        state.chasers.forEach((chaser, i) => {
+          if (modes[i] === 'navrat' || chaser.mode !== 'navrat') return;
+          const at = toScreen(chaser.x, chaser.y);
+          stage.juice.freeze(0.08);
+          stage.juice.float(at.sx, at.sy - 12, `+${200 * 2 ** (state.eatenStreak - 1)}`, '#ffffff', 20);
+          stage.particles.emit({ x: at.sx, y: at.sy, count: 26, color: CHASER_COLORS[chaser.kind], speed: 3, speedVariance: 2, life: 34, size: 7, gravity: 0, shape: 'kruh' });
+        });
+        if (was.fruit && !state.fruit && state.score - before >= 200) {
+          stage.juice.float(spot.sx, spot.sy - 12, '+200', herniPaleta.ruzova, 20);
+          stage.particles.emit({ x: spot.sx, y: spot.sy, count: 18, color: herniPaleta.ruzova, speed: 2.4, life: 30, size: 5, shape: 'ulomek' });
+        }
+        if (state.level === was.level && state.powerDots.flat().filter(Boolean).length < was.power) {
+          stage.juice.flash('#818CF8', 0.25);
+          stage.particles.emit({ x: spot.sx, y: spot.sy, count: 24, color: herniPaleta.zluta, speed: 4, life: 24, size: 5, gravity: 0, shape: 'jiskra', glow: true });
+        }
+        if (state.lives < was.lives) {
+          ctx.audio.play('explode');
+          stage.juice.shake(8, 0.4);
+          stage.particles.emit({ x: spot.sx, y: spot.sy, count: 34, color: PLAYER_COLOR, speed: 3.4, speedVariance: 2, life: 46, size: 8, gravity: 0.12, shape: 'kruh' });
+        }
+        if (state.level > was.level) { ctx.audio.play('win'); stage.juice.flash('#ffffff', 0.4); }
         if (game.state.score !== before) {
           if (game.state.score - before >= 200) ctx.audio.play('levelUp');
           else if (game.state.score - before >= 50) ctx.audio.play('pickup');
@@ -305,10 +232,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         }
         if (game.state.over || game.state.won) finish();
       },
-      render() {
-        surface.begin();
-        draw();
-      },
+      frozen: stage.juice.frozen,
+      render(alpha, dt) { stage.frame(surface, dt, (c) => draw(c, alpha)); },
     },
     { onAutoPause: () => ctx.emit({ type: 'paused' }) },
   );

@@ -9,6 +9,9 @@
 import { createLoop } from './loop.js';
 import { createSurface } from './render/surface.js';
 import { createJuice, type Juice } from './render/juice.js';
+import { shade } from './render/draw.js';
+import { confetti } from './render/sada.js';
+import { OSLAVA } from './render/scena.js';
 import type { GameContext, GameInstance } from './types.js';
 
 export interface CanvasGameApi {
@@ -62,6 +65,7 @@ export function mountCanvasGame(
   let finished = false;
   let time = 0;
   let lastScore: number | null = null;
+  let wonAt = -1;
 
   const api: CanvasGameApi = {
     ctx,
@@ -75,6 +79,7 @@ export function mountCanvasGame(
       if (finished) return;
       finished = true;
       clock = false;
+      if (win && !ctx.theme.reducedMotion) wonAt = time;
       ctx.audio.play(win ? 'win' : 'lose');
       const durationMs = api.elapsedMs();
       void ctx.scores.submit({ runId: null, mode: ctx.mode, score, durationMs, ...(stats ? { stats } : {}), ...(leaderboard === false ? { leaderboard } : {}) });
@@ -108,6 +113,7 @@ export function mountCanvasGame(
         juice.apply(c);
         hooks.draw(c, time, { alpha, dt });
         c.restore();
+        if (wonAt >= 0) confetti(c, size.width, size.height, time - wonAt, OSLAVA, ctx.theme.lowQuality ? 30 : 90);
         juice.drawOverlay(c, size.width, size.height);
       },
     },
@@ -139,7 +145,11 @@ export interface CanvasButton { id: string; label: string; x: number; y: number;
 
 export function drawButton(c: CanvasRenderingContext2D, b: CanvasButton, theme: { text: string; accent: string; surface?: string }): void {
   c.save();
-  c.fillStyle = b.active ? theme.accent : theme.surface ?? '#16181D';
+  const base = b.active ? theme.accent : theme.surface ?? '#16181D';
+  const fill = c.createLinearGradient(0, b.y, 0, b.y + b.h);
+  fill.addColorStop(0, shade(base, 0.12));
+  fill.addColorStop(1, shade(base, -0.14));
+  c.fillStyle = fill;
   c.strokeStyle = b.active ? theme.accent : 'rgba(238,242,255,0.18)';
   c.lineWidth = 1;
   const r = Math.min(10, b.h / 2);
@@ -178,6 +188,13 @@ export function clickedButton(
 /** Hlavička hry: text vlevo a vpravo nahoře. */
 export function drawHeader(c: CanvasRenderingContext2D, width: number, left: string, right: string, theme: { text: string; textMuted: string }): void {
   c.save();
+  // Tmavý závoj pod textem, aby byl čitelný i nad krajinou.
+  const veil = c.createLinearGradient(0, 0, 0, 48);
+  veil.addColorStop(0, 'rgba(4,6,14,0.62)');
+  veil.addColorStop(0.7, 'rgba(4,6,14,0.3)');
+  veil.addColorStop(1, 'rgba(4,6,14,0)');
+  c.fillStyle = veil;
+  c.fillRect(0, 0, width, 48);
   c.textBaseline = 'middle';
   c.font = '700 18px Inter, system-ui, sans-serif';
   c.fillStyle = theme.text;

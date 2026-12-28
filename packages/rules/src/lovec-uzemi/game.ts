@@ -12,7 +12,7 @@
 import { createRng, type Rng } from '@vevit-games/engine/core';
 import { BIT, isHeld } from '../input-bits.js';
 
-export const LOVEC_RULES_VERSION = 1;
+export const LOVEC_RULES_VERSION = 2;
 
 export const GRID_W = 32;
 export const GRID_H = 22;
@@ -64,6 +64,9 @@ export interface LovecGame {
   index(x: number, y: number): number;
   loadLevel(level: number): void;
 }
+
+/** Zábor aspoň tolika polí najednou se počítá za dvojnásobek: vyplatí se riskovat. */
+export const BIG_CLAIM = 70;
 
 /** Kroků mezi posuny hráče o pole. */
 const MOVE_INTERVAL = 5;
@@ -206,7 +209,7 @@ export function createLovecUzemi(seed: string, startLevel = 0): LovecGame {
         gained++;
       }
     }
-    state.score += gained * 10;
+    state.score += gained * (gained >= BIG_CLAIM ? 20 : 10);
     countFilled();
     if (state.filled >= WIN_RATIO) state.levelDone = true;
   };

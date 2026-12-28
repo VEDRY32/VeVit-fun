@@ -5,7 +5,7 @@
  * přes tyč tlustou 0,6 pustila. Testuje se proto celá dráha kroku.
  */
 
-export const VLASTOVKA_RULES_VERSION = 2;
+export const VLASTOVKA_RULES_VERSION = 3;
 
 /** Mezera mezi spodní a horní tyčí brány. */
 export const GATE_GAP = 1.7;

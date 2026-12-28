@@ -11,7 +11,7 @@ import {
 } from '@vevit-games/engine/core';
 import { BIT, justPressed, isHeld } from '../input-bits.js';
 
-export const BEZEC_RULES_VERSION = 2;
+export const BEZEC_RULES_VERSION = 3;
 
 export const WORLD_W = 640;
 export const WORLD_H = 240;
@@ -27,6 +27,8 @@ const JUMP_VELOCITY = fx(-10.6);
 /** Držené tlačítko skoku prodlouží stoupání — skok jde dávkovat. */
 const JUMP_HOLD_BOOST = fx(-0.34);
 const MAX_HOLD_TICKS = 12;
+/** Stisk skoku těsně před dopadem se nezahodí a provede se hned po dopadu. */
+const JUMP_BUFFER_TICKS = 7;
 
 const START_SPEED = fx(4.6);
 const MAX_SPEED = fx(11);
@@ -53,6 +55,8 @@ export interface BezecState {
   onGround: boolean;
   ducking: boolean;
   jumpHoldTicks: number;
+  /** Zbývající kroky, po které platí stisk skoku ve vzduchu. */
+  jumpBuffer: number;
   speed: Fx;
   distance: Fx;
   obstacles: Obstacle[];
@@ -108,6 +112,7 @@ export function createBezec(seed: string): BezecGame {
     onGround: true,
     ducking: false,
     jumpHoldTicks: 0,
+    jumpBuffer: 0,
     speed: START_SPEED,
     distance: 0,
     obstacles: [],
@@ -204,7 +209,11 @@ export function createBezec(seed: string): BezecGame {
       // --- Skok a přikrčení ---
       state.ducking = isHeld(mask, BIT.down);
 
-      if (jumpPressed && state.onGround) {
+      if (jumpPressed) state.jumpBuffer = JUMP_BUFFER_TICKS;
+      else if (state.jumpBuffer > 0) state.jumpBuffer--;
+
+      if (state.jumpBuffer > 0 && state.onGround) {
+        state.jumpBuffer = 0;
         state.velocity = JUMP_VELOCITY;
         state.onGround = false;
         state.jumpHoldTicks = 0;

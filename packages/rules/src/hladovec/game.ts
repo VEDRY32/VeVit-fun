@@ -8,7 +8,7 @@
 import { createRng, distanceField, type Rng, type GridLike } from '@vevit-games/engine/core';
 import { MAZES, MAZE_W, MAZE_H, startPosition } from './mazes.js';
 
-export const HLADOVEC_RULES_VERSION = 2;
+export const HLADOVEC_RULES_VERSION = 3;
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 export type ChaserKind = 'lovec' | 'nadbihac' | 'nahoda' | 'plachy';
@@ -389,6 +389,11 @@ export function createHladovec(seed: string, startLevel = 0): HladovecGame {
 
       // --- Hráč ---
       if (input) state.queued = input;
+      // Otočit se čelem vzad jde hned, ne až na dalším poli; mezi středy polí je cesta zpět vždy volná.
+      if (state.queued === OPPOSITE[state.direction] && (!atCenter(state.playerX) || !atCenter(state.playerY))) {
+        state.direction = state.queued;
+        state.queued = null;
+      }
       if (state.queued && atCenter(state.playerX) && atCenter(state.playerY)) {
         if (canGo(state.playerX, state.playerY, state.queued)) {
           state.direction = state.queued;

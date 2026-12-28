@@ -1,370 +1,352 @@
 /**
- * Kreslicí sada: pozadí, desky, kameny, stíny a pohyb pro 2D hry (D-030).
+ * Společná grafická sada pro 2D hry: předkreslené vrstvy, tělesa s objemem,
+ * pozadí s hloubkou a dojíždění animací.
  *
- * Světlo jde ve všech hrách zleva shora. Drahé věci se vykreslí jednou do
- * pomocného plátna v rozlišení displeje a pak se jen kopírují.
+ * Světlo jde ve všech hrách zleva shora, stín padá doprava dolů. Co se
+ * mezi snímky nemění, kreslí se jednou do pomocného plátna.
  */
 
 import { shade, withAlpha } from './draw.js';
-import { follow } from './interpolace.js';
 
 type C2D = CanvasRenderingContext2D;
 
-// --- Mezipaměť -------------------------------------------------------------
+const SCALE = 2;
+const MAX_CACHED = 220;
+const cache = new Map<string, HTMLCanvasElement>();
 
-/** Strop pro všechny uložené obrázky dohromady (4 B na pixel, tedy asi 64 MB). */
-const MAX_PIXELS = 16_000_000;
-const store = new Map<string, HTMLCanvasElement>();
-let pixels = 0;
-
-/** Rozlišení podle aktuálního zvětšení; po půlkách, ať animace měřítka nezaplní paměť. */
-function density(c: C2D): number {
-  const m = c.getTransform();
-  return Math.min(3, Math.max(0.5, Math.ceil(Math.hypot(m.a, m.b) * 2 - 0.01) / 2));
-}
-
-function canvasOf(w: number, h: number, k: number): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.ceil(w * k));
-  canvas.height = Math.max(1, Math.ceil(h * k));
-  return canvas;
+function canvas(w: number, h: number, scale: number): [HTMLCanvasElement, C2D] {
+  const el = document.createElement('canvas');
+  el.width = Math.max(1, Math.ceil(w * scale));
+  el.height = Math.max(1, Math.ceil(h * scale));
+  const g = el.getContext('2d')!;
+  g.scale(scale, scale);
+  return [el, g];
 }
 
 /**
- * Nakreslí `paint` jednou a pak ho jen kopíruje na `x, y`. Uvnitř se kreslí od
- * nuly a co přesáhne `w × h` o víc než `pad`, ořízne se. Klíč musí popsat
- * všechno, na čem obrázek závisí; rozměry a rozlišení se přidají samy.
+ * Nakreslí `paint` jednou a pak už jen kopíruje. Klíč musí popisovat všechno,
+ * na čem obrázek závisí. `x`, `y` je počátek souřadnic kresby, `pad` okraj navíc.
  */
-export function cached(c: C2D, key: string, x: number, y: number, w: number, h: number, paint: (g: C2D) => void, pad = 0): void {
-  if (!(w > 0) || !(h > 0)) return;
-  const k = density(c);
-  const id = `${key}|${w.toFixed(1)}|${h.toFixed(1)}|${pad}|${k}`;
-  let image = store.get(id);
-  if (image) {
-    // Přesun na konec: vyhazuje se to, co se nejdéle nepoužilo.
-    store.delete(id);
-  } else {
-    image = canvasOf(w + pad * 2, h + pad * 2, k);
-    const g = image.getContext('2d')!;
-    g.scale(k, k);
+export function cached(
+  c: C2D, key: string, x: number, y: number, w: number, h: number,
+  paint: (g: C2D) => void, pad = 0,
+): void {
+  const full = `${key}|${Math.round(w * 4)}|${Math.round(h * 4)}`;
+  let image = cache.get(full);
+  if (!image) {
+    if (cache.size >= MAX_CACHED) cache.delete(cache.keys().next().value!);
+    const [el, g] = canvas(w + pad * 2, h + pad * 2, SCALE);
     g.translate(pad, pad);
     paint(g);
-    pixels += image.width * image.height;
-    for (const [old, canvas] of store) {
-      if (pixels <= MAX_PIXELS) break;
-      pixels -= canvas.width * canvas.height;
-      store.delete(old);
-    }
+    image = el;
+    cache.set(full, el);
   }
-  store.set(id, image);
-  c.drawImage(image, x - pad, y - pad, image.width / k, image.height / k);
+  c.drawImage(image, x - pad, y - pad, w + pad * 2, h + pad * 2);
 }
 
-/** Vrstva přes celou hru, která se překreslí, jen když se změní klíč. */
+/** Vrstva patřící jedné hře (deska, bludiště): překreslí se jen při změně klíče. */
 export interface Layer {
   draw(c: C2D, key: string, paint: (g: C2D) => void, x?: number, y?: number): void;
 }
 
-export function createLayer(w: number, h: number): Layer {
-  let canvas: HTMLCanvasElement | null = null;
-  let last = '';
+export function createLayer(width: number, height: number, scale = SCALE): Layer {
+  let made: [HTMLCanvasElement, C2D] | null = null;
+  let last: string | null = null;
   return {
     draw(c, key, paint, x = 0, y = 0) {
-      const k = density(c);
-      const id = `${k}|${key}`;
-      if (!canvas || id !== last) {
-        // Nová velikost plátno i vymaže.
-        canvas ??= canvasOf(w, h, k);
-        canvas.width = Math.ceil(w * k);
-        canvas.height = Math.ceil(h * k);
-        const g = canvas.getContext('2d')!;
-        g.scale(k, k);
+      made ??= canvas(width, height, scale);
+      if (key !== last) {
+        last = key;
+        const [el, g] = made;
+        g.save();
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.clearRect(0, 0, el.width, el.height);
+        g.restore();
+        g.save();
         paint(g);
-        last = id;
+        g.restore();
       }
-      c.drawImage(canvas, x, y, canvas.width / k, canvas.height / k);
+      c.drawImage(made[0], x, y, width, height);
     },
   };
 }
 
-// --- Povrchy ---------------------------------------------------------------
-
-/** Stálá „náhoda" 0..1 podle dvou čísel: zrno dřeva, odstín dlaždice. */
-export function grain(x: number, y: number): number {
-  let h = Math.imul(Math.round(x * 64) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(Math.round(y * 64) + 0x3c6ef372, 0xc2b2ae35);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
-  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+/** Stálá „náhoda" z celých čísel, 0..1 — textury nesmí mezi snímky blikat. */
+export function grain(a: number, b = 0): number {
+  let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 export interface BackdropOptions {
   top: string;
   bottom: string;
-  /** Barva světla zleva shora. */
-  light: string;
-  pattern?: 'zadny' | 'sum' | 'tecky' | 'mrizka' | 'dlazdice';
-  /** Rozteč vzoru. */
+  /** Barva měkkého světla vlevo nahoře. */
+  light?: string;
+  pattern?: 'zadny' | 'dlazdice' | 'mrizka' | 'tecky' | 'sum' | 'pruhy';
   cell?: number;
-  /** Ztmavení okrajů 0..1. */
   vignette?: number;
 }
 
+/** Pozadí s přechodem, světlem zleva shora, jemným vzorem a ztmavením krajů. */
 export function backdrop(c: C2D, w: number, h: number, o: BackdropOptions): void {
-  const { top, bottom, light, pattern = 'zadny', cell = 32, vignette = 0.4 } = o;
-  cached(c, `pozadi:${top}${bottom}${light}${pattern}${cell}:${vignette}`, 0, 0, w, h, (g) => {
+  const { top, bottom, light = '#ffffff', pattern = 'zadny', cell = 40, vignette = 0.45 } = o;
+  cached(c, `poz:${top}${bottom}${light}${pattern}${cell}${vignette}`, 0, 0, w, h, (g) => {
     const base = g.createLinearGradient(0, 0, 0, h);
     base.addColorStop(0, top);
     base.addColorStop(1, bottom);
     g.fillStyle = base;
     g.fillRect(0, 0, w, h);
-
-    if (pattern === 'sum') {
-      const n = Math.min(2600, Math.round((w * h) / 160));
-      for (let i = 0; i < n; i++) {
-        g.fillStyle = i % 2 ? 'rgba(255,255,255,0.028)' : 'rgba(0,0,0,0.11)';
-        g.fillRect(grain(i, 1) * w, grain(i, 2) * h, 1 + grain(i, 3) * 1.6, 1 + grain(i, 4) * 1.6);
-      }
-    } else if (pattern === 'tecky') {
-      g.fillStyle = withAlpha(light, 0.07);
-      for (let y = cell / 2; y < h; y += cell) {
-        for (let x = cell / 2; x < w; x += cell) { g.beginPath(); g.arc(x, y, 1.4, 0, Math.PI * 2); g.fill(); }
-      }
-    } else if (pattern === 'mrizka') {
-      g.fillStyle = withAlpha(light, 0.05);
-      for (let x = 0; x < w; x += cell) g.fillRect(x, 0, 1, h);
-      for (let y = 0; y < h; y += cell) g.fillRect(0, y, w, 1);
-    } else if (pattern === 'dlazdice') {
-      for (let y = 0; y < h; y += cell) {
-        for (let x = 0; x < w; x += cell) {
-          g.fillStyle = grain(x, y) > 0.5 ? withAlpha(light, 0.02 + grain(y, x) * 0.03) : `rgba(0,0,0,${0.04 + grain(y, x) * 0.05})`;
-          g.fillRect(x, y, cell, cell);
-          g.fillStyle = 'rgba(0,0,0,0.28)';
-          g.fillRect(x, y, cell, 1.5); g.fillRect(x, y, 1.5, cell);
-          g.fillStyle = withAlpha(light, 0.07);
-          g.fillRect(x + 1.5, y + 1.5, cell - 1.5, 1); g.fillRect(x + 1.5, y + 1.5, 1, cell - 1.5);
+    if (pattern === 'dlazdice' || pattern === 'mrizka') {
+      for (let y = 0; y * cell < h; y++) {
+        for (let x = 0; x * cell < w; x++) {
+          if (pattern === 'dlazdice') {
+            g.fillStyle = withAlpha('#ffffff', grain(x, y) * 0.035);
+            g.fillRect(x * cell, y * cell, cell, cell);
+          }
+          g.fillStyle = withAlpha('#000000', 0.16);
+          g.fillRect(x * cell, y * cell, cell, 1);
+          g.fillRect(x * cell, y * cell, 1, cell);
+          g.fillStyle = withAlpha('#ffffff', 0.025);
+          g.fillRect(x * cell + 1, y * cell + 1, cell - 1, 1);
         }
       }
+    } else if (pattern === 'tecky') {
+      g.fillStyle = withAlpha('#ffffff', 0.06);
+      for (let y = cell / 2; y < h; y += cell) for (let x = cell / 2; x < w; x += cell) g.fillRect(x - 1, y - 1, 2, 2);
+    } else if (pattern === 'pruhy') {
+      for (let y = 0; y < h; y += cell) {
+        g.fillStyle = withAlpha('#ffffff', (y / cell) % 2 ? 0.03 : 0);
+        g.fillRect(0, y, w, cell);
+      }
+    } else if (pattern === 'sum') {
+      for (let i = 0; i < (w * h) / 260; i++) {
+        g.fillStyle = withAlpha(grain(i, 7) > 0.5 ? '#ffffff' : '#000000', 0.05);
+        g.fillRect(grain(i, 1) * w, grain(i, 2) * h, 1 + grain(i, 3) * 2, 1 + grain(i, 4) * 2);
+      }
     }
-
-    const far = Math.hypot(w, h);
-    const lamp = g.createRadialGradient(w * 0.3, -h * 0.05, 0, w * 0.3, -h * 0.05, far * 0.75);
-    lamp.addColorStop(0, withAlpha(light, 0.2));
-    lamp.addColorStop(1, withAlpha(light, 0));
-    g.fillStyle = lamp;
+    const beam = g.createRadialGradient(w * 0.25, h * 0.1, 0, w * 0.25, h * 0.1, Math.max(w, h) * 0.8);
+    beam.addColorStop(0, withAlpha(light, 0.13));
+    beam.addColorStop(1, withAlpha(light, 0));
+    g.fillStyle = beam;
     g.fillRect(0, 0, w, h);
-
     if (vignette > 0) {
-      const edge = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, far * 0.6);
-      edge.addColorStop(0, 'rgba(0,0,0,0)');
-      edge.addColorStop(1, `rgba(0,0,0,${vignette})`);
-      g.fillStyle = edge;
+      const dark = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.58);
+      dark.addColorStop(0, 'rgba(0,0,0,0)');
+      dark.addColorStop(1, `rgba(0,0,0,${vignette})`);
+      g.fillStyle = dark;
       g.fillRect(0, 0, w, h);
     }
   });
 }
 
-/**
- * Obrys krajiny od `base` nahoru, vyplněný dolů k `base`.
- * `offset` posune tvar do strany, `seed` ho změní.
- */
+/** Hvězdy ve třech hloubkách; `sx`, `sy` je posun kamery. */
+export function stars(c: C2D, w: number, h: number, sx = 0, sy = 0, time = 0, count = 90): void {
+  c.save();
+  for (let i = 0; i < count; i++) {
+    const depth = 0.25 + grain(i, 3) * 0.75;
+    const x = (((grain(i, 1) * w - sx * depth) % w) + w) % w;
+    const y = (((grain(i, 2) * h - sy * depth) % h) + h) % h;
+    const twinkle = 0.75 + 0.25 * Math.sin(time * (0.8 + grain(i, 5) * 2) + i);
+    c.globalAlpha = depth * 0.75 * twinkle;
+    c.fillStyle = grain(i, 4) > 0.82 ? '#BFDBFE' : grain(i, 4) < 0.1 ? '#FDE68A' : '#ffffff';
+    const s = 0.7 + depth * 1.3;
+    c.fillRect(x, y, s, s);
+  }
+  c.restore();
+}
+
+/** Hřeben kopců, stromů nebo domů v dálce; tvar se po `offset` posouvá. */
 export function ridge(
   c: C2D, w: number, base: number, height: number, offset: number, color: string,
-  kind: 'kopce' | 'hory' | 'stromy', seed: number,
+  kind: 'kopce' | 'hory' | 'stromy' | 'mesto' = 'kopce', seed = 0,
 ): void {
-  const wave = (x: number): number => {
-    const u = (x + offset) / 100 + seed * 7.3;
-    return 0.5 + 0.26 * Math.sin(u * 1.1) + 0.16 * Math.sin(u * 2.3 + seed) + 0.08 * Math.sin(u * 4.7 + seed * 2);
-  };
   c.fillStyle = color;
   c.beginPath();
   c.moveTo(0, base);
-  if (kind === 'hory') {
-    const step = 46;
-    const first = Math.floor(offset / step) - 1;
-    for (let i = first; (i - 1) * step - offset <= w + step; i++) {
-      const x = i * step - offset + (grain(i, seed) - 0.5) * step * 0.5;
-      // Štít a sedlo se střídají, jinak by z hor byla pila.
-      const k = i % 2 === 0 ? 0.6 + grain(i, seed + 1) * 0.4 : 0.18 + grain(i, seed + 2) * 0.34;
-      c.lineTo(x, base - height * k);
+  if (kind === 'kopce') {
+    for (let x = 0; x <= w + 8; x += 8) {
+      const t = (x + offset) / height;
+      c.lineTo(x, base - height * (0.55 + 0.28 * Math.sin(t * 0.55 + seed) + 0.17 * Math.sin(t * 1.31 + seed * 2)));
     }
   } else {
-    for (let x = 0; x <= w + 6; x += 6) c.lineTo(x, base - height * wave(x) * (kind === 'stromy' ? 0.62 : 1));
+    const step = kind === 'hory' ? height * 1.1 : kind === 'stromy' ? height * 0.42 : height * 0.5;
+    const first = Math.floor(offset / step) - 1;
+    for (let i = first; (i - 1) * step - offset < w; i++) {
+      const x = i * step - offset;
+      const k = height * (0.5 + 0.5 * grain(i, seed + 11));
+      if (kind === 'mesto') {
+        const bw = step * (0.72 + 0.28 * grain(i, seed + 5));
+        c.lineTo(x, base); c.lineTo(x, base - k); c.lineTo(x + bw, base - k); c.lineTo(x + bw, base);
+      } else if (kind === 'stromy') {
+        c.lineTo(x, base); c.lineTo(x + step * 0.5, base - k); c.lineTo(x + step, base);
+      } else {
+        c.lineTo(x, base - height * 0.18); c.lineTo(x + step * (0.35 + 0.3 * grain(i, seed)), base - k);
+      }
+    }
   }
   c.lineTo(w, base);
   c.closePath();
   c.fill();
-  if (kind !== 'stromy') return;
-  // Koruny stromů po hřebeni.
-  const step = 17;
-  for (let i = Math.floor(offset / step) - 1; i * step - offset <= w + step; i++) {
-    const x = i * step - offset + grain(i, seed) * 9;
-    const y = base - height * wave(x) * 0.62;
-    const r = height * (0.1 + grain(i, seed + 3) * 0.09) + 4;
-    c.beginPath();
-    if (grain(i, seed + 5) > 0.45) {
-      c.moveTo(x - r * 0.8, y + r); c.lineTo(x, y - r * 2.1); c.lineTo(x + r * 0.8, y + r);
-    } else {
-      c.arc(x, y - r * 0.4, r, 0, Math.PI * 2);
-    }
-    c.fill();
-  }
-}
-
-/** Měkký stín na zemi, `rx` a `ry` jsou poloměry. S výškou `lift` 0..1 slábne a šíří se. */
-export function groundShadow(c: C2D, x: number, y: number, rx: number, ry: number, lift = 0, strength = 0.5): void {
-  const up = Math.max(0, Math.min(1, lift));
-  const alpha = strength * (1 - up * 0.55);
-  if (rx <= 0 || ry <= 0 || alpha <= 0) return;
-  const k = 1.2 + up * 0.35;
-  c.save();
-  c.globalAlpha *= Math.min(1, alpha);
-  c.translate(x, y);
-  c.scale((rx * k) / 32, (ry * k) / 32);
-  c.translate(-32, -32);
-  // Rozmazaná skvrna: vždy stejný obrázek, mění se jen její rozměr.
-  spot ??= (() => {
-    const image = canvasOf(64, 64, 1);
-    const g = image.getContext('2d')!;
-    const f = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    f.addColorStop(0, 'rgba(0,0,0,1)');
-    f.addColorStop(0.55, 'rgba(0,0,0,0.72)');
-    f.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = f;
-    g.fillRect(0, 0, 64, 64);
-    return image;
-  })();
-  c.drawImage(spot, 0, 0);
-  c.restore();
-}
-let spot: HTMLCanvasElement | undefined;
-
-/** Rám herní desky; `w × h` je vnitřek, `t` šířka lišty kolem něj. */
-export function boardFrame(c: C2D, x: number, y: number, w: number, h: number, t: number, color: string): void {
-  const pad = t + 22;
-  cached(c, `ram:${t}:${color}`, x - pad, y - pad, w + pad * 2, h + pad * 2, (g) => {
-    g.translate(pad, pad);
-    const outer = (grow: number): void => g.roundRect(-t - grow, -t - grow, w + (t + grow) * 2, h + (t + grow) * 2, t * 0.7 + grow);
-    for (let i = 5; i >= 1; i--) {
-      g.fillStyle = 'rgba(0,0,0,0.09)';
-      g.save(); g.translate(4, 7); g.beginPath(); outer(i * 2); g.fill(); g.restore();
-    }
-    const face = g.createLinearGradient(-t, -t, w + t, h + t);
-    face.addColorStop(0, shade(color, 0.2));
-    face.addColorStop(0.5, color);
-    face.addColorStop(1, shade(color, -0.25));
-    g.fillStyle = face;
-    g.beginPath(); outer(0); g.fill();
-    // Léta po délce lišt.
-    g.save();
-    g.beginPath(); outer(0); g.clip();
-    for (let i = 0; i < t * 1.4; i++) {
-      g.strokeStyle = i % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.07)';
-      g.lineWidth = 1;
-      const d = grain(i, 1) * t;
-      g.strokeRect(-d, -d, w + d * 2, h + d * 2);
-    }
-    g.restore();
-    g.strokeStyle = 'rgba(255,255,255,0.2)';
-    g.lineWidth = 1.2;
-    g.beginPath(); outer(-0.8); g.stroke();
-    // Vnitřní hrana: deska leží níž než rám.
-    g.strokeStyle = 'rgba(0,0,0,0.5)';
-    g.lineWidth = 2;
-    g.strokeRect(-1, -1, w + 2, h + 2);
-  });
 }
 
 export interface BlockOptions {
   radius?: number;
-  /** Výška boční hrany; počítá se do `h`. */
+  /** Výška boku v pixelech; blok pak působí jako kvádr. */
   depth?: number;
   shadow?: boolean;
-  /** Síla odlesku na horní polovině 0..1. */
+  /** Lesklý horní pruh. */
   gloss?: number;
 }
 
-/** Vystouplý kvádr: tlačítko, dlaždice, panel. */
+/** Plastický blok — dlaždice, kámen, tlačítko. */
 export function block(c: C2D, x: number, y: number, w: number, h: number, color: string, o: BlockOptions = {}): void {
-  const { radius = 8, depth = 4, shadow = true, gloss = 0.14 } = o;
-  const top = Math.max(1, h - depth);
-  const r = Math.max(0, Math.min(radius, w / 2, top / 2));
-  if (shadow) {
-    c.fillStyle = 'rgba(0,0,0,0.16)';
-    for (const q of [2.5, 0]) { c.beginPath(); c.roundRect(x + 2 - q, y + 4 - q, w + q * 2, h + q * 2, r + q); c.fill(); }
-  }
-  c.fillStyle = shade(color, -0.42);
-  c.beginPath(); c.roundRect(x, y + depth, w, top, r); c.fill();
-  const face = c.createLinearGradient(0, y, 0, y + top);
-  face.addColorStop(0, shade(color, 0.12));
-  face.addColorStop(1, shade(color, -0.08));
-  c.fillStyle = face;
-  c.beginPath(); c.roundRect(x, y, w, top, r); c.fill();
-  if (gloss > 0) {
-    c.fillStyle = `rgba(255,255,255,${gloss * 0.5})`;
-    c.beginPath(); c.roundRect(x + 2, y + 1.5, Math.max(1, w - 4), top * 0.42, Math.max(0, r - 1)); c.fill();
-  }
-  c.strokeStyle = 'rgba(255,255,255,0.14)';
-  c.lineWidth = 1;
-  c.beginPath(); c.roundRect(x + 0.5, y + 0.5, Math.max(1, w - 1), Math.max(1, top - 1), r); c.stroke();
-}
-
-/** Zapuštěné políčko: tmavší nahoře vlevo, světlá spodní hrana. */
-export function well(c: C2D, x: number, y: number, w: number, h: number, color: string, radius = 5): void {
-  if (w <= 0 || h <= 0) return;
-  const r = Math.min(radius, w / 2, h / 2);
-  c.fillStyle = 'rgba(255,255,255,0.07)';
-  c.beginPath(); c.roundRect(x, y + 1, w, h, r); c.fill();
-  c.fillStyle = shade(color, -0.4);
-  c.beginPath(); c.roundRect(x, y, w, h, r); c.fill();
-  const edge = Math.min(2.5, h * 0.12);
-  const face = c.createLinearGradient(0, y, 0, y + h);
-  face.addColorStop(0, shade(color, -0.12));
-  face.addColorStop(1, shade(color, 0.05));
-  c.fillStyle = face;
-  c.beginPath(); c.roundRect(x + edge * 0.6, y + edge, w - edge * 0.6, h - edge, r); c.fill();
-}
-
-/** Koule se světlem zleva shora; `shine` je síla odlesku. */
-export function orb(c: C2D, x: number, y: number, r: number, color: string, shine = 0.5): void {
-  if (r <= 0) return;
-  const f = c.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.05, x, y, r);
-  f.addColorStop(0, shade(color, 0.42));
-  f.addColorStop(0.45, color);
-  f.addColorStop(1, shade(color, -0.42));
-  c.fillStyle = f;
-  c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
-  if (shine <= 0) return;
-  c.fillStyle = `rgba(255,255,255,${Math.min(1, shine)})`;
-  c.beginPath(); c.ellipse(x - r * 0.36, y - r * 0.45, r * 0.24, r * 0.15, -0.7, 0, Math.PI * 2); c.fill();
-}
-
-/** Hrací kámen shora s hranou `thickness`, vysoustruženými kruhy a stínem na desce. */
-export function stone(c: C2D, x: number, y: number, r: number, color: string, thickness = 5): void {
-  cached(c, `kamen:${color}:${thickness}`, x - r, y - r, r * 2, r * 2, (g) => {
-    g.translate(r, r);
-    groundShadow(g, 2.5, thickness + 2.5, r, r * 0.98, 0, 0.6);
-    const side = g.createLinearGradient(-r, 0, r, 0);
-    side.addColorStop(0, shade(color, -0.25));
-    side.addColorStop(0.35, shade(color, -0.12));
-    side.addColorStop(1, shade(color, -0.55));
-    g.fillStyle = side;
-    g.beginPath(); g.arc(0, thickness, r, 0, Math.PI); g.lineTo(-r, 0); g.arc(0, 0, r, Math.PI, 0); g.closePath(); g.fill();
-    const face = g.createRadialGradient(-r * 0.4, -r * 0.45, r * 0.1, 0, 0, r * 1.1);
-    face.addColorStop(0, shade(color, 0.3));
-    face.addColorStop(0.6, color);
-    face.addColorStop(1, shade(color, -0.2));
-    g.fillStyle = face;
-    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
-    for (const k of [0.8, 0.56]) {
-      g.lineWidth = Math.max(1, r * 0.05);
-      g.strokeStyle = 'rgba(0,0,0,0.24)';
-      g.beginPath(); g.arc(0, 0, r * k, 0, Math.PI * 2); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,0.2)';
-      g.beginPath(); g.arc(0.6, 1, r * k, 0, Math.PI * 2); g.stroke();
+  const { radius = Math.min(w, h) * 0.18, depth = 0, shadow = true, gloss = 0.3 } = o;
+  cached(c, `blok:${color}:${radius}:${depth}:${shadow}:${gloss}`, x, y, w, h + depth, (g) => {
+    if (shadow) {
+      g.save();
+      g.shadowColor = 'rgba(0,0,0,0.5)';
+      g.shadowBlur = 6 * SCALE;
+      g.shadowOffsetX = 2 * SCALE;
+      g.shadowOffsetY = 3 * SCALE;
+      g.fillStyle = shade(color, -0.5);
+      g.beginPath(); g.roundRect(0, 0, w, h + depth, radius); g.fill();
+      g.restore();
     }
-    g.strokeStyle = 'rgba(255,255,255,0.3)';
-    g.lineWidth = 1;
-    g.beginPath(); g.arc(0, 0, r - 0.6, Math.PI * 0.95, Math.PI * 1.75); g.stroke();
+    if (depth > 0) {
+      g.fillStyle = shade(color, -0.45);
+      g.beginPath(); g.roundRect(0, depth * 0.5, w, h + depth * 0.5, radius); g.fill();
+    }
+    const fill = g.createLinearGradient(0, 0, w * 0.35, h);
+    fill.addColorStop(0, shade(color, 0.22));
+    fill.addColorStop(0.5, color);
+    fill.addColorStop(1, shade(color, -0.24));
+    g.fillStyle = fill;
+    g.beginPath(); g.roundRect(0, 0, w, h, radius); g.fill();
+    g.save();
+    g.clip();
+    if (gloss > 0) {
+      const shine = g.createLinearGradient(0, 0, 0, h * 0.55);
+      shine.addColorStop(0, withAlpha('#ffffff', gloss));
+      shine.addColorStop(1, withAlpha('#ffffff', 0));
+      g.fillStyle = shine;
+      g.beginPath(); g.roundRect(w * 0.05, h * 0.05, w * 0.9, h * 0.42, radius * 0.8); g.fill();
+    }
+    g.lineWidth = 1.5;
+    g.strokeStyle = withAlpha('#ffffff', 0.32);
+    g.beginPath(); g.moveTo(0.5, h - radius); g.lineTo(0.5, radius); g.quadraticCurveTo(0.5, 0.5, radius, 0.5); g.lineTo(w - radius, 0.5); g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.3)';
+    g.beginPath(); g.moveTo(radius, h - 0.5); g.lineTo(w - radius, h - 0.5); g.quadraticCurveTo(w - 0.5, h - 0.5, w - 0.5, h - radius); g.lineTo(w - 0.5, radius); g.stroke();
+    g.restore();
+  }, shadow ? 12 : 1);
+}
+
+/** Zapuštěné pole — dno desky, dřez, prázdná buňka. */
+export function well(c: C2D, x: number, y: number, w: number, h: number, color: string, radius = 6): void {
+  cached(c, `dul:${color}:${radius}`, x, y, w, h, (g) => {
+    g.fillStyle = color;
+    g.beginPath(); g.roundRect(0, 0, w, h, radius); g.fill();
+    g.save(); g.clip();
+    g.shadowColor = 'rgba(0,0,0,0.65)';
+    g.shadowBlur = 7 * SCALE; g.shadowOffsetX = 2 * SCALE; g.shadowOffsetY = 3 * SCALE;
+    g.strokeStyle = shade(color, -0.4); g.lineWidth = 2;
+    g.beginPath(); g.roundRect(-1, -1, w + 2, h + 2, radius); g.stroke();
+    g.restore();
+    g.strokeStyle = withAlpha('#ffffff', 0.07); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(radius, h - 0.5); g.lineTo(w - radius, h - 0.5); g.stroke();
+  }, 1);
+}
+
+/** Koule s odleskem; `rim` přidá odražené světlo zespodu. */
+export function orb(c: C2D, x: number, y: number, r: number, color: string, rim = 0.25): void {
+  if (r <= 0) return;
+  // Poloměr se zaokrouhlí, aby pulzující koule nezaplnila mezipaměť.
+  const q = Math.max(1, Math.round(r));
+  const d = q * 2;
+  c.save();
+  c.translate(x - r, y - r);
+  c.scale(r / q, r / q);
+  cached(c, `koule:${color}:${rim}`, 0, 0, d, d, (g) => {
+    const f = g.createRadialGradient(q * 0.62, q * 0.55, q * 0.05, q, q, q);
+    f.addColorStop(0, shade(color, 0.55));
+    f.addColorStop(0.35, color);
+    f.addColorStop(0.82, shade(color, -0.42));
+    f.addColorStop(1, shade(color, -0.42 + rim));
+    g.fillStyle = f;
+    g.beginPath(); g.arc(q, q, q, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.75)';
+    g.beginPath(); g.ellipse(q * 0.62, q * 0.5, q * 0.2, q * 0.12, -0.6, 0, Math.PI * 2); g.fill();
+  }, 1);
+  c.restore();
+}
+
+/** Stín na zemi pod předmětem; `lift` je výška nad zemí (0 = stojí, 1 = vysoko). */
+export function groundShadow(c: C2D, x: number, y: number, rx: number, ry: number, lift = 0, strength = 0.45): void {
+  const k = Math.max(0, 1 - lift * 0.7);
+  if (k <= 0) return;
+  c.save();
+  c.globalAlpha *= strength * k;
+  c.translate(x + lift * rx * 0.3, y);
+  const s = 1 + lift * 0.35;
+  cached(c, 'zem-stin', -rx * s, -ry * s, rx * s * 2, ry * s * 2, (g) => {
+    const w = rx * s, h = ry * s;
+    g.translate(w, h); g.scale(1, h / w);
+    const f = g.createRadialGradient(0, 0, 0, 0, 0, w);
+    f.addColorStop(0, 'rgba(0,0,0,1)'); f.addColorStop(0.55, 'rgba(0,0,0,0.65)'); f.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = f; g.beginPath(); g.arc(0, 0, w, 0, Math.PI * 2); g.fill();
+  });
+  c.restore();
+}
+
+/** Deska stolní hry s rámem; vnitřek si dokreslí volající. */
+export function boardFrame(c: C2D, x: number, y: number, w: number, h: number, frame = 14, wood = '#7A4F2E'): void {
+  cached(c, `ram:${wood}:${frame}`, x - frame, y - frame, w + frame * 2, h + frame * 2, (g) => {
+    const W = w + frame * 2, H = h + frame * 2;
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 18 * SCALE; g.shadowOffsetX = 5 * SCALE; g.shadowOffsetY = 9 * SCALE;
+    g.fillStyle = shade(wood, -0.3);
+    g.beginPath(); g.roundRect(0, 0, W, H, frame * 0.7); g.fill();
+    g.restore();
+    const f = g.createLinearGradient(0, 0, W, H);
+    f.addColorStop(0, shade(wood, 0.18)); f.addColorStop(0.5, wood); f.addColorStop(1, shade(wood, -0.32));
+    g.fillStyle = f;
+    g.beginPath(); g.roundRect(0, 0, W, H, frame * 0.7); g.fill();
+    g.save(); g.clip();
+    for (let i = 0; i < H / 3; i++) {
+      g.strokeStyle = withAlpha(grain(i, 2) > 0.5 ? '#000000' : '#ffffff', 0.05);
+      g.lineWidth = 0.6 + grain(i, 3);
+      const yy = i * 3 + grain(i, 1) * 3;
+      g.beginPath(); g.moveTo(0, yy); g.bezierCurveTo(W * 0.3, yy + 3 * grain(i, 4), W * 0.6, yy - 3 * grain(i, 5), W, yy); g.stroke();
+    }
+    g.restore();
+    g.strokeStyle = withAlpha('#ffffff', 0.2); g.lineWidth = 1;
+    g.beginPath(); g.roundRect(0.5, 0.5, W - 1, H - 1, frame * 0.7); g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 2;
+    g.strokeRect(frame - 1, frame - 1, w + 2, h + 2);
+  }, 36);
+}
+
+/** Hrací kámen (dáma, mlýn, reversi) s hranou a soustředným vroubkem. */
+export function stone(c: C2D, x: number, y: number, r: number, color: string, thickness = r * 0.24): void {
+  cached(c, `kamen:${color}:${Math.round(thickness)}`, x - r, y - r - thickness, r * 2, r * 2 + thickness, (g) => {
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,0.55)'; g.shadowBlur = 5 * SCALE; g.shadowOffsetX = 2 * SCALE; g.shadowOffsetY = 3 * SCALE;
+    g.fillStyle = shade(color, -0.45);
+    g.beginPath(); g.arc(r, r + thickness, r - 0.5, 0, Math.PI * 2); g.fill();
+    g.restore();
+    g.fillRect(0.5, r, r * 2 - 1, thickness);
+    const f = g.createLinearGradient(r * 0.3, 0, r * 1.7, r * 2);
+    f.addColorStop(0, shade(color, 0.3)); f.addColorStop(0.5, color); f.addColorStop(1, shade(color, -0.25));
+    g.fillStyle = f;
+    g.beginPath(); g.arc(r, r, r - 0.5, 0, Math.PI * 2); g.fill();
+    for (const k of [0.74, 0.5]) {
+      g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 1.2;
+      g.beginPath(); g.arc(r, r, r * k, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.22)';
+      g.beginPath(); g.arc(r + 0.8, r + 0.8, r * k, 0, Math.PI * 2); g.stroke();
+    }
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1.2;
+    g.beginPath(); g.arc(r, r, r - 1.4, Math.PI * 0.95, Math.PI * 1.65); g.stroke();
   }, 12);
 }
 
@@ -389,83 +371,95 @@ export function banner(c: C2D, x: number, y: number, text: string, sub: string, 
   c.restore();
 }
 
-// --- Pohyb -----------------------------------------------------------------
-
-const clamp = (t: number): number => (t < 0 ? 0 : t > 1 ? 1 : t);
-
-/** Průběhy animací; vstup se ořízne na 0..1. */
-export const ease = {
-  out: (t: number): number => 1 - (1 - clamp(t)) ** 3,
-  inOut: (t: number): number => { const k = clamp(t); return k * k * (3 - 2 * k); },
-  /** Přejede cíl a vrátí se. */
-  back: (t: number): number => { const k = clamp(t) - 1; return 1 + 2.7 * k ** 3 + 1.7 * k * k; },
-  /** Dopadne a dvakrát poskočí. */
-  bounce: (t: number): number => {
-    const k = clamp(t);
-    if (k < 1 / 2.75) return 7.5625 * k * k;
-    if (k < 2 / 2.75) return 7.5625 * (k - 1.5 / 2.75) ** 2 + 0.75;
-    if (k < 2.5 / 2.75) return 7.5625 * (k - 2.25 / 2.75) ** 2 + 0.9375;
-    return 7.5625 * (k - 2.625 / 2.75) ** 2 + 0.984375;
-  },
-  /** Nahoru a zpátky: 0 → 1 → 0. */
-  pulse: (t: number): number => Math.sin(clamp(t) * Math.PI),
-};
-
 /**
  * Dojíždění hodnot k cíli podle klíče — kámen k novému poli, číslo ke skóre.
  * Patří jen do vykreslení; logika drží skutečný stav.
  */
 export interface Motion {
-  /** Spustí jednorázovou animaci; záporné zpoždění ji rozběhne z prostředka. */
-  play(key: string, seconds: number, delay?: number): void;
-  /** Průběh animace 0..1; dohraná nebo nikdy nespuštěná vrací 1. */
-  t(key: string): number;
-  /** Běží, nebo čeká na zpožděný start. */
-  running(key: string): boolean;
-  /** Hodnota dojíždějící k cíli; poprvé začne na `from`, jinak rovnou v cíli. */
-  to(key: string, target: number, rate: number, from?: number): number;
-  /** Nastaví dojíždějící hodnotu hned. */
+  /** Vrátí hodnotu blížící se k `target`; první volání skočí rovnou na cíl (nebo na `from`). */
+  to(key: string, target: number, rate?: number, from?: number): number;
+  /** Nastaví hodnotu bez animace. */
   set(key: string, value: number): void;
+  /** Spustí časovanou animaci; `t(key)` pak jde od 0 do 1. */
+  play(key: string, seconds: number, delay?: number): void;
+  /** Průběh animace 0..1; bez spuštění vrací 1. */
+  t(key: string): number;
+  /** Právě běží. */
+  running(key: string): boolean;
+  /** Jednou za snímek, na začátku `draw`. */
   tick(dt: number): void;
   clear(): void;
 }
 
 export function createMotion(reduced = false): Motion {
-  const plays = new Map<string, { at: number; seconds: number }>();
-  const values = new Map<string, { value: number; target: number; rate: number }>();
+  const values = new Map<string, { v: number; seen: number }>();
+  const plays = new Map<string, { at: number; len: number }>();
+  let step = 0;
+  let frame = 0;
   return {
-    play(key, seconds, delay = 0) {
-      if (!reduced) plays.set(key, { at: 0 - delay, seconds });
+    to(key, target, rate = 14, from) {
+      let item = values.get(key);
+      if (!item) { item = { v: reduced ? target : from ?? target, seen: frame }; values.set(key, item); }
+      item.seen = frame;
+      item.v = reduced ? target : item.v + (target - item.v) * (1 - Math.exp(-rate * step));
+      if (Math.abs(target - item.v) < 0.001) item.v = target;
+      return item.v;
     },
+    set(key, value) { values.set(key, { v: value, seen: frame }); },
+    play(key, seconds, delay = 0) { if (!reduced) plays.set(key, { at: -delay, len: seconds }); },
     t(key) {
       const p = plays.get(key);
-      return p ? clamp(p.at / p.seconds) : 1;
+      return p ? Math.max(0, Math.min(1, p.at / p.len)) : 1;
     },
     running: (key) => plays.has(key),
-    to(key, target, rate, from = target) {
-      if (reduced) return target;
-      let v = values.get(key);
-      if (!v) values.set(key, v = { value: from, target, rate });
-      v.target = target;
-      v.rate = rate;
-      return v.value;
-    },
-    set(key, value) {
-      values.set(key, { value, target: value, rate: values.get(key)?.rate ?? 0 });
-    },
     tick(dt) {
-      for (const [key, p] of plays) {
-        p.at += dt;
-        if (p.at >= p.seconds) plays.delete(key);
-      }
-      for (const v of values.values()) {
-        v.value += (v.target - v.value) * follow(v.rate, dt);
-        if (Math.abs(v.target - v.value) < 1e-3) v.value = v.target;
-      }
+      step = dt;
+      frame++;
+      for (const [key, p] of plays) { p.at += dt; if (p.at >= p.len) plays.delete(key); }
+      // Hodnoty, na které se dlouho nikdo nezeptal, patří předmětům, co už zmizely.
+      if (frame % 240 === 0) for (const [key, item] of values) if (frame - item.seen > 240) values.delete(key);
     },
-    clear() {
-      plays.clear();
-      values.clear();
-    },
+    clear() { values.clear(); plays.clear(); },
   };
+}
+
+/** Průběhy animací 0..1 → 0..1. */
+export const ease = {
+  out: (t: number): number => 1 - (1 - t) ** 3,
+  inOut: (t: number): number => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2),
+  /** Přejede cíl a vrátí se. */
+  back: (t: number): number => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2,
+  /** Dopad s odskokem. */
+  bounce: (t: number): number => {
+    if (t < 1 / 2.75) return 7.5625 * t * t;
+    if (t < 2 / 2.75) return 7.5625 * (t - 1.5 / 2.75) ** 2 + 0.75;
+    if (t < 2.5 / 2.75) return 7.5625 * (t - 2.25 / 2.75) ** 2 + 0.9375;
+    return 7.5625 * (t - 2.625 / 2.75) ** 2 + 0.984375;
+  },
+  /** 0 → 1 → 0. */
+  pulse: (t: number): number => Math.sin(Math.PI * t),
+};
+
+/** Konfety při výhře; čas je v sekundách od začátku, tvar je vždy stejný. */
+export function confetti(c: C2D, w: number, h: number, t: number, colors: readonly string[], count = 90): void {
+  if (t < 0 || t > 3.2) return;
+  c.save();
+  c.globalAlpha *= Math.min(1, (3.2 - t) * 1.4);
+  for (let i = 0; i < count; i++) {
+    const side = i % 2 ? 1 : -1;
+    const vx = -side * (0.15 + grain(i, 1) * 0.75) * w * 0.62;
+    const vy = -(0.75 + grain(i, 2) * 0.7) * h;
+    const drag = (1 - Math.exp(-1.7 * t)) / 1.7;
+    const x = (side > 0 ? w * 1.02 : -w * 0.02) + vx * drag;
+    const y = h * 0.8 + vy * drag + 0.5 * h * 0.55 * t * t;
+    if (y > h + 12) continue;
+    c.save();
+    c.translate(x + Math.sin(t * 5 + i) * 5, y);
+    c.rotate(t * (3 + grain(i, 3) * 6) + i);
+    c.scale(1, Math.cos(t * (6 + grain(i, 4) * 7) + i));
+    c.fillStyle = colors[i % colors.length]!;
+    c.fillRect(-4, -2.5, 8, 5);
+    c.restore();
+  }
+  c.restore();
 }

@@ -13,7 +13,7 @@ import {
 } from '../platform/index.js';
 import { LEVELS, type LevelSpec } from './levels.js';
 
-export const SKOKAN_RULES_VERSION = 1;
+export const SKOKAN_RULES_VERSION = 2;
 
 export const TILE = 24;
 export const PLAYER_W = 16;
@@ -60,6 +60,10 @@ export interface SkokanState {
   enemies: Enemy[];
   coins: Coin[];
   goal: { x: number; y: number };
+  /** Kontrolní bod v půlce úrovně; po smrti se pokračuje od něj. */
+  checkpoint: { x: number; y: number; reached: boolean };
+  /** Kolik nepřátel hráč podupal, aniž se dotkl země; násobí body. */
+  stompChain: number;
   coyote: number;
   jumpBuffer: number;
   jumpHold: number;
@@ -99,6 +103,8 @@ export function createSuperSkokan(seed: string, startLevel = 0): SkokanGame {
     enemies: [],
     coins: [],
     goal: { x: 0, y: 0 },
+    checkpoint: { x: 0, y: 0, reached: false },
+    stompChain: 0,
     coyote: 0,
     jumpBuffer: 0,
     jumpHold: 0,
@@ -130,11 +136,27 @@ export function createSuperSkokan(seed: string, startLevel = 0): SkokanGame {
     return state.rows[ty]![tx] ?? '.';
   };
 
-  /** Šlápl hráč na trny? Bere se střed jeho spodní hrany. */
+  /** Dotkl se hráč trnů? Celá šířka nohou, o kousek zúžená, aby škrtnutí nebolelo. */
   const onSpikes = (body: Body): boolean => {
-    const tx = Math.floor((body.x + body.w / 2) / TILE);
     const ty = Math.floor((body.y + body.h - 1) / TILE);
-    return charAt(tx, ty) === '^';
+    if ((ty + 1) * TILE - (body.y + body.h) > TILE * 0.55) return false;
+    const from = Math.floor((body.x + 4) / TILE);
+    const to = Math.floor((body.x + body.w - 4) / TILE);
+    for (let tx = from; tx <= to; tx++) if (charAt(tx, ty) === '^') return true;
+    return false;
+  };
+
+  /** První pevné místo od půlky mapy, kde se dá bezpečně stát. */
+  const findCheckpoint = (): { x: number; y: number; reached: boolean } => {
+    for (let tx = Math.floor(state.width / 2); tx < state.width - 4; tx++) {
+      for (let ty = state.height - 1; ty > 1; ty--) {
+        const free = (y: number): boolean => ['.', 'o'].includes(charAt(tx, y));
+        if (charAt(tx, ty) === '#' && charAt(tx - 1, ty) === '#' && charAt(tx + 1, ty) === '#' && free(ty - 1) && free(ty - 2)) {
+          return { x: tx * TILE, y: ty * TILE, reached: false };
+        }
+      }
+    }
+    return { x: 0, y: 0, reached: false };
   };
 
   const loadLevel = (index: number): void => {
@@ -172,6 +194,8 @@ export function createSuperSkokan(seed: string, startLevel = 0): SkokanGame {
         }
       });
     });
+    state.checkpoint = findCheckpoint();
+    state.stompChain = 0;
     state.facing = 1;
     state.coyote = 0;
     state.jumpBuffer = 0;
@@ -184,7 +208,16 @@ export function createSuperSkokan(seed: string, startLevel = 0): SkokanGame {
       state.over = true;
       return;
     }
+    const { checkpoint, coins } = state;
     loadLevel(state.level);
+    if (checkpoint.reached) {
+      // Od kontrolního bodu; sebrané mince zůstanou sebrané a okolí je bez nepřátel.
+      state.checkpoint = checkpoint;
+      state.coins = coins;
+      state.player.x = checkpoint.x + (TILE - PLAYER_W) / 2;
+      state.player.y = checkpoint.y - PLAYER_H;
+      state.enemies = state.enemies.filter((e) => Math.abs(e.body.x - checkpoint.x) > TILE * 4);
+    }
     state.respawnTimer = RESPAWN_TICKS;
   };
 
@@ -236,7 +269,8 @@ export function createSuperSkokan(seed: string, startLevel = 0): SkokanGame {
       if (stomping) {
         enemy.alive = false;
         p.vy = STOMP_BOUNCE;
-        state.score += 200;
+        state.stompChain = Math.min(4, state.stompChain + 1);
+        state.score += 200 * state.stompChain;
         continue;
       }
       respawn();
@@ -316,8 +350,12 @@ export function createSuperSkokan(seed: string, startLevel = 0): SkokanGame {
       }
 
       stepBody(p, grid);
+      if (p.onGround) state.stompChain = 0;
       stepEnemies();
       collectCoins();
+      if (!state.checkpoint.reached && state.checkpoint.x > 0 && p.onGround && p.x + p.w / 2 >= state.checkpoint.x) {
+        state.checkpoint.reached = true;
+      }
 
       if (onSpikes(p)) {
         respawn();

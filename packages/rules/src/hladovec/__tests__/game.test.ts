@@ -365,3 +365,16 @@ describe('opravy chování', () => {
     expect(game.state.over).toBe(false);
   });
 });
+
+describe('otočka na místě', () => {
+  it('čelem vzad se obrátí hned i mezi středy polí', () => {
+    const game = createHladovec('otocka');
+    game.step(null); // hráč vykročí vlevo
+    idle(game, 2);
+    const mezi = game.state.playerX;
+    expect(mezi).not.toBe(Math.round(mezi));
+    game.step('right');
+    expect(game.state.direction).toBe('right');
+    expect(game.state.playerX).toBeGreaterThan(mezi);
+  });
+});

@@ -5,6 +5,8 @@
 
 import { createLoop } from './loop.js';
 import { createJuice, type Juice } from './render/juice.js';
+import { confetti } from './render/sada.js';
+import { OSLAVA } from './render/scena.js';
 import { createView3D, type View3D } from './render3d/view.js';
 import type { Renderer3D } from './render3d/renderer.js';
 import type { FrameInfo } from './shell.js';
@@ -51,6 +53,7 @@ export function mount3DGame(
   let finished = false;
   let time = 0;
   let lastScore: number | null = null;
+  let wonAt = -1;
 
   const api: Game3DApi = {
     ctx,
@@ -66,6 +69,7 @@ export function mount3DGame(
       if (finished) return;
       finished = true;
       clock = false;
+      if (win && !ctx.theme.reducedMotion) wonAt = time;
       ctx.audio.play(win ? 'win' : 'lose');
       const durationMs = api.elapsedMs();
       void ctx.scores.submit({ runId: null, mode: ctx.mode, score, durationMs, ...(stats ? { stats } : {}), ...(leaderboard === false ? { leaderboard } : {}) });
@@ -101,6 +105,7 @@ export function mount3DGame(
         juice.apply(c);
         hooks.hud?.(c, time, frame);
         c.restore();
+        if (wonAt >= 0) confetti(c, size.width, size.height, time - wonAt, OSLAVA, ctx.theme.lowQuality ? 30 : 90);
         juice.drawOverlay(c, size.width, size.height);
       },
     },

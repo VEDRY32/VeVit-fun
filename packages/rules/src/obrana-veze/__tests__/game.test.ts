@@ -52,3 +52,42 @@ describe('Obrana věže — obtížnost', () => {
     expect(g.state.over).toBe('prohra');
   });
 });
+
+describe('Obrana věže — střely', () => {
+  it('každá vystřelená střela dopadne', () => {
+    const g = createObrana(0);
+    g.state.gold = 1000;
+    g.build(3, 3, 'sip'); g.build(3, 4, 'kanon'); g.build(5, 5, 'mraz');
+    g.startWave();
+    let fired = 0, landed = 0;
+    for (let t = 0; t < 6000 && g.state.waveActive; t++) {
+      for (const ev of g.step()) {
+        if (ev.type === 'strela') fired++;
+        if (ev.type === 'dopad') landed++;
+      }
+    }
+    expect(fired).toBeGreaterThan(5);
+    expect(landed).toBe(fired);
+  });
+
+  it('věž vybírá cíl podle nastavení', () => {
+    const shoot = (clicks: number): number => {
+      const g = createObrana(0);
+      g.state.gold = 1000;
+      g.build(5, 4, 'sip');
+      for (let k = 0; k < clicks; k++) g.cycleMode(5, 4);
+      g.startWave();
+      g.state.queue = [];
+      g.state.enemies = [
+        { id: 101, kind: 'slizak', d: 8, hp: 30, maxHp: 30, slow: 0 },
+        { id: 102, kind: 'obr', d: 6.5, hp: 130, maxHp: 130, slow: 0 },
+        { id: 103, kind: 'slizak', d: 5.5, hp: 30, maxHp: 30, slow: 0 },
+      ];
+      g.step();
+      return g.state.shots[0]!.target;
+    };
+    expect(shoot(0)).toBe(101);
+    expect(shoot(1)).toBe(103);
+    expect(shoot(2)).toBe(102);
+  });
+});

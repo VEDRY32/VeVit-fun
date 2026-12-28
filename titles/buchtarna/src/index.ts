@@ -4,10 +4,11 @@
  */
 
 import {
-  mountCanvasGame, drawHeader, createParticles, herniPaleta, hitRect, withAlpha,
+  mountCanvasGame, drawHeader, createParticles, createMotion, herniPaleta, hitRect, withAlpha, block, well, glow,
   type GameContext, type GameInstance, type GameModule, type Keymap,
 } from '@vevit-games/engine';
 import { manifest } from './manifest.js';
+import { drawBun, drawHelper, drawKitchen, drawPlate, drawSteam } from './render.js';
 
 export { manifest };
 
@@ -26,14 +27,14 @@ export const touchHints = [
   { action: 'pointer', keys: 'ťukej', label: 'na buchtu a na pomocníky' },
 ];
 
-interface Building { id: string; name: string; desc: string; base: number; rate: number; icon: string }
+interface Building { id: string; name: string; desc: string; base: number; rate: number }
 const BUILDINGS: Building[] = [
-  { id: 'babicka', name: 'Babička', desc: 'peče pomalu, ale s láskou', base: 15, rate: 0.3, icon: '👵' },
-  { id: 'trouba', name: 'Trouba', desc: 'plech za plechem', base: 120, rate: 2, icon: '🔥' },
-  { id: 'pekarna', name: 'Pekárna', desc: 'celá ulice voní', base: 1100, rate: 12, icon: '🏠' },
-  { id: 'mlyn', name: 'Mlýn', desc: 'vlastní mouka', base: 12000, rate: 60, icon: '🌾' },
-  { id: 'tovarna', name: 'Továrna', desc: 'pás plný buchet', base: 130000, rate: 350, icon: '🏭' },
-  { id: 'raketa', name: 'Raketa', desc: 'buchty z oběžné dráhy', base: 1400000, rate: 2000, icon: '🚀' },
+  { id: 'babicka', name: 'Babička', desc: 'peče pomalu, ale s láskou', base: 15, rate: 0.3 },
+  { id: 'trouba', name: 'Trouba', desc: 'plech za plechem', base: 120, rate: 2 },
+  { id: 'pekarna', name: 'Pekárna', desc: 'celá ulice voní', base: 1100, rate: 12 },
+  { id: 'mlyn', name: 'Mlýn', desc: 'vlastní mouka', base: 12000, rate: 60 },
+  { id: 'tovarna', name: 'Továrna', desc: 'pás plný buchet', base: 130000, rate: 350 },
+  { id: 'raketa', name: 'Raketa', desc: 'buchty z oběžné dráhy', base: 1400000, rate: 2000 },
 ];
 const CLICK_BASE = 25;
 
@@ -50,21 +51,10 @@ const costOf = (b: Building, owned: number): number => Math.ceil(b.base * 1.15 *
 const clickCost = (level: number): number => Math.ceil(CLICK_BASE * 3.2 ** level);
 const perClick = (level: number): number => 2 ** level;
 
-function drawBun(c: CanvasRenderingContext2D, x: number, y: number, r: number): void {
-  c.fillStyle = 'rgba(0,0,0,0.25)';
-  c.beginPath(); c.ellipse(x + 6, y + r * 0.75, r * 0.95, r * 0.25, 0, 0, Math.PI * 2); c.fill();
-  const g = c.createRadialGradient(x - r * 0.3, y - r * 0.4, r * 0.1, x, y, r);
-  g.addColorStop(0, '#FCD9A0');
-  g.addColorStop(0.6, '#E2A35A');
-  g.addColorStop(1, '#A8642A');
-  c.fillStyle = g;
-  c.beginPath(); c.ellipse(x, y, r, r * 0.78, 0, 0, Math.PI * 2); c.fill();
-  c.fillStyle = 'rgba(255,255,255,0.85)';
-  for (let k = 0; k < 14; k++) { const a = k * 2.4, d = (k % 4) * r * 0.16 + r * 0.1; c.beginPath(); c.ellipse(x + Math.cos(a) * d, y - r * 0.15 + Math.sin(a) * d * 0.6, 4, 2, a, 0, Math.PI * 2); c.fill(); }
-  c.strokeStyle = 'rgba(120,53,15,0.5)';
-  c.lineWidth = 2;
-  c.beginPath(); c.moveTo(x - r * 0.5, y + r * 0.05); c.quadraticCurveTo(x, y + r * 0.2, x + r * 0.5, y + r * 0.05); c.stroke();
-}
+/** Milníky: 10, 25, 50 a 100 kusů jednoho pomocníka vždy zdvojnásobí jeho výkon. */
+const MILESTONES = [10, 25, 50, 100];
+export const boost = (owned: number): number => 2 ** MILESTONES.filter((m) => owned >= m).length;
+const nextMilestone = (owned: number): number | null => MILESTONES.find((m) => owned < m) ?? null;
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   const loaded = ctx.storage.loadGame<Save>();
@@ -73,21 +63,28 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     const rng = ctx.rng;
     const fx = createParticles(rng.fork('fx'), 300);
     let squish = 0;
+    /** Rozpálená trouba: rychlé klikání ji hřeje až na trojnásobek. */
+    let heat = 0;
+    const heatFactor = (): number => 1 + Math.floor(heat * 2.01);
+    const motion = createMotion(ctx.theme.reducedMotion);
+    const rain: { x: number; y: number; v: number; r: number; spin: number }[] = [];
     let golden: { x: number; y: number; life: number } | null = null;
     let frenzy = 0;
     let goldenTimer = rng.int(60 * 40, 60 * 90);
-    const rate = (): number => BUILDINGS.reduce((s, b) => s + b.rate * (save.owned[b.id] ?? 0), 0) * (frenzy > 0 ? 7 : 1);
+    const rate = (): number => BUILDINGS.reduce((s, b) => s + b.rate * (save.owned[b.id] ?? 0) * boost(save.owned[b.id] ?? 0), 0) * (frenzy > 0 ? 7 : 1);
     const earn = (n: number): void => { save.buns += n; save.total += n; };
     const persist = (): void => { ctx.storage.saveGame(save); };
     const rows = (): { b: Building; y: number }[] => BUILDINGS.map((b, k) => ({ b, y: 110 + k * 66 }));
     const RX = 400, RW = 340;
     const bake = (): void => {
-      const n = perClick(save.clickLevel) * (frenzy > 0 ? 7 : 1);
+      const n = perClick(save.clickLevel) * (frenzy > 0 ? 7 : 1) * heatFactor();
+      heat = Math.min(1, heat + 0.045);
       earn(n);
+      if (rain.length < 26) rain.push({ x: rng.range(20, 380), y: -20, v: rng.range(1.5, 3), r: rng.range(7, 13), spin: rng.range(-0.04, 0.04) });
       squish = 8;
       ctx.audio.play('pickup', 0.9 + rng.next() * 0.3);
       api.juice.float(BUN_X + rng.range(-40, 40), BUN_Y - 90, `+${formatBuns(n)}`, '#FDE68A', 18);
-      fx.emit({ x: BUN_X, y: BUN_Y - 20, count: 5, color: '#FCD9A0', speed: 3, life: 30, gravity: 0.15 });
+      fx.emit({ x: BUN_X, y: BUN_Y - 20, count: 5, color: '#FCD9A0', speed: 3.4, life: 34, size: 6, gravity: 0.15, shape: 'ulomek' });
     };
 
     return {
@@ -97,6 +94,9 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         save.ticks++;
         earn(rate() / 60);
         if (squish > 0) squish--;
+        heat = Math.max(0, heat - 0.0035);
+        for (const q of rain) { q.v += 0.03; q.y += q.v; }
+        for (let k = rain.length - 1; k >= 0; k--) if (rain[k]!.y > H + 20) rain.splice(k, 1);
         if (frenzy > 0) frenzy--;
         if (--goldenTimer <= 0) { golden = { x: rng.range(60, 340), y: rng.range(110, 470), life: 60 * 8 }; goldenTimer = rng.int(60 * 60, 60 * 150); }
         if (golden && --golden.life <= 0) golden = null;
@@ -116,82 +116,115 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (!p.released) return;
         if (hitRect(p, RX, 50, RW, 52)) {
           const cost = clickCost(save.clickLevel);
-          if (save.buns >= cost) { save.buns -= cost; save.clickLevel++; ctx.audio.play('clear'); persist(); } else ctx.audio.play('error');
+          if (save.buns >= cost) { save.buns -= cost; save.clickLevel++; motion.play('valecek', 0.4); ctx.audio.play('coin'); persist(); } else ctx.audio.play('error');
           return;
         }
         for (const { b, y } of rows()) {
           if (!hitRect(p, RX, y, RW, 58)) continue;
           const cost = costOf(b, save.owned[b.id] ?? 0);
-          if (save.buns >= cost) { save.buns -= cost; save.owned[b.id] = (save.owned[b.id] ?? 0) + 1; ctx.audio.play('clear'); persist(); }
+          if (save.buns >= cost) { save.buns -= cost; 
+            const n = (save.owned[b.id] ?? 0) + 1;
+            save.owned[b.id] = n;
+            motion.play(b.id, 0.4);
+            fx.emit({ x: RX + 34, y: y + 28, count: 14, color: herniPaleta.zluta, speed: 2.6, life: 26, size: 4, gravity: 0.05, shape: 'jiskra', glow: true });
+            if (MILESTONES.includes(n)) { ctx.audio.play('levelUp'); api.juice.float(RX + RW / 2, y + 20, `${b.name} ${n}×: výkon dvojnásobný`, herniPaleta.zelena, 18); } else ctx.audio.play('coin');
+            persist();
+          }
           else ctx.audio.play('error');
         }
       },
-      draw(c, t) {
-        const bg = c.createLinearGradient(0, 0, 0, H);
-        bg.addColorStop(0, '#451A03');
-        bg.addColorStop(1, '#1C0A02');
-        c.fillStyle = bg;
-        c.fillRect(0, 0, W, H);
-        if (frenzy > 0) { c.fillStyle = `rgba(253,224,71,${0.08 + Math.sin(t * 8) * 0.04})`; c.fillRect(0, 0, W, H); }
-        c.fillStyle = '#FDE68A';
-        c.font = '800 34px Inter, system-ui, sans-serif';
+      draw(c, t, { dt }) {
+        motion.tick(dt);
+        const time = ctx.theme.reducedMotion ? 0 : t;
+        drawKitchen(c, W, H, time, heat);
+        // Drobné buchty padají za scénou.
+        c.save();
+        c.globalAlpha = 0.55;
+        for (const q of rain) { c.save(); c.translate(q.x, q.y); c.rotate(q.y * q.spin); drawBun(c, 0, 0, q.r); c.restore(); }
+        c.restore();
+        if (frenzy > 0) { c.fillStyle = withAlpha('#FDE047', 0.09 + Math.sin(time * 8) * 0.04); c.fillRect(0, 0, W, H); }
         c.textAlign = 'center';
-        c.fillText(formatBuns(save.buns), BUN_X, 104);
-        c.font = '500 14px Inter, system-ui, sans-serif';
+        c.fillStyle = 'rgba(40,14,2,0.55)';
+        c.beginPath(); c.roundRect(BUN_X - 150, 58, 300, 82, 16); c.fill();
+        c.fillStyle = '#FDE68A';
+        c.font = '800 38px Inter, system-ui, sans-serif';
+        c.fillText(formatBuns(save.buns), BUN_X, 100);
+        c.font = '600 14px Inter, system-ui, sans-serif';
         c.fillStyle = '#FED7AA';
-        c.fillText(`buchet · ${formatBuns(rate())} za sekundu`, BUN_X, 128);
-        const s = 1 - squish * 0.012 + Math.sin(t * 2) * 0.01;
-        drawBun(c, BUN_X, BUN_Y, 110 * s);
-        // Pomocníci kolem buchty.
-        const owned = BUILDINGS.reduce((n, b) => n + Math.min(8, save.owned[b.id] ?? 0), 0);
-        for (let k = 0; k < Math.min(24, owned); k++) {
-          const a = (k / Math.min(24, owned)) * Math.PI * 2 + t * 0.3;
-          c.font = '18px system-ui';
-          c.fillText('🥐', BUN_X + Math.cos(a) * 150, BUN_Y + Math.sin(a) * 118 + 6);
-        }
+        c.fillText(`buchet · ${formatBuns(rate())} za sekundu${frenzy > 0 ? ' · ×7' : ''}`, BUN_X, 126);
+        // Pomocníci stojí za buchtou v oblouku a pohupují se.
+        const kinds = BUILDINGS.filter((b) => (save.owned[b.id] ?? 0) > 0);
+        kinds.forEach((b, k) => {
+          const a = Math.PI * (1.08 + (kinds.length > 1 ? k / (kinds.length - 1) : 0.5) * 0.84);
+          drawHelper(c, b.id, BUN_X + Math.cos(a) * 158, BUN_Y + 20 + Math.sin(a) * 104 + Math.sin(time * 2 + k) * 3, 42, time + k);
+        });
+        const s = squish / 8;
+        drawPlate(c, BUN_X, BUN_Y + 74, 118);
+        if (heat > 0.05) glow(c, BUN_X, BUN_Y, 170, '#FB923C', heat * 0.7);
+        drawBun(c, BUN_X, BUN_Y + 8 + Math.sin(time * 2), 112, s * Math.cos((1 - s) * 5));
+        drawSteam(c, BUN_X, BUN_Y - 78, time);
+        // Teploměr trouby.
+        well(c, BUN_X - 110, H - 52, 220, 14, '#2A1208', 7);
+        c.fillStyle = heat > 0.98 ? herniPaleta.cervena : heat >= 0.5 ? herniPaleta.oranzova : herniPaleta.zluta;
+        c.beginPath(); c.roundRect(BUN_X - 108, H - 50, Math.max(10, 216 * heat), 10, 5); c.fill();
+        c.fillStyle = '#FED7AA';
+        c.font = '600 12px Inter, system-ui, sans-serif';
+        c.fillText(heatFactor() > 1 ? `Rozpálená trouba: klik ×${heatFactor()}` : 'Klikej rychle a rozpal troubu', BUN_X, H - 20);
         if (golden) {
+          const gy = golden.y + Math.sin(time * 4) * 5;
           c.save();
           c.globalAlpha = Math.min(1, golden.life / 60);
-          c.shadowColor = '#FDE047';
-          c.shadowBlur = 20;
-          drawBun(c, golden.x, golden.y + Math.sin(t * 4) * 4, 24);
+          glow(c, golden.x, gy, 62 + Math.sin(time * 6) * 6, '#FDE047', 1);
+          drawBun(c, golden.x, gy, 26, 0, true);
           c.restore();
         }
         fx.render(c);
         // Obchod.
+        const card = (key: string, y: number, h: number, can: boolean): void => {
+          const pop = motion.running(key) ? Math.sin(Math.PI * motion.t(key)) * 4 : 0;
+          block(c, RX - pop, y - pop / 2, RW + pop * 2, h - 4, can ? '#8A5428' : '#3B2013', { radius: 11, depth: 4, gloss: can ? 0.16 : 0.05 });
+        };
         const cc = clickCost(save.clickLevel);
         const canClick = save.buns >= cc;
-        c.fillStyle = canClick ? 'rgba(253,230,138,0.16)' : 'rgba(255,255,255,0.05)';
-        c.beginPath(); c.roundRect(RX, 50, RW, 52, 10); c.fill();
+        card('valecek', 50, 52, canClick);
+        c.save(); c.translate(RX + 32, 74); c.rotate(-0.6 + (motion.running('valecek') ? motion.t('valecek') * Math.PI * 2 : 0));
+        block(c, -13, -5, 26, 10, '#D9A066', { radius: 4, shadow: false }); block(c, -20, -2.5, 7, 5, '#A5662F', { radius: 2, shadow: false }); block(c, 13, -2.5, 7, 5, '#A5662F', { radius: 2, shadow: false });
+        c.restore();
         c.textAlign = 'left';
-        c.fillStyle = canClick ? '#FEF3C7' : '#A8A29E';
+        c.fillStyle = canClick ? '#FEF3C7' : '#C4B5A5';
         c.font = '700 15px Inter, system-ui, sans-serif';
-        c.fillText(`Váleček ${save.clickLevel + 1}: ×2 za klik`, RX + 14, 72);
+        c.fillText(`Váleček ${save.clickLevel + 1}: ×2 za klik`, RX + 62, 71);
         c.font = '500 13px Inter, system-ui, sans-serif';
-        c.fillText(`teď ${formatBuns(perClick(save.clickLevel))} za klik · cena ${formatBuns(cc)}`, RX + 14, 92);
+        c.fillText(`teď ${formatBuns(perClick(save.clickLevel))} za klik · cena ${formatBuns(cc)}`, RX + 62, 90);
         for (const { b, y } of rows()) {
           const n = save.owned[b.id] ?? 0;
           const cost = costOf(b, n);
           const can = save.buns >= cost;
           const visible = save.total >= b.base * 0.4 || n > 0;
-          c.fillStyle = can ? 'rgba(253,230,138,0.16)' : 'rgba(255,255,255,0.05)';
-          c.beginPath(); c.roundRect(RX, y, RW, 58, 10); c.fill();
-          c.font = '26px system-ui';
-          c.fillStyle = '#FFF';
-          c.fillText(visible ? b.icon : '❔', RX + 12, y + 39);
-          c.fillStyle = can ? '#FEF3C7' : '#A8A29E';
+          card(b.id, y, 58, can);
+          well(c, RX + 8, y + 5, 46, 44, '#24110A', 9);
+          if (visible) drawHelper(c, b.id, RX + 31, y + 27, 38, n > 0 ? time : 0);
+          else { c.fillStyle = 'rgba(255,255,255,0.35)'; c.font = '800 24px Inter, system-ui, sans-serif'; c.textAlign = 'center'; c.fillText('?', RX + 31, y + 36); c.textAlign = 'left'; }
+          c.fillStyle = can ? '#FEF3C7' : '#C4B5A5';
           c.font = '700 15px Inter, system-ui, sans-serif';
-          c.fillText(visible ? b.name : '???', RX + 54, y + 24);
+          c.fillText(visible ? `${b.name}${boost(n) > 1 ? ` ×${boost(n)}` : ''}` : '???', RX + 64, y + 21);
           c.font = '500 12px Inter, system-ui, sans-serif';
-          c.fillStyle = withAlpha(can ? '#FEF3C7' : '#A8A29E', 0.8);
-          c.fillText(visible ? `${b.desc} · +${formatBuns(b.rate)}/s` : 'zatím tajné', RX + 54, y + 44);
+          c.fillStyle = withAlpha(can ? '#FEF3C7' : '#C4B5A5', 0.85);
+          c.fillText(visible ? `${b.desc} · +${b.rate < 1 ? String(b.rate * boost(n)).replace('.', ',') : formatBuns(b.rate * boost(n))}/s` : 'zatím tajné', RX + 64, y + 38);
+          // Postup k dalšímu zdvojnásobení.
+          const goal = nextMilestone(n);
+          if (visible && goal) {
+            const from = MILESTONES.filter((m) => m <= n).pop() ?? 0;
+            c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.roundRect(RX + 64, y + 44, 150, 4, 2); c.fill();
+            c.fillStyle = herniPaleta.zelena; c.beginPath(); c.roundRect(RX + 64, y + 44, Math.max(3, 150 * ((n - from) / (goal - from))), 4, 2); c.fill();
+          }
           c.textAlign = 'right';
           c.font = '800 20px Inter, system-ui, sans-serif';
           c.fillStyle = '#FDE68A';
-          c.fillText(String(n), RX + RW - 14, y + 26);
+          c.fillText(String(n), RX + RW - 14, y + 24);
           c.font = '600 12px Inter, system-ui, sans-serif';
-          c.fillStyle = can ? '#BBF7D0' : '#A8A29E';
-          c.fillText(formatBuns(cost), RX + RW - 14, y + 46);
+          c.fillStyle = can ? '#BBF7D0' : '#C4B5A5';
+          c.fillText(formatBuns(cost), RX + RW - 14, y + 43);
           c.textAlign = 'left';
         }
         drawHeader(c, W, 'Buchtárna', `Celkem upečeno ${formatBuns(save.total)}`, ctx.theme);
@@ -206,13 +239,18 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   if (!c) return;
   c.save();
   c.scale(canvas.width / W, canvas.height / H);
-  c.fillStyle = '#451A03';
-  c.fillRect(0, 0, W, H);
-  drawBun(c, W / 2, H / 2 + 20, 150 + Math.sin(t * 3) * 6);
+  c.translate(W / 2 - BUN_X, 0);
+  c.save(); c.translate(BUN_X - W / 2, 0); drawKitchen(c, W, H, t, 0.5); c.restore();
+  for (let k = 0; k < 9; k++) { const y = (t * (60 + k * 9) + k * 97) % (H + 60) - 30; c.save(); c.globalAlpha = 0.6; c.translate(BUN_X - W / 2 + 40 + k * 85, y); c.rotate(t + k); drawBun(c, 0, 0, 12 + (k % 3) * 4); c.restore(); }
+  drawPlate(c, BUN_X, BUN_Y + 98, 150);
+  const push = Math.max(0, Math.sin(t * 5));
+  drawBun(c, BUN_X, BUN_Y + 10, 150, push * 0.7);
+  drawSteam(c, BUN_X, BUN_Y - 100, t);
+  ['babicka', 'trouba', 'mlyn', 'raketa'].forEach((id, k) => drawHelper(c, id, BUN_X + (k < 2 ? -1 : 1) * (225 + (k % 2) * 85), 340 + (k % 2) * 50, 92, t + k));
   c.fillStyle = '#FDE68A';
-  c.font = '800 40px Inter, system-ui, sans-serif';
+  c.font = '800 54px Inter, system-ui, sans-serif';
   c.textAlign = 'center';
-  c.fillText(formatBuns(Math.floor(t * 137) % 1e6), W / 2, 110);
+  c.fillText(formatBuns(Math.floor(t * 137) % 1e6), BUN_X, 92);
   c.restore();
 }
 

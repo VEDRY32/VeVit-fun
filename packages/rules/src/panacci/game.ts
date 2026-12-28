@@ -11,7 +11,7 @@
 
 import { createRng, type Rng } from '@vevit-games/engine/core';
 
-export const PANACCI_RULES_VERSION = 1;
+export const PANACCI_RULES_VERSION = 2;
 
 export const LANE_LENGTH = 900;
 export const BASE_HP = 220;
@@ -52,7 +52,27 @@ export interface Unit {
   cooldown: number;
   /** Právě útočí — jen pro vykreslení. */
   striking: number;
+  /** Řada v hloubce bojiště 0–2; ve stejné řadě se jednotky nepředbíhají. */
+  row?: number;
 }
+
+/** Letící šíp; po dopadu trefí toho, kdo tam zrovna stojí. */
+export interface Arrow {
+  side: Side;
+  from: number;
+  to: number;
+  /** Kolik kroků už letí a kolik jich let trvá. */
+  age: number;
+  life: number;
+  row: number;
+}
+
+/** Násobek poškození útočníka proti cíli: každý má na někoho převahu. */
+export const EDGE: Partial<Record<UnitKind, Partial<Record<UnitKind, number>>>> = {
+  mecnik: { lucistnik: 1.5 },
+  lucistnik: { obrnenec: 0.6, mecnik: 1.2 },
+  obrnenec: { mecnik: 1.25 },
+};
 
 export interface PanacciState {
   difficulty: Difficulty;
@@ -61,8 +81,11 @@ export interface PanacciState {
   baseHp: number;
   enemyBaseHp: number;
   units: Unit[];
+  arrows: Arrow[];
   /** Kroků do dalšího rozhodnutí soupeře. */
   enemyThink: number;
+  /** Dopady šípů v posledním kroku, jen pro vykreslení. */
+  landed: { x: number; row: number; hit: boolean; side: Side }[];
   tick: number;
   score: number;
   over: boolean;
@@ -91,25 +114,47 @@ interface DifficultySpec {
   weights: Record<UnitKind, number>;
   /** Kolik kopáčů se soupeř snaží mít. */
   miners: number;
+  /** Jak silně soupeř reaguje na složení nepřátelské armády (0 = vůbec). */
+  counter: number;
+  /** Kroků mezi rozhodnutími. */
+  think: number;
 }
 
 const DIFFICULTIES: Record<Difficulty, DifficultySpec> = {
   snadna: {
-    incomeScale: 0.8, reserve: 60, miners: 1,
+    incomeScale: 0.8, reserve: 60, miners: 1, counter: 0, think: 70,
     weights: { kopac: 1, mecnik: 6, lucistnik: 2, obrnenec: 1 },
   },
   stredni: {
-    incomeScale: 1, reserve: 20, miners: 2,
+    incomeScale: 1, reserve: 20, miners: 2, counter: 1, think: 45,
     weights: { kopac: 1, mecnik: 5, lucistnik: 4, obrnenec: 2 },
   },
   tezka: {
-    incomeScale: 1.25, reserve: 0, miners: 3,
+    incomeScale: 1, reserve: 0, miners: 3, counter: 3, think: 20,
     weights: { kopac: 1, mecnik: 4, lucistnik: 4, obrnenec: 4 },
   },
 };
 
-export function createPanacci(seed: string, difficulty: Difficulty = 'stredni'): PanacciGame {
+const REACH_ROW = 3;
+/** Podíl ceny padlého, který dostane protistrana — bitva se tak nezasekne. */
+const BOUNTY = 0.35;
+/** Odstup dvou vlastních jednotek ve stejné řadě. */
+const SPACING = 20;
+const ARROW_SPEED = 4.2;
+/** O kolik se smí cíl pohnout, aby ho šíp ještě trefil. */
+const ARROW_HIT = 14;
+
+export function arrowHeight(arrow: Arrow): number {
+  const t = arrow.age / arrow.life;
+  return 14 + Math.sin(t * Math.PI) * Math.min(42, Math.abs(arrow.to - arrow.from) * 0.4);
+}
+
+/** `mirror` pustí stejnou AI i za hráče — na ověření, že žádná strana nemá výhodu. */
+export function createPanacci(seed: string, difficulty: Difficulty = 'stredni', mirror = false): PanacciGame {
   const rng: Rng = createRng(seed);
+  const mirrorRng: Rng = createRng(`${seed}:zrcadlo`);
+  const wanted: Record<Side, UnitKind | null> = { hrac: null, souper: null };
+  const recruits: Record<Side, number> = { hrac: 0, souper: 0 };
   const spec = DIFFICULTIES[difficulty] ?? DIFFICULTIES.stredni;
 
   const state: PanacciState = {
@@ -119,6 +164,8 @@ export function createPanacci(seed: string, difficulty: Difficulty = 'stredni'):
     baseHp: BASE_HP,
     enemyBaseHp: BASE_HP,
     units: [],
+    arrows: [],
+    landed: [],
     enemyThink: 60,
     tick: 0,
     score: 0,
@@ -141,6 +188,7 @@ export function createPanacci(seed: string, difficulty: Difficulty = 'stredni'):
       maxHp: stats.hp,
       cooldown: 0,
       striking: 0,
+      row: recruits[side]++ % REACH_ROW,
     });
   };
 
@@ -172,29 +220,57 @@ export function createPanacci(seed: string, difficulty: Difficulty = 'stredni'):
     return best && bestDistance <= stats.range ? best : null;
   };
 
-  /** Soupeřovo rozhodnutí: nejdřív kopáči, pak vážený výběr bojovníků. */
-  const enemyDecide = (): void => {
-    const miners = state.units.filter((u) => u.side === 'souper' && u.kind === 'kopac').length;
-    if (miners < spec.miners && state.enemyGold >= UNITS.kopac.cost + spec.reserve) {
-      state.enemyGold -= UNITS.kopac.cost;
-      spawn('kopac', 'souper');
+  const purse = (side: Side): number => (side === 'hrac' ? state.gold : state.enemyGold);
+  const pay = (side: Side, kind: UnitKind): void => {
+    if (side === 'hrac') state.gold -= UNITS[kind].cost;
+    else state.enemyGold -= UNITS[kind].cost;
+    spawn(kind, side);
+  };
+
+  /** Co se vyplatí proti složení nepřátelské armády. */
+  const weightOf = (kind: UnitKind, side: Side): number => {
+    let edge = 0;
+    for (const foe of state.units) {
+      if (foe.side === side || foe.kind === 'kopac') continue;
+      edge += (EDGE[kind]?.[foe.kind] ?? 1) - (EDGE[foe.kind]?.[kind] ?? 1);
+    }
+    return Math.max(1, spec.weights[kind] + Math.round(edge * spec.counter * 2));
+  };
+
+  /** Rozhodnutí AI: nejdřív kopáči, pak vážený výběr bojovníků. */
+  const decide = (side: Side, dice: Rng): void => {
+    const gold = purse(side);
+    const miners = state.units.filter((u) => u.side === side && u.kind === 'kopac').length;
+    // Se soupeřem u brány není čas na kopáče.
+    const danger = state.units.some((u) => u.side !== side && (side === 'hrac' ? u.x < 260 : u.x > LANE_LENGTH - 260));
+    if (miners < spec.miners && !(danger && spec.counter > 0) && gold >= UNITS.kopac.cost + spec.reserve) {
+      pay(side, 'kopac');
       return;
     }
 
-    const fighters = BUYABLE.filter((kind) => kind !== 'kopac');
-    const affordable = fighters.filter((kind) => state.enemyGold >= UNITS[kind].cost + spec.reserve);
-    if (affordable.length === 0) return;
-
-    const total = affordable.reduce((sum, kind) => sum + spec.weights[kind], 0);
-    let roll = rng.int(0, total);
-    for (const kind of affordable) {
-      roll -= spec.weights[kind];
-      if (roll < 0) {
-        state.enemyGold -= UNITS[kind].cost;
-        spawn(kind, 'souper');
-        return;
-      }
+    // Nejdřív se vybere, koho chce, a pak se na něj šetří; jinak by se kupoval jen nejlevnější.
+    let kind = wanted[side];
+    if (!kind) {
+      const fighters = BUYABLE.filter((k) => k !== 'kopac');
+      let roll = dice.int(0, fighters.reduce((sum, k) => sum + weightOf(k, side), 0));
+      kind = fighters.find((k) => (roll -= weightOf(k, side)) < 0) ?? 'mecnik';
+      wanted[side] = kind;
     }
+    // V nouzi se bere, na co je.
+    if (danger && gold < UNITS[kind].cost && gold >= UNITS.mecnik.cost) kind = 'mecnik';
+    if (gold < UNITS[kind].cost + spec.reserve) return;
+    pay(side, kind);
+    wanted[side] = null;
+  };
+
+  /** Vlastní jednotka těsně před námi ve stejné řadě. */
+  const blocked = (unit: Unit): boolean => {
+    const dir = unit.side === 'hrac' ? 1 : -1;
+    return state.units.some((other) => {
+      if (other === unit || other.side !== unit.side || other.kind === 'kopac' || other.hp <= 0) return false;
+      const ahead = (other.x - unit.x) * dir;
+      return (other.row ?? 0) === (unit.row ?? 0) && ahead > 0.01 && ahead < SPACING;
+    });
   };
 
   return {
@@ -211,10 +287,32 @@ export function createPanacci(seed: string, difficulty: Difficulty = 'stredni'):
       state.enemyGold += income('souper');
 
       if (--state.enemyThink <= 0) {
-        enemyDecide();
-        state.enemyThink = 45;
+        decide('souper', rng);
+        if (mirror) decide('hrac', mirrorRng);
+        state.enemyThink = spec.think;
       }
 
+      // Rány se sečtou a uberou až na konci kroku, takže pořadí v seznamu nerozhoduje.
+      const wounds = new Map<Unit, number>();
+      const wound = (from: UnitKind, target: Unit): void => {
+        const amount = UNITS[from].damage * (EDGE[from]?.[target.kind] ?? 1);
+        wounds.set(target, (wounds.get(target) ?? 0) + amount);
+      };
+
+      state.landed = [];
+      state.arrows = state.arrows.filter((arrow) => {
+        if (++arrow.age < arrow.life) return true;
+        let best: Unit | null = null;
+        for (const unit of state.units) {
+          if (unit.side === arrow.side || unit.hp <= 0 || Math.abs(unit.x - arrow.to) > ARROW_HIT) continue;
+          if (!best || Math.abs(unit.x - arrow.to) < Math.abs(best.x - arrow.to)) best = unit;
+        }
+        if (best) wound('lucistnik', best);
+        state.landed.push({ x: arrow.to, row: best?.row ?? arrow.row, hit: best !== null, side: arrow.side });
+        return false;
+      });
+
+      const moves: [Unit, number][] = [];
       for (const unit of state.units) {
         if (unit.hp <= 0) continue;
         const stats = UNITS[unit.kind];
@@ -225,7 +323,14 @@ export function createPanacci(seed: string, difficulty: Difficulty = 'stredni'):
         const target = targetFor(unit);
         if (target) {
           if (unit.cooldown === 0) {
-            target.hp -= stats.damage;
+            if (unit.kind === 'lucistnik') {
+              // Míří se s předstihem podle toho, kam cíl jde.
+              const flight = Math.max(6, Math.round(Math.abs(target.x - unit.x) / ARROW_SPEED));
+              const walking = targetFor(target) ? 0 : UNITS[target.kind].speed * (target.side === 'hrac' ? 1 : -1);
+              state.arrows.push({ side: unit.side, from: unit.x, to: target.x + walking * flight, age: 0, life: flight, row: unit.row ?? 0 });
+            } else {
+              wound(unit.kind, target);
+            }
             unit.cooldown = stats.cooldown;
             unit.striking = 10;
           }
@@ -245,17 +350,25 @@ export function createPanacci(seed: string, difficulty: Difficulty = 'stredni'):
           }
           continue;
         }
-        unit.x += unit.side === 'hrac' ? stats.speed : -stats.speed;
+        if (!blocked(unit)) moves.push([unit, unit.side === 'hrac' ? stats.speed : -stats.speed]);
       }
+      for (const [unit, move] of moves) unit.x += move;
+      for (const [unit, amount] of wounds) unit.hp -= amount;
 
       for (const unit of state.units) {
         if (unit.hp > 0) continue;
         // Padlý soupeř přidá body podle své ceny.
-        if (unit.side === 'souper') state.score += Math.round(UNITS[unit.kind].cost / 2);
+        const cost = UNITS[unit.kind].cost;
+        if (unit.side === 'souper') {
+          state.score += Math.round(cost / 2);
+          state.gold += cost * BOUNTY;
+        } else {
+          state.enemyGold += cost * BOUNTY;
+        }
       }
       state.units = state.units.filter((u) => u.hp > 0);
 
-      if (state.enemyBaseHp <= 0) {
+      if (state.enemyBaseHp <= 0 && state.enemyBaseHp <= state.baseHp) {
         state.enemyBaseHp = 0;
         state.won = true;
         state.score += 1000 + Math.max(0, Math.round(state.baseHp)) * 5;

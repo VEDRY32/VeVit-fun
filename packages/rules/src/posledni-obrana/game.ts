@@ -11,7 +11,7 @@
 import { createRng, type Rng } from '@vevit-games/engine/core';
 import { BIT, isHeld, justPressed } from '../input-bits.js';
 
-export const OBRANA_RULES_VERSION = 1;
+export const OBRANA_RULES_VERSION = 2;
 
 export const WORLD_W = 720;
 export const WORLD_H = 480;
@@ -33,7 +33,14 @@ export interface Enemy {
   speed: number;
   /** Odpočet do dalšího plivnutí u plivače. */
   cooldown: number;
+  /** Vlnění dráhy běžce; každý má jinou fázi. */
+  phase: number;
+  /** Kroky zpomalení po zásahu. */
+  stagger: number;
 }
+
+/** Sud na dvoře: trefený vybuchne a zraní všechno kolem. */
+export interface Barrel { x: number; y: number }
 
 export interface Shot {
   x: number;
@@ -57,6 +64,9 @@ export interface ObranaState {
   spawnTimer: number;
   enemies: Enemy[];
   shots: Shot[];
+  barrels: Barrel[];
+  /** Výbuchy z tohoto kroku, jen pro obraz a zvuk. */
+  blasts: Barrel[];
   /** Úhel hlavně v radiánech; 0 = doprava, -PI/2 = nahoru. */
   aim: number;
   barricade: number;
@@ -85,7 +95,10 @@ export interface ObranaGame {
   choose(index: number): boolean;
 }
 
-const RELOAD_TICKS = 70;
+export const RELOAD_TICKS = 70;
+export const BLAST_RADIUS = 78;
+const BLAST_DAMAGE = 6;
+const STAGGER_TICKS = 14;
 const SHOT_SPEED = 11;
 const SPIT_SPEED = 3.4;
 
@@ -111,6 +124,8 @@ export function createPosledniObrana(seed: string): ObranaGame {
     spawnTimer: 0,
     enemies: [],
     shots: [],
+    barrels: [],
+    blasts: [],
     aim: -Math.PI / 2,
     barricade: 100,
     maxBarricade: 100,
@@ -144,6 +159,48 @@ export function createPosledniObrana(seed: string): ObranaGame {
     state.toSpawn = 4 + state.wave * 2;
     state.spawnTimer = 30;
     state.offers = [];
+    // Od druhé vlny čekají na dvoře sudy.
+    state.barrels = Array.from({ length: Math.min(3, Math.floor(state.wave / 2)) }, () => ({
+      x: rng.int(110, WORLD_W - 110), y: rng.int(160, 320),
+    }));
+  };
+
+  /** Výbuch sudu; blízké sudy odpálí řetězem. */
+  const explode = (barrel: Barrel): void => {
+    const queue = [barrel];
+    state.barrels = state.barrels.filter((b) => b !== barrel);
+    while (queue.length > 0) {
+      const at = queue.shift()!;
+      state.blasts.push(at);
+      for (const enemy of state.enemies) {
+        if (enemy.hp <= 0 || Math.hypot(enemy.x - at.x, enemy.y - at.y) > BLAST_RADIUS) continue;
+        enemy.hp -= BLAST_DAMAGE;
+        enemy.stagger = STAGGER_TICKS * 2;
+        if (enemy.hp <= 0) state.score += KIND_STATS[enemy.kind].score * 2;
+      }
+      for (const other of state.barrels.filter((b) => Math.hypot(b.x - at.x, b.y - at.y) < BLAST_RADIUS)) {
+        queue.push(other);
+        state.barrels = state.barrels.filter((b) => b !== other);
+      }
+    }
+  };
+
+  /** Těla se odtlačí, aby nepřátelé nešli jeden přes druhého. */
+  const separate = (): void => {
+    for (let i = 0; i < state.enemies.length; i++) {
+      for (let k = i + 1; k < state.enemies.length; k++) {
+        const a = state.enemies[i]!;
+        const b = state.enemies[k]!;
+        const dx = b.x - a.x || 0.01;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        if (d >= 27) continue;
+        const push = (27 - d) * 0.25;
+        a.x -= (dx / d) * push;
+        b.x += (dx / d) * push;
+      }
+    }
+    for (const enemy of state.enemies) enemy.x = Math.max(20, Math.min(WORLD_W - 20, enemy.x));
   };
 
   const spawnEnemy = (): void => {
@@ -163,6 +220,8 @@ export function createPosledniObrana(seed: string): ObranaGame {
       maxHp: hp,
       speed: stats.speed + state.wave * 0.012,
       cooldown: rng.int(60, 180),
+      phase: rng.int(0, 628) / 100,
+      stagger: 0,
     });
     state.toSpawn--;
   };
@@ -225,6 +284,7 @@ export function createPosledniObrana(seed: string): ObranaGame {
       if (state.over) return;
       state.tick++;
       state.aim = aim;
+      state.blasts = [];
 
       // --- Mezi vlnami se jen vybírá ---
       if (state.offers.length > 0) {
@@ -255,9 +315,12 @@ export function createPosledniObrana(seed: string): ObranaGame {
       // --- Nepřátelé ---
       for (const enemy of state.enemies) {
         const stats = KIND_STATS[enemy.kind];
+        // Zásah nepřítele na chvíli přibrzdí.
+        const pace = enemy.speed * (enemy.stagger > 0 ? 0.35 : 1);
+        if (enemy.stagger > 0) enemy.stagger--;
         if (enemy.kind === 'plivac') {
           // Plivač se zastaví v půlce pole a odtud pálí.
-          if (enemy.y < WORLD_H * 0.42) enemy.y += enemy.speed;
+          if (enemy.y < WORLD_H * 0.42) enemy.y += pace;
           else if (--enemy.cooldown <= 0) {
             enemy.cooldown = 130;
             const dx = TURRET_X - enemy.x;
@@ -274,12 +337,19 @@ export function createPosledniObrana(seed: string): ObranaGame {
           continue;
         }
 
-        enemy.y += enemy.speed;
+        enemy.y += pace;
+        // Stahují se k barikádě; běžci přitom kličkují.
+        const goal = TURRET_X + Math.max(-1, Math.min(1, (enemy.x - TURRET_X) / 260)) * BARRICADE_W * 0.42;
+        const near = Math.max(0, enemy.y / BARRICADE_Y);
+        enemy.x += Math.max(-0.7, Math.min(0.7, (goal - enemy.x) * 0.008 * near)) * (pace / enemy.speed);
+        if (enemy.kind === 'bezec') enemy.x += Math.cos(state.tick * 0.05 + enemy.phase) * 0.9 * (1 - near * 0.6);
         if (enemy.y >= BARRICADE_Y) {
           hurtBarricade(stats.damage);
           enemy.hp = 0;
         }
       }
+
+      separate();
 
       // --- Střely ---
       for (const shot of state.shots) {
@@ -293,9 +363,16 @@ export function createPosledniObrana(seed: string): ObranaGame {
             if (enemy.hp <= 0) continue;
             if (Math.hypot(enemy.x - shot.x, enemy.y - shot.y) > 16) continue;
             enemy.hp -= shot.damage;
+            enemy.stagger = STAGGER_TICKS;
+            enemy.y = Math.max(-20, enemy.y - (enemy.kind === 'tezky' ? 1.5 : 5));
             shot.y = -999; // střela je spotřebovaná
             if (enemy.hp <= 0) state.score += KIND_STATS[enemy.kind].score;
             break;
+          }
+          const barrel = shot.y > -40 ? state.barrels.find((b) => Math.hypot(b.x - shot.x, b.y - shot.y) < 17) : undefined;
+          if (barrel) {
+            shot.y = -999;
+            explode(barrel);
           }
           continue;
         }

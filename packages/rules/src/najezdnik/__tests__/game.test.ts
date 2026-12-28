@@ -109,11 +109,35 @@ describe('poškození', () => {
     expect(game.state.over).toBe(true);
   });
 
-  it('pád z mapy hru ukončí', () => {
+  it('pád z mapy stojí dva životy a vrátí hrdinu na pevné místo', () => {
     const game = createNajezdnik('pad');
+    run(game, 0, 10);
+    const { health, safe } = game.state;
+    const place = { ...safe };
+    game.state.player.y = game.state.height * TILE + 200;
+    game.step(0);
+    expect(game.state.over).toBe(false);
+    expect(game.state.health).toBe(health - 2);
+    expect({ x: game.state.player.x, y: game.state.player.y }).toEqual(place);
+
+    game.state.health = 2;
     game.state.player.y = game.state.height * TILE + 200;
     game.step(0);
     expect(game.state.over).toBe(true);
+  });
+
+  it('puštěný skok je nižší než držený', () => {
+    const top = (hold: number): number => {
+      const game = createNajezdnik('skok');
+      run(game, 0, 10);
+      let y = Infinity;
+      for (let i = 0; i < 40; i++) {
+        game.step(i < hold ? BIT.up : 0);
+        y = Math.min(y, game.state.player.y);
+      }
+      return y;
+    };
+    expect(top(3)).toBeGreaterThan(top(30) + 5);
   });
 
   it('trny ubírají dva životy', () => {

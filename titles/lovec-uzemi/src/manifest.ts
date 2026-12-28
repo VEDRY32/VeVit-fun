@@ -19,5 +19,5 @@ export const manifest: GameManifest = {
   orientation: 'landscape',
   avgSessionMin: 5,
   difficulty: 3,
-  rulesVersion: 1,
+  rulesVersion: 2,
 };

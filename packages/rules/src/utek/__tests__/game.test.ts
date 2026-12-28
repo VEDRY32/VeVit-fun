@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createUtek, LANES, LANE_Y, RUNNER_X, type UtekGame } from '../game.js';
+import { createUtek, streakFactor, LANES, LANE_Y, RUNNER_X, type UtekGame } from '../game.js';
 import { BIT } from '../../input-bits.js';
 
 function run(game: UtekGame, mask: number, ticks: number): void {
@@ -146,5 +146,41 @@ describe('Útěk — bonusy', () => {
     game.state.obstacles = [{ kind: 'bedna', lane: game.state.lane === 0 ? 1 : 0, x: 160, w: 20, passed: false }];
     for (let i = 0; i < 60; i++) game.step(0);
     expect(game.state.bonus).toBe(25);
+  });
+});
+
+describe('skok s předstihem a série', () => {
+  it('skok stisknutý těsně před dopadem se provede po dopadu', () => {
+    const game = createUtek('predstih');
+    game.state.nextSpawn = 9999;
+    game.step(BIT.a);
+    let previous = game.state.hop;
+    // Klesá a je těsně nad zemí.
+    for (let i = 0; i < 200; i++) {
+      game.step(0);
+      if (game.state.hop < previous && game.state.hop < 14) break;
+      previous = game.state.hop;
+    }
+    expect(game.state.hop).toBeGreaterThan(0);
+    game.step(BIT.a);
+    // Kdyby se stisk zahodil, zůstal by na zemi.
+    let highest = 0;
+    for (let i = 0; i < 14; i++) { game.step(0); highest = Math.max(highest, game.state.hop); }
+    expect(highest).toBeGreaterThan(30);
+  });
+
+  it('náraz sérii vynuluje, čisté minutí ji zvedne', () => {
+    const game = createUtek('serie');
+    game.state.nextSpawn = 9999;
+    game.state.obstacles = [{ kind: 'bedna', lane: 0, x: RUNNER_X + 60, w: 36, passed: false }];
+    run(game, 0, 60);
+    expect(game.state.streak).toBe(1);
+    game.state.obstacles = [{ kind: 'bedna', lane: 1, x: RUNNER_X + 60, w: 36, passed: false }];
+    run(game, 0, 60);
+    expect(game.state.streak).toBe(0);
+  });
+
+  it('násobek roste po deseti a končí na čtyřech', () => {
+    expect([0, 9, 10, 25, 30, 500].map(streakFactor)).toEqual([1, 1, 2, 3, 4, 4]);
   });
 });

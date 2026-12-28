@@ -7,7 +7,7 @@
 
 import { createRng, type Rng } from '@vevit-games/engine/core';
 
-export const INVAZE_RULES_VERSION = 2;
+export const INVAZE_RULES_VERSION = 3;
 
 export const FIELD_W = 520;
 export const FIELD_H = 620;
@@ -78,6 +78,8 @@ export interface Enemy {
   kind: EnemyKind;
   hp: number;
   alive: boolean;
+  /** Výpad z formace: krok letu a posun proti místu v řadě. */
+  dive?: { t: number; dx: number; dy: number };
 }
 
 export interface Shot {
@@ -144,6 +146,10 @@ function kindForRow(row: number, wave: number): EnemyKind {
   return 'zakladni';
 }
 
+/** Od této vlny se nepřátelé vrhají na hráče i jednotlivě. */
+export const DIVE_FROM_WAVE = 2;
+const DIVE_SPEED = 3.1;
+
 export function createInvaze(seed: string, difficulty: InvazeDifficulty = 'stredni'): InvazeGame {
   const rng: Rng = createRng(seed);
   const settings = DIFFICULTIES[difficulty] ?? DIFFICULTIES.stredni;
@@ -193,8 +199,8 @@ export function createInvaze(seed: string, difficulty: InvazeDifficulty = 'stred
   };
 
   const enemyRect = (enemy: Enemy): { x: number; y: number; w: number; h: number } => ({
-    x: FORMATION_LEFT + state.formationX + enemy.col * (ENEMY_W + ENEMY_GAP_X),
-    y: FORMATION_TOP + state.formationY + enemy.row * (ENEMY_H + ENEMY_GAP_Y),
+    x: FORMATION_LEFT + state.formationX + enemy.col * (ENEMY_W + ENEMY_GAP_X) + (enemy.dive?.dx ?? 0),
+    y: FORMATION_TOP + state.formationY + enemy.row * (ENEMY_H + ENEMY_GAP_Y) + (enemy.dive?.dy ?? 0),
     w: ENEMY_W,
     h: ENEMY_H,
   });
@@ -214,7 +220,10 @@ export function createInvaze(seed: string, difficulty: InvazeDifficulty = 'stred
     const alive = state.enemies.filter((e) => e.alive);
     if (alive.length === 0) return;
 
-    const rects = alive.map(enemyRect);
+    // Kdo je na výpadu, okraj ani dosednutí formace neurčuje.
+    const inRow = alive.filter((e) => !e.dive);
+    if (inRow.length === 0) return;
+    const rects = inRow.map(enemyRect);
     const left = Math.min(...rects.map((r) => r.x));
     const right = Math.max(...rects.map((r) => r.x + r.w));
 
@@ -230,8 +239,45 @@ export function createInvaze(seed: string, difficulty: InvazeDifficulty = 'stred
     if (Math.max(...rects.map((r) => r.y + r.h)) >= PLAYER_Y) state.over = true;
   };
 
+  /** Výpad: oblouk dolů za hráčem, pod okrajem zmizí a shora se vrátí na své místo. */
+  const updateDives = (): void => {
+    for (const enemy of state.enemies) {
+      const dive = enemy.dive;
+      if (!dive || !enemy.alive) continue;
+      dive.t++;
+      if (dive.t < 0) {
+        // Návrat shora do formace.
+        dive.dx *= 0.9;
+        dive.dy = Math.min(0, dive.dy + DIVE_SPEED);
+        if (dive.dy === 0) delete enemy.dive;
+        else dive.t = -2;
+        continue;
+      }
+      const rect = enemyRect(enemy);
+      dive.dy += Math.min(DIVE_SPEED, dive.t * 0.09);
+      const aim = state.playerX - (rect.x + rect.w / 2);
+      dive.dx += Math.max(-1.5, Math.min(1.5, aim * 0.02)) + Math.sin(dive.t * 0.07) * 1.3;
+      if (rect.y > FIELD_H) {
+        dive.t = -2;
+        dive.dy = -(FORMATION_TOP + state.formationY + enemy.row * (ENEMY_H + ENEMY_GAP_Y)) - ENEMY_H;
+      }
+    }
+    if (state.wave < DIVE_FROM_WAVE) return;
+    const flying = state.enemies.filter((e) => e.alive && e.dive).length;
+    if (flying >= Math.min(3, state.wave - 1) || !rng.chance(0.005 + state.wave * 0.001)) return;
+    const waiting = state.enemies.filter((e) => e.alive && !e.dive);
+    if (waiting.length > 0) waiting[rng.int(0, waiting.length)]!.dive = { t: 0, dx: 0, dy: 0 };
+  };
+
+  const loseLife = (): void => {
+    state.lives--;
+    state.respawnTimer = 60;
+    state.shots = [];
+    if (state.lives <= 0) state.over = true;
+  };
+
   const enemyShoot = (): void => {
-    const alive = state.enemies.filter((e) => e.alive);
+    const alive = state.enemies.filter((e) => e.alive && !e.dive);
     if (alive.length === 0) return;
 
     // Střílí jen nejnižší nepřítel ve sloupci — horní by trefovali vlastní.
@@ -329,6 +375,20 @@ export function createInvaze(seed: string, difficulty: InvazeDifficulty = 'stred
         advanceFormation();
       }
 
+      updateDives();
+      const rammed = state.enemies.find((enemy) => {
+        if (!enemy.alive || !enemy.dive) return false;
+        const r = enemyRect(enemy);
+        return Math.abs(r.x + r.w / 2 - state.playerX) < (r.w + PLAYER_W) / 2 - 5
+          && r.y + r.h > PLAYER_Y + 3 && r.y < PLAYER_Y + PLAYER_H - 3;
+      });
+      if (rammed) {
+        rammed.alive = false;
+        loseLife();
+        if (!state.over && aliveCount() === 0) nextWave();
+        return;
+      }
+
       // Nepřátelé střílí tím častěji, čím výš je vlna.
       if (rng.chance(settings.enemyFire + state.wave * 0.003)) enemyShoot();
 
@@ -369,7 +429,8 @@ export function createInvaze(seed: string, difficulty: InvazeDifficulty = 'stred
             hit.hp--;
             if (hit.hp <= 0) {
               hit.alive = false;
-              state.score += hit.kind === 'stitovy' ? 40 : hit.kind === 'dvojstrelec' ? 25 : 10;
+              // Útočník na výpadu se trefuje hůř, proto je za dvojnásobek.
+              state.score += (hit.kind === 'stitovy' ? 40 : hit.kind === 'dvojstrelec' ? 25 : 10) * (hit.dive ? 2 : 1);
             }
             continue;
           }
@@ -377,10 +438,7 @@ export function createInvaze(seed: string, difficulty: InvazeDifficulty = 'stred
           const hitsPlayer = Math.abs(shot.x - state.playerX) < PLAYER_W / 2
             && shot.y >= PLAYER_Y && shot.y <= PLAYER_Y + PLAYER_H;
           if (hitsPlayer) {
-            state.lives--;
-            state.respawnTimer = 60;
-            state.shots = [];
-            if (state.lives <= 0) state.over = true;
+            loseLife();
             return;
           }
         }

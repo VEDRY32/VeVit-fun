@@ -4,22 +4,20 @@
  */
 
 import {
-  mountCanvasGame, drawHeader, drawButton, clickedButton, createParticles, herniPaleta, withAlpha, shade,
+  mountCanvasGame, drawHeader, drawButton, clickedButton, createParticles, createMotion, herniPaleta, withAlpha,
   type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
-  createObrana, ENEMIES, GH, GW, MAPS, pathCells, pointAt, sellValue, START_LIVES, TOWERS, towerStats, upgradeCost, WAVES,
-  type ObranaGame, type Tower, type TowerKind,
+  createObrana, ENEMIES, GH, GW, MAPS, pointAt, sellValue, START_LIVES, TOWERS, towerStats, upgradeCost, WAVES,
+  type ObranaGame, type TargetMode, type Tower, type TowerKind,
 } from '@vevit-games/rules/obrana-veze';
 import { manifest } from './manifest.js';
+import { drawBolt, drawEnemy, drawMap, drawShot, drawTower, drawTowerFor, ENEMY_COLOR, OX, OY, T } from './render.js';
 
 export { manifest };
 
 const W = 720;
 const H = 540;
-const T = 44;
-const OX = 8;
-const OY = 44;
 
 export const keymap: Partial<Keymap> = { a: ['Space'], b: ['KeyZ'] };
 export const controlHints = [
@@ -42,44 +40,7 @@ export const touchHints = [
 ];
 
 const KINDS: TowerKind[] = ['sip', 'kanon', 'mraz', 'blesk'];
-const TOWER_COLOR: Record<TowerKind, string> = { sip: '#A16207', kanon: '#475569', mraz: '#0EA5E9', blesk: '#A855F7' };
-const ENEMY_COLOR = { slizak: '#65A30D', bezec: '#F59E0B', stit: '#64748B', obr: '#B91C1C', kral: '#7C3AED' } as const;
-
-function drawMap(c: CanvasRenderingContext2D, g: ObranaGame, t: number): void {
-  c.fillStyle = '#4D7C0F';
-  c.fillRect(OX, OY, GW * T, GH * T);
-  const cells = pathCells(g.map.path);
-  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
-    const px = OX + x * T, py = OY + y * T;
-    if (cells.has(y * GW + x)) { c.fillStyle = (x + y) % 2 ? '#D6B77A' : '#CFAE6E'; c.fillRect(px, py, T, T); }
-    else if ((x * 7 + y * 13) % 9 === 0) { c.fillStyle = '#3F6212'; c.beginPath(); c.arc(px + T / 2, py + T / 2, 5, 0, Math.PI * 2); c.fill(); }
-  }
-  // Hrad na konci cesty.
-  const end = g.map.path[g.map.path.length - 1]!;
-  const [ex, ey] = [Math.max(0, Math.min(GW - 1, end[0])), Math.max(0, Math.min(GH - 1, end[1]))];
-  const hx = OX + ex * T, hy = OY + ey * T;
-  c.fillStyle = '#E7E5E4'; c.fillRect(hx + 6, hy + 12, T - 12, T - 14);
-  c.fillStyle = '#B91C1C'; c.beginPath(); c.moveTo(hx + 4, hy + 14); c.lineTo(hx + T / 2, hy + 2); c.lineTo(hx + T - 4, hy + 14); c.fill();
-  c.fillStyle = herniPaleta.zluta; c.fillRect(hx + T / 2 - 1, hy - 6 + Math.sin(t * 3), 2, 8);
-}
-
-function drawTower(c: CanvasRenderingContext2D, tw: Tower, t: number): void {
-  const cx = OX + (tw.x + 0.5) * T, cy = OY + (tw.y + 0.5) * T;
-  const col = TOWER_COLOR[tw.kind];
-  c.fillStyle = 'rgba(0,0,0,0.25)';
-  c.beginPath(); c.ellipse(cx + 3, cy + 5, 16, 10, 0, 0, Math.PI * 2); c.fill();
-  c.fillStyle = shade(col, -0.25);
-  c.beginPath(); c.roundRect(cx - 15, cy - 13, 30, 28, 6); c.fill();
-  c.fillStyle = col;
-  c.beginPath(); c.roundRect(cx - 12, cy - 16, 24, 22, 5); c.fill();
-  c.fillStyle = '#FFF';
-  c.font = '15px system-ui';
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.fillText({ sip: '🏹', kanon: '💣', mraz: '❄', blesk: '⚡' }[tw.kind], cx, cy - 5 + (tw.cd > 0 && tw.kind === 'kanon' ? Math.sin(t * 40) : 0));
-  c.textBaseline = 'alphabetic';
-  for (let k = 0; k < tw.level; k++) { c.fillStyle = herniPaleta.zluta; c.beginPath(); c.arc(cx - 8 + k * 8, cy + 11, 2.5, 0, Math.PI * 2); c.fill(); }
-}
+const MODE_LABEL: Record<TargetMode, string> = { prvni: 'První', posledni: 'Poslední', nejsilnejsi: 'Nejsilnější', nejblizsi: 'Nejbližší' };
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   return mountCanvasGame(el, ctx, { width: W, height: H }, (api) => {
@@ -89,7 +50,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     let pick: TowerKind = 'sip';
     let selected: Tower | null = null;
     let fast = false;
-    let shots: { kind: TowerKind; from: [number, number]; to: [number, number][]; life: number }[] = [];
+    let bolts: { pts: [number, number][]; life: number; seed: number }[] = [];
+    let scars: { x: number; y: number; life: number }[] = [];
+    const motion = createMotion(ctx.theme.reducedMotion);
+    let health = new Map<number, number>();
     let hover: [number, number] | null = null;
     let between = 0;
     let total = 0;
@@ -107,7 +71,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         return [
           { id: 'up', label: up, x: 10, y, w: 160, h: 40, active: selected.level < 3 && s.gold >= upgradeCost(selected) },
           { id: 'sell', label: `Prodat +${sellValue(selected)}`, x: 178, y, w: 150, h: 40 },
-          { id: 'close', label: 'Zpět', x: 336, y, w: 80, h: 40 },
+          { id: 'mode', label: `Cíl: ${MODE_LABEL[selected.mode]}`, x: 336, y, w: 164, h: 40 },
           ...right,
         ];
       }
@@ -118,14 +82,28 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     };
 
     const stepOnce = (): void => {
-      for (const ev of game.step()) {
+      const events = game.step();
+      const s = game.state;
+      for (const e of s.enemies) if ((health.get(e.id) ?? e.hp) > e.hp) motion.play(`rana${e.id}`, 0.16);
+      health = new Map(s.enemies.map((e) => [e.id, e.hp]));
+      for (const ev of events) {
         if (ev.type === 'strela') {
-          shots.push({ kind: ev.kind, from: px(ev.from), to: ev.to.map(px), life: 10 });
-          if (ev.kind === 'kanon') { const [x, y] = px(ev.to[0]!); fx.emit({ x, y, count: 10, color: '#FDBA74', speed: 2.5, life: 18 }); ctx.audio.play('hit', 0.7); }
+          motion.play(`raz${ev.from[0]},${ev.from[1]}`, ev.kind === 'kanon' ? 0.35 : 0.22);
+          if (ev.kind === 'blesk') { const [x, y] = px(ev.from); bolts.push({ pts: [[x, y - 30], ...ev.to.map(px)], life: 1, seed: s.tick }); ctx.audio.play('clear', 1.6); }
+          else ctx.audio.play(ev.kind === 'kanon' ? 'shoot' : 'whoosh', ev.kind === 'kanon' ? 0.7 : 1.5);
+        }
+        if (ev.type === 'dopad') {
+          const [x, y] = px(ev.at);
+          if (ev.kind === 'kanon') {
+            fx.emit({ x, y, count: 18, color: herniPaleta.oranzova, speed: 3, life: 26, size: 8, gravity: 0.02, shape: 'kruh', glow: true });
+            fx.emit({ x, y, count: 12, color: '#57534E', speed: 3, life: 36, size: 6, gravity: 0.2, shape: 'ulomek' });
+            scars.push({ x, y, life: 1 }); ctx.audio.play('explode', 1.2); api.juice.shake(2.5, 0.12);
+          } else fx.emit({ x, y, count: ev.kind === 'mraz' ? 9 : 4, color: ev.kind === 'mraz' ? '#BAE6FD' : '#FDE68A', speed: 1.8, life: 18, size: 4, gravity: 0.04, shape: 'jiskra' });
         }
         if (ev.type === 'zabit') {
           const [x, y] = px(ev.at);
-          fx.emit({ x, y, count: ev.kind === 'kral' ? 60 : 12, color: ENEMY_COLOR[ev.kind], speed: 2.5, life: 26 });
+          fx.emit({ x, y, count: ev.kind === 'kral' ? 60 : 12, color: ENEMY_COLOR[ev.kind], speed: 2.8, life: 34, size: 7, gravity: 0.16, shape: 'kruh' });
+          ctx.audio.play('coin', ev.kind === 'kral' ? 0.7 : 1.2);
           api.juice.float(x, y - 10, `+${ev.bounty}`, herniPaleta.zluta, 14);
           if (ev.kind === 'kral') api.juice.shake(10, 0.5);
         }
@@ -147,7 +125,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     return {
       update() {
         fx.update();
-        shots = shots.filter((s) => --s.life > 0);
+        bolts = bolts.filter((b) => (b.life -= 0.08) > 0);
+        scars = scars.filter((b) => (b.life -= 0.004) > 0);
         if (api.isFinished()) return;
         if (between > 0) {
           if (--between === 0) {
@@ -171,14 +150,14 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
             else if (b.id === 'wave') { if (game.startWave()) ctx.audio.play('click'); }
             else if (b.id === 'up' && selected) ctx.audio.play(game.upgrade(selected.x, selected.y) ? 'levelUp' : 'error');
             else if (b.id === 'sell' && selected) { game.sell(selected.x, selected.y); ctx.audio.play('pickup'); selected = null; }
-            else if (b.id === 'close') selected = null;
+            else if (b.id === 'mode' && selected) { game.cycleMode(selected.x, selected.y); ctx.audio.play('click'); }
             else if ((KINDS as string[]).includes(b.id)) pick = b.id as TowerKind;
           } else if (hover) {
             const tw = game.towerAt(hover[0], hover[1]);
             if (tw) { selected = tw; ctx.audio.play('click'); }
             else if (selected) selected = null;
             else if (game.canBuild(hover[0], hover[1])) {
-              if (game.build(hover[0], hover[1], pick)) { ctx.audio.play('lock'); const [x, y] = px([hover[0] + 0.5, hover[1] + 0.5]); fx.emit({ x, y, count: 12, color: '#E7E5E4', speed: 2, life: 20 }); }
+              if (game.build(hover[0], hover[1], pick)) { ctx.audio.play('place'); motion.play(`stavba${hover[0]},${hover[1]}`, 0.3); const [x, y] = px([hover[0] + 0.5, hover[1] + 0.5]); fx.emit({ x, y: y + 12, count: 16, color: '#D6C7A5', speed: 2.2, life: 26, size: 7, gravity: -0.01, shape: 'kruh' }); }
               else { ctx.audio.play('error'); api.juice.float(p.x, p.y, 'Málo zlata', herniPaleta.cervena, 14); }
             }
           }
@@ -186,66 +165,74 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         stepOnce();
         if (fast) stepOnce();
       },
-      draw(c, t) {
+      draw(c, t, { alpha, dt }) {
+        motion.tick(dt);
         c.fillStyle = '#1C1917';
         c.fillRect(0, 0, W, H);
-        drawMap(c, game, t);
+        drawMap(c, game.map, mapIndex, t);
         const s = game.state;
+        for (const q of scars) { c.fillStyle = `rgba(30,20,10,${q.life * 0.35})`; c.beginPath(); c.ellipse(q.x, q.y + 3, 19, 11, 0, 0, Math.PI * 2); c.fill(); }
+        // Během stavění se ukáže mřížka volných polí.
+        if (hover && !selected && ctx.input.pointer.x > 0) { c.fillStyle = 'rgba(255,255,255,0.07)'; for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) if (game.canBuild(x, y)) c.fillRect(OX + x * T + 1, OY + y * T + 1, T - 2, T - 2); }
         if (hover && !selected && game.canBuild(hover[0], hover[1])) {
           const r = TOWERS[pick].range * T;
           const [cx, cy] = px([hover[0] + 0.5, hover[1] + 0.5]);
           c.fillStyle = withAlpha('#FFFFFF', 0.12); c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
           c.strokeStyle = s.gold >= TOWERS[pick].cost ? '#FFFFFF' : herniPaleta.cervena; c.lineWidth = 2;
-          c.strokeRect(OX + hover[0] * T + 2, OY + hover[1] * T + 2, T - 4, T - 4);
+          c.setLineDash([6, 5]); c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+          c.beginPath(); c.roundRect(OX + hover[0] * T + 2, OY + hover[1] * T + 2, T - 4, T - 4, 7); c.stroke();
+          c.save(); c.globalAlpha = 0.6; drawTower(c, pick, cx, cy, 1, 0, 0, t); c.restore();
         }
         if (selected) {
           const [cx, cy] = px([selected.x + 0.5, selected.y + 0.5]);
+          c.fillStyle = withAlpha(herniPaleta.zluta, 0.1); c.beginPath(); c.arc(cx, cy, towerStats(selected).range * T, 0, Math.PI * 2); c.fill();
           c.strokeStyle = withAlpha(herniPaleta.zluta, 0.8); c.lineWidth = 2;
           c.beginPath(); c.arc(cx, cy, towerStats(selected).range * T, 0, Math.PI * 2); c.stroke();
         }
-        for (const tw of s.towers) drawTower(c, tw, t);
-        for (const e of s.enemies) {
-          const [x, y] = px(pointAt(game.map.path, e.d));
-          const r = ENEMIES[e.kind].size * T;
-          const bob = Math.sin(t * 10 + e.id) * 2;
-          c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(x, y + r * 0.8, r, r * 0.35, 0, 0, Math.PI * 2); c.fill();
-          c.fillStyle = e.slow > 0 ? '#7DD3FC' : ENEMY_COLOR[e.kind];
-          c.beginPath(); c.ellipse(x, y + bob * 0.5, r, r * (0.9 + bob * 0.03), 0, 0, Math.PI * 2); c.fill();
-          if (e.kind === 'stit' || e.kind === 'kral') { c.strokeStyle = '#E2E8F0'; c.lineWidth = 2; c.stroke(); }
-          c.fillStyle = '#FFF'; c.beginPath(); c.arc(x - r * 0.3, y - r * 0.2, r * 0.18, 0, Math.PI * 2); c.arc(x + r * 0.3, y - r * 0.2, r * 0.18, 0, Math.PI * 2); c.fill();
-          c.fillStyle = '#111'; c.beginPath(); c.arc(x - r * 0.25, y - r * 0.2, r * 0.08, 0, Math.PI * 2); c.arc(x + r * 0.35, y - r * 0.2, r * 0.08, 0, Math.PI * 2); c.fill();
-          if (e.hp < e.maxHp) {
-            c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(x - r, y - r - 8, r * 2, 4);
-            c.fillStyle = herniPaleta.zelena; c.fillRect(x - r, y - r - 8, (r * 2 * e.hp) / e.maxHp, 4);
-          }
-        }
-        for (const sh of shots) {
-          c.strokeStyle = withAlpha(sh.kind === 'blesk' ? '#E9D5FF' : sh.kind === 'mraz' ? '#BAE6FD' : sh.kind === 'kanon' ? '#1F2937' : '#FDE68A', sh.life / 10);
-          c.lineWidth = sh.kind === 'blesk' ? 3 : 2;
-          c.beginPath();
-          let [lx, ly] = sh.from;
-          c.moveTo(lx, ly);
-          for (const [x, y] of sh.to) {
-            if (sh.kind === 'blesk') { c.lineTo((lx + x) / 2 + Math.sin(t * 50 + x) * 6, (ly + y) / 2 + Math.cos(t * 50 + y) * 6); }
-            c.lineTo(x, y); lx = x; ly = y;
-            if (sh.kind !== 'blesk') break;
-          }
-          c.stroke();
-        }
-        fx.render(c);
+        // Věže a nepřátelé společně odshora dolů, ať se správně překrývají.
+        const back = s.waveActive && between === 0 ? alpha - 1 : 0;
+        const cast = [
+          ...s.towers.map((tw) => ({ y: (tw.y + 0.5) * T + OY, draw: () => {
+            const pop = `stavba${tw.x},${tw.y}`, shot = `raz${tw.x + 0.5},${tw.y + 0.5}`;
+            const [cx, cy] = px([tw.x + 0.5, tw.y + 0.5]);
+            c.save();
+            if (motion.running(pop)) { const k = 1 + Math.sin(motion.t(pop) * Math.PI) * 0.18; c.translate(cx, cy + 14); c.scale(2 - k, k); c.translate(-cx, -cy - 14); }
+            drawTowerFor(c, tw, motion.running(shot) ? 1 - motion.t(shot) : 0, t);
+            c.restore();
+          } })),
+          ...s.enemies.map((e) => {
+            const pace = ENEMIES[e.kind].speed * (e.slow > 0 ? 0.5 : 1) * (fast ? 2 : 1);
+            const at = Math.max(0, e.d + pace * back);
+            const [x, y] = px(pointAt(game.map.path, at));
+            const [nx] = px(pointAt(game.map.path, at + 0.1));
+            return { y, draw: () => {
+              const r = ENEMIES[e.kind].size * T;
+              drawEnemy(c, e.kind, x, y, e.id, e.slow > 0, motion.running(`rana${e.id}`) ? 1 - motion.t(`rana${e.id}`) : 0, nx < x - 0.01 ? -1 : 1, t);
+              if (e.hp >= e.maxHp) return;
+              c.fillStyle = 'rgba(8,10,20,0.7)'; c.beginPath(); c.roundRect(x - r - 1, y - r * 1.5 - 9, r * 2 + 2, 6, 3); c.fill();
+              c.fillStyle = e.hp / e.maxHp > 0.4 ? herniPaleta.zelena : herniPaleta.oranzova; c.beginPath(); c.roundRect(x - r, y - r * 1.5 - 8, Math.max(3, (r * 2 * e.hp) / e.maxHp), 4, 2); c.fill();
+            } };
+          }),
+        ].sort((a, b) => a.y - b.y);
+        for (const o of cast) o.draw();
+        for (const sh of s.shots) drawShot(c, sh, 0);
+        for (const b of bolts) drawBolt(c, b.pts, b.life, b.seed);
+        fx.render(c, alpha);
         drawHeader(c, W, `${MAPS[mapIndex]!.name} · vlna ${s.wave}/${WAVES}`, `🪙 ${s.gold}   ❤ ${s.lives}`, ctx.theme);
         for (const b of buttons()) drawButton(c, b, ctx.theme);
         if (selected) {
           const st = towerStats(selected);
-          c.fillStyle = ctx.theme.textMuted ?? '#CBD5E1';
+          c.fillStyle = 'rgba(8,10,20,0.75)'; c.beginPath(); c.roundRect(10, H - 82, 330, 24, 7); c.fill();
+          c.fillStyle = '#E2E8F0';
           c.font = '500 12px Inter, system-ui, sans-serif';
           c.textAlign = 'left';
-          c.fillText(`${TOWERS[selected.kind].name} ${selected.level}. úr. · poškození ${Math.round(st.damage)} · dosah ${st.range.toFixed(1)}`, 10, H - 56);
+          c.fillText(`${TOWERS[selected.kind].name} ${selected.level}. úr. · poškození ${Math.round(st.damage)} · dosah ${st.range.toFixed(1)}`, 20, H - 66);
         } else if (s.wave === 0 && !s.waveActive) {
-          c.fillStyle = '#E7E5E4';
+          c.fillStyle = 'rgba(8,10,20,0.6)'; c.beginPath(); c.roundRect(W / 2 - 150, OY + GH * T - 34, 300, 28, 9); c.fill();
+          c.fillStyle = '#ffffff';
           c.font = '600 14px Inter, system-ui, sans-serif';
           c.textAlign = 'center';
-          c.fillText('Postav věže u cesty, pak pusť vlnu.', W / 2, OY + GH * T - 12);
+          c.fillText('Postav věže u cesty, pak pusť vlnu.', W / 2, OY + GH * T - 15);
         }
       },
     };
@@ -263,18 +250,26 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   }
   if (!attract.state.waveActive) attract.startWave();
   attract.step();
+  attract.step();
+  const scale = Math.max(canvas.width / W, canvas.height / (GH * T));
   c.save();
-  c.scale(canvas.width / W, canvas.height / H);
-  c.fillStyle = '#1C1917';
-  c.fillRect(0, 0, W, H);
-  drawMap(c, attract, t);
-  for (const tw of attract.state.towers) drawTower(c, tw, t);
-  for (const e of attract.state.enemies) {
-    const [x, y] = pointAt(attract.map.path, e.d);
-    c.fillStyle = ENEMY_COLOR[e.kind];
-    c.beginPath(); c.arc(OX + x * T, OY + y * T, ENEMIES[e.kind].size * T, 0, Math.PI * 2); c.fill();
-  }
+  c.scale(scale, scale);
+  c.translate(-(W - canvas.width / scale) / 2, -OY);
+  drawMap(c, attract.map, 0, t);
+  const map = attract.map;
+  const cast = [
+    ...attract.state.towers.map((tw) => ({ y: OY + (tw.y + 0.5) * T, draw: () => drawTowerFor(c, tw, Math.max(0, 1 - (towerStats(tw).cooldown - tw.cd) / 12) * (tw.cd > 0 ? 1 : 0), t) })),
+    ...attract.state.enemies.map((e) => {
+      const [x, y] = pointAt(map.path, e.d);
+      const [nx] = pointAt(map.path, e.d + 0.1);
+      return { y: OY + y * T, draw: () => drawEnemy(c, e.kind, OX + x * T, OY + y * T, e.id, e.slow > 0, 0, nx < x - 0.001 ? -1 : 1, t) };
+    }),
+  ].sort((a, b) => a.y - b.y);
+  for (const o of cast) o.draw();
+  for (const sh of attract.state.shots) drawShot(c, sh, 0);
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };
+export const hintAnchor = 'vpravo-nahore' as const;
+
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints, hintAnchor };

@@ -32,10 +32,6 @@ export interface Camera3D {
   far?: number;
 }
 
-/** Dřevo, tráva, jemné zrno, zdivo a kartáčovaný kov. */
-export type SurfacePattern = 'drevo' | 'trava' | 'sum' | 'cihly' | 'kov';
-const PATTERNS: Record<SurfacePattern, number> = { drevo: 1, trava: 2, sum: 3, cihly: 4, kov: 5 };
-
 export interface DrawOptions {
   color?: string | Vec3;
   /** 0..1; průhledné objekty kreslete až po neprůhledných. */
@@ -52,11 +48,18 @@ export interface DrawOptions {
   reflect?: number;
   /** Jak moc povrch zrcadlí scénu, 0..1; jen v rovině `mirrorY` a v `renderScene`. */
   mirror?: number;
-  /** Kresba povrchu dopočítaná v shaderu, bez obrázků. */
-  pattern?: SurfacePattern;
   /** `false` = nevrhá stín. */
   castShadow?: boolean;
+  /** Povrch kreslený přímo ve shaderu; dřevo, kov a šum drží na předmětu, ostatní leží ve světě. */
+  pattern?: Pattern;
 }
+
+export type Pattern = 'cihly' | 'dlazba' | 'trava' | 'asfalt' | 'drevo' | 'kov' | 'sum';
+const PATTERNS: Record<Pattern, number> = { cihly: 1, dlazba: 2, trava: 3, asfalt: 4, drevo: 5, kov: 6, sum: 7 };
+
+/** Bodové světlo (louč, lampa, výstřel). */
+export interface PointLight { position: Vec3; color: string | Vec3; radius: number }
+const MAX_POINTS = 8;
 
 export interface SceneOptions {
   /** Vržené stíny v kouli kolem `center`; menší `radius` = ostřejší stín. */
@@ -82,6 +85,8 @@ export interface Renderer3D {
   /** Stejná síť mnohokrát (`models` = n × 16 čísel). */
   drawInstanced(mesh: Mesh, models: Float32Array, options?: DrawOptions): void;
   setLight(direction: Vec3, intensity?: number): void;
+  /** Bodová světla pro další snímek, nejvýš osm; další se zahodí. */
+  setPoints(lights: readonly PointLight[]): void;
   setFog(near: number, far: number): void;
   setBackground(hex: string): void;
   /** Přechod oblohy; `null` = jednobarevné pozadí. */
@@ -103,7 +108,6 @@ out vec3 vNormal;
 out vec3 vColor;
 out vec3 vWorld;
 out vec3 vLocal;
-out vec3 vLocalNormal;
 out float vDepth;
 void main() {
   mat4 model = uInstanced ? aInstance : uModel;
@@ -113,9 +117,7 @@ void main() {
   vNormal = mat3(cross(b, c), cross(c, a), cross(a, b)) * aNormal;
   vColor = aColor;
   vWorld = world.xyz;
-  // Vzor drží na tělese i při otáčení; měřítko ho nenatahuje.
   vLocal = aPos * vec3(length(a), length(b), length(c));
-  vLocalNormal = aNormal;
   gl_Position = uViewProj * world;
   vDepth = gl_Position.w;
 }`;
@@ -136,9 +138,7 @@ in vec3 vNormal;
 in vec3 vColor;
 in vec3 vWorld;
 in vec3 vLocal;
-in vec3 vLocalNormal;
 in float vDepth;
-uniform int uPattern;
 uniform vec3 uColor;
 uniform float uAlpha;
 uniform bool uEmissive;
@@ -154,8 +154,56 @@ uniform sampler2DShadow uShadowMap;
 uniform sampler2D uMirror;
 uniform vec2 uScreen;
 uniform vec2 uClip; // znaménko strany a výška roviny; 0 = neořezává
+uniform int uPattern;
+uniform int uPoints;
+uniform vec4 uPointPos[${MAX_POINTS}]; // poloha a dosah
+uniform vec3 uPointColor[${MAX_POINTS}];
 out vec4 outColor;
 ${SKY_GLSL}
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+/** Násobek barvy podle povrchu; v dálce plynule přejde v průměr, ať vzor nezrní. */
+float surface(vec3 n) {
+  if (uPattern == 0) return 1.0;
+  vec3 a = abs(n);
+  vec3 p = uPattern > 4 ? vLocal : vWorld;
+  vec2 q = a.y > 0.6 ? p.xz : (a.x > a.z ? p.zy : p.xy);
+  float blur = fwidth(q.x) + fwidth(q.y);
+  float v = 1.0;
+  float scale = 12.0;
+  if (uPattern <= 2) {
+    vec2 s = q * (uPattern == 1 ? vec2(2.0, 4.0) : vec2(2.0));
+    if (uPattern == 1) s.x += 0.5 * mod(floor(s.y), 2.0);
+    vec2 f = fract(s);
+    vec2 e = min(f, 1.0 - f) / (uPattern == 1 ? vec2(1.0, 0.6) : vec2(1.0));
+    float stone = smoothstep(0.02, 0.09, min(e.x, e.y));
+    v = mix(0.42, 0.78 + 0.34 * hash(floor(s)) + 0.1 * smoothstep(0.7, 0.95, f.y), stone) * (0.84 + 0.32 * noise(q * 13.0));
+    scale = 5.0;
+  } else if (uPattern == 3) {
+    v = 0.74 + 0.3 * noise(q * 0.9) + 0.26 * noise(q * 7.0);
+    scale = 4.0;
+  } else if (uPattern == 4) {
+    v = 0.84 + 0.2 * noise(q * 18.0) + 0.14 * noise(q * 0.8);
+  } else if (uPattern == 5) {
+    v = 0.76 + 0.3 * noise(vec2(q.x * 1.6, q.y * 11.0)) + 0.16 * noise(vec2(q.x * 5.0, q.y * 40.0));
+    scale = 8.0;
+  } else if (uPattern == 6) {
+    v = 0.88 + 0.22 * noise(vec2(q.x * 3.0, q.y * 60.0));
+    scale = 16.0;
+  } else {
+    v = 0.82 + 0.34 * noise(q * 6.0);
+    scale = 4.0;
+  }
+  return mix(v, 0.97, clamp(blur * scale - 0.35, 0.0, 1.0));
+}
 float shadowAt(vec3 n, float facing) {
   if (uShadowTexel == 0.0) return 1.0;
   vec4 p = uShadowProj * vec4(vWorld + n * 0.02, 1.0);
@@ -170,44 +218,10 @@ float shadowAt(vec3 n, float facing) {
   vec2 edge = smoothstep(0.42, 0.5, abs(q.xy - 0.5));
   return mix(sum / 9.0, 1.0, max(edge.x, edge.y));
 }
-float hash(vec2 p) {
-  p = fract(p * vec2(0.1031, 0.1030));
-  p += dot(p, p.yx + 33.33);
-  return fract((p.x + p.y) * p.y);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-/** Násobek barvy podle vzoru; v dálce se vytratí, jinak by zrnil. */
-float surfacePattern() {
-  vec3 n = abs(vLocalNormal);
-  vec2 p = n.y >= n.x && n.y >= n.z ? vLocal.xz : (n.x > n.z ? vLocal.zy : vLocal.xy);
-  float far = max(fwidth(p.x), fwidth(p.y));
-  float fine = clamp(1.4 - far * 22.0, 0.0, 1.0);
-  float coarse = clamp(1.4 - far * 5.0, 0.0, 1.0);
-  if (uPattern == 1) {
-    float rings = noise(p * vec2(0.7, 5.0));
-    float fiber = noise(p * vec2(3.0, 38.0));
-    return 1.0 + ((sin(rings * 18.0) * 0.07) * coarse + (fiber - 0.5) * 0.2 * fine);
-  }
-  if (uPattern == 2) return 1.0 + (noise(p * 1.3) - 0.5) * 0.18 * coarse + (noise(p * vec2(26.0, 14.0)) - 0.5) * 0.3 * fine;
-  if (uPattern == 3) return 1.0 + (noise(p * 2.0) - 0.5) * 0.08 * coarse + (noise(p * 24.0) - 0.5) * 0.16 * fine;
-  if (uPattern == 4) {
-    vec2 q = p * vec2(2.2, 4.4);
-    q.x += 0.5 * mod(floor(q.y), 2.0);
-    vec2 e = min(fract(q), 1.0 - fract(q));
-    float joint = 1.0 - smoothstep(0.03, 0.1, min(e.x * 2.0, e.y));
-    return 1.0 + ((hash(floor(q)) - 0.5) * 0.2 - joint * 0.35) * coarse;
-  }
-  return 1.0 + (noise(p * vec2(2.0, 60.0)) - 0.5) * 0.16 * fine;
-}
 void main() {
   if (uClip.x * (vWorld.y - uClip.y) < 0.0) discard;
-  vec3 base = uColor * vColor;
-  if (uPattern > 0) base *= surfacePattern();
   vec3 n = normalize(vNormal);
+  vec3 base = uColor * vColor * surface(n);
   vec3 lit = base;
   if (!uEmissive) {
     float diff = max(dot(n, -uLightDir), 0.0);
@@ -215,7 +229,15 @@ void main() {
     float skyLight = 0.5 + 0.5 * n.y;
     float ambient = mix(0.28, 0.5, skyLight);
     float shadow = diff > 0.0 ? shadowAt(n, diff) : 1.0;
-    lit = base * (ambient + diff * uLight * 0.75 * shadow);
+    lit = base * (ambient * min(1.0, uLight + 0.1) + diff * uLight * 0.75 * shadow);
+    for (int i = 0; i < uPoints; i++) {
+      vec3 to = uPointPos[i].xyz - vWorld;
+      float d = length(to);
+      float fall = max(0.0, 1.0 - d / uPointPos[i].w);
+      vec3 l = to / max(d, 0.001);
+      lit += base * uPointColor[i] * fall * fall * (0.2 + 0.8 * max(dot(n, l), 0.0));
+      if (uMaterial.x > 0.0) lit += uPointColor[i] * uMaterial.x * fall * pow(max(dot(n, normalize(l + normalize(uEye - vWorld))), 0.0), uMaterial.y);
+    }
     if (uMaterial.x + uMaterial.z + uMaterial.w > 0.0) {
       vec3 v = normalize(uEye - vWorld);
       vec3 r = reflect(-v, n);
@@ -324,6 +346,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
   let fogRange: [number, number] = [30, 80];
   let lightDir: Vec3 = [-0.4, -1, -0.3];
   let lightIntensity = 1;
+  let points: readonly PointLight[] = [];
   let pass: Pass = 'obraz';
   let program!: Program;
   const viewProj = mat4();
@@ -498,6 +521,11 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
     const l = normalize(lightDir);
     gl.uniform3f(main.u('uLightDir'), l[0], l[1], l[2]);
     gl.uniform1f(main.u('uLight'), lightIntensity);
+    gl.uniform1i(main.u('uPoints'), points.length);
+    if (points.length) {
+      gl.uniform4fv(main.u('uPointPos'), points.flatMap((p) => [...p.position, p.radius]));
+      gl.uniform3fv(main.u('uPointColor'), points.flatMap((p) => (typeof p.color === 'string' ? rgb(p.color) : p.color)));
+    }
     gl.uniform3f(main.u('uFogColor'), background[0], background[1], background[2]);
     gl.uniform2f(main.u('uFog'), fogRange[0], fogRange[1]);
     gl.uniform3f(main.u('uEye'), eye[0], eye[1], eye[2]);
@@ -636,6 +664,9 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
     setLight(direction, intensity = 1) {
       lightDir = direction;
       lightIntensity = intensity;
+    },
+    setPoints(lights) {
+      points = lights.slice(0, MAX_POINTS);
     },
     setFog(near, far) {
       fogRange = [near, far];

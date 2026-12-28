@@ -257,3 +257,44 @@ describe('Invaze — talíř', () => {
     expect(game.state.saucer.active).toBe(false);
   });
 });
+
+describe('Invaze — výpady z formace', () => {
+  const play = (seed: string, ticks: number, wave: number) => {
+    const game = createInvaze(seed, 'snadna');
+    game.state.wave = wave;
+    let most = 0;
+    for (let i = 0; i < ticks && !game.state.over; i++) {
+      game.state.lives = 3;
+      game.step(false, false, false);
+      most = Math.max(most, game.state.enemies.filter((e) => e.alive && e.dive).length);
+    }
+    return { game, most };
+  };
+
+  it('v první vlně nikdo z řady nevyletí', () => {
+    expect(play('vypad', 1500, 1).most).toBe(0);
+  });
+
+  it('od druhé vlny vyletí nejvýš tolik, kolik vlna dovolí, a vrátí se na své místo', () => {
+    let seen = 0;
+    for (const seed of ['a', 'b', 'c', 'd']) seen = Math.max(seen, play(seed, 1500, 2).most);
+    expect(seen).toBe(1);
+    const { game } = play('navrat', 0, 1);
+    const enemy = game.state.enemies[30]!;
+    enemy.dive = { t: 0, dx: 0, dy: 0 };
+    game.state.playerX = 20;
+    for (let i = 0; i < 700 && enemy.dive; i++) game.step(false, false, false);
+    if (enemy.alive) expect(enemy.dive).toBeUndefined();
+  });
+
+  it('náraz útočníka stojí život', () => {
+    const { game } = play('naraz', 0, 1);
+    const enemy = game.state.enemies[0]!;
+    const rect = game.enemyRect(enemy);
+    enemy.dive = { t: 1, dx: game.state.playerX - rect.x - rect.w / 2, dy: PLAYER_Y - rect.y };
+    const lives = game.state.lives;
+    game.step(false, false, false);
+    expect(game.state.lives).toBe(lives - 1);
+    expect(enemy.alive).toBe(false);
+  });
+});

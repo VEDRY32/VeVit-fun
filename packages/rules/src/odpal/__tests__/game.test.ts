@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  createOdpal, FIELD_W, FIELD_H, PADDLE_LEN, PADDLE_SPEED, WIN_SCORE,
+  createOdpal, FIELD_W, FIELD_H, PADDLE_LEN, PADDLE_SPEED, WIN_SCORE, BALL_RADIUS,
   type OdpalGame, type Side,
 } from '../game.js';
 
@@ -266,5 +266,37 @@ describe('Odpal — opravy pohybu pálek', () => {
     expect(left.position).toBeLessThanOrEqual(FIELD_H);
     for (let i = 0; i < 100; i++) game.step({}, { vlevo: 200 });
     expect(left.position).toBeCloseTo(200, 6);
+  });
+});
+
+describe('Odpal — rotace míčku', () => {
+  const hit = (move: number) => {
+    const game = createOdpal('rotace', 'dva-hraci');
+    const paddle = game.state.paddles[0]!;
+    while (game.state.serveTimer > 0) game.step({});
+    const rect = game.paddleRect(paddle);
+    Object.assign(game.state, { ballX: rect.x + rect.w + BALL_RADIUS + 3, ballY: paddle.position + move * PADDLE_SPEED, vx: -5, vy: 0 });
+    game.step({ vlevo: move });
+    return game;
+  };
+
+  it('stojící pálka míček neroztočí, jedoucí stočí dráhu za sebou', () => {
+    expect(hit(0).state.spin).toBeCloseTo(0, 10);
+    for (const move of [-1, 1]) {
+      const game = hit(move);
+      const before = Math.atan2(game.state.vy, game.state.vx);
+      const speed = Math.hypot(game.state.vx, game.state.vy);
+      for (let i = 0; i < 12; i++) game.step({});
+      expect(Math.sign(Math.atan2(game.state.vy, game.state.vx) - before)).toBe(move);
+      expect(Math.hypot(game.state.vx, game.state.vy)).toBeCloseTo(speed, 6);
+    }
+  });
+
+  it('dráha se nikdy nestočí do svislého letu', () => {
+    const game = createOdpal('svisle', 'proti-pocitaci', 'tezka');
+    for (let i = 0; i < 6000 && !game.state.over; i++) {
+      game.step({ vlevo: Math.sign(game.state.ballY - game.state.paddles[0]!.position) });
+      if (game.state.serveTimer === 0) expect(Math.abs(game.state.vx)).toBeGreaterThan(1);
+    }
   });
 });

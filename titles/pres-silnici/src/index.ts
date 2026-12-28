@@ -5,17 +5,17 @@
  */
 
 import {
-  createSwipe, mountCanvasGame, drawHeader, createParticles, herniPaleta, shade,
+  createSwipe, mountCanvasGame, drawHeader, createParticles, herniPaleta,
   type GameContext, type GameInstance, type GameModule,
 } from '@vevit-games/engine';
 import { createRng } from '@vevit-games/engine/core';
 import { manifest } from './manifest.js';
+import { CELL, drawApple, drawCar, drawGround, drawHedgehog, drawLog, drawSignal, drawTrain, drawTree, type LaneKind } from './render.js';
 
 export { manifest };
 
 const VW = 540;
 const VH = 660;
-const CELL = 60;
 const COLS = 9;
 const PERIOD = COLS + 6;
 
@@ -29,14 +29,13 @@ export const touchHints = [
   { action: 'pointer', keys: 'švihni', label: 'skok do stran a zpět' },
 ];
 
-type LaneKind = 'trava' | 'silnice' | 'reka' | 'koleje';
-interface Lane { kind: LaneKind; speed: number; items: { start: number; len: number; color: string }[]; trees: number[]; trainPeriod: number; trainPhase: number }
+interface Lane { kind: LaneKind; speed: number; items: { start: number; len: number; color: string }[]; trees: number[]; apple: number; trainPeriod: number; trainPhase: number }
 
 const CAR_COLORS = [herniPaleta.cervena, herniPaleta.modra, herniPaleta.zluta, herniPaleta.fialova, herniPaleta.oranzova, '#E5E7EB'];
 
 function makeLane(seed: string, row: number): Lane {
   const rng = createRng(`${seed}:${row}`);
-  const lane: Lane = { kind: 'trava', speed: 0, items: [], trees: [], trainPeriod: 0, trainPhase: 0 };
+  const lane: Lane = { kind: 'trava', speed: 0, items: [], trees: [], apple: -1, trainPeriod: 0, trainPhase: 0 };
   const hard = Math.min(1, row / 160);
   if (row < 3) { lane.trees = row === 0 ? [0, 8] : []; return lane; }
   const roll = rng.next();
@@ -44,6 +43,9 @@ function makeLane(seed: string, row: number): Lane {
     lane.kind = 'trava';
     for (let c = 0; c < COLS; c++) if (rng.chance(0.18 + hard * 0.1)) lane.trees.push(c);
     if (lane.trees.length >= COLS - 1) lane.trees = lane.trees.slice(0, 4);
+    // Jablko leží jen na volném poli.
+    const spot = rng.int(0, COLS);
+    if (rng.chance(0.4) && !lane.trees.includes(spot)) lane.apple = spot;
     return lane;
   }
   const dir = rng.chance(0.5) ? 1 : -1;
@@ -94,14 +96,26 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     let t = 0;
     let idle = 0;
     let deathAt = 0;
+    let deathBy = '';
+
+    /** Jablko přidá pět bodů a chvíli drží kameru na místě. */
+    const eaten = new Set<number>();
+    let apples = 0;
+    let calm = 0;
+    let camBefore = cam;
+    const total = (): number => best + apples * 5;
 
     const die = (why: string): void => {
       if (hog.dead) return;
       hog.dead = true;
       deathAt = 50;
       api.juice.shake(why === 'reka' ? 3 : 7, 0.3);
-      ctx.audio.play(why === 'reka' ? 'error' : 'hit');
-      fx.emit({ x: hog.x * CELL + CELL / 2, y: rowY(hog.row) + CELL / 2, count: 24, color: why === 'reka' ? '#7DD3FC' : '#A8A29E', speed: 3, life: 30 });
+      ctx.audio.play(why === 'reka' ? 'splash' : 'hit');
+      deathBy = why;
+      if (why !== 'reka') api.juice.freeze(0.07);
+      const x = hog.x * CELL + CELL / 2, y = rowY(hog.row) + CELL / 2;
+      if (why === 'reka') fx.emit({ x, y, count: 34, color: '#BAE6FD', speed: 3.6, speedVariance: 2, life: 36, size: 7, gravity: 0.16, angle: -Math.PI / 2, spread: 1.4, shape: 'kruh' });
+      else fx.emit({ x, y, count: 24, color: '#6E4A2B', speed: 3.4, speedVariance: 2, life: 34, size: 6, gravity: 0.1, shape: 'ulomek' });
     };
     const rowY = (r: number): number => VH - (r - cam + 1) * CELL;
     const blocked = (r: number, x: number): boolean => r < 0 || x < -0.01 || x > COLS - 0.99 || (lane(r).kind === 'trava' && lane(r).trees.includes(Math.round(x)));
@@ -118,8 +132,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       hog.hop = 8;
       hog.face = dc !== 0 ? (dc > 0 ? 1 : 3) : dr > 0 ? 0 : 2;
       idle = 0;
-      ctx.audio.play('move');
-      if (hog.row > best) { best = hog.row; api.score(best); if (best % 50 === 0) { ctx.audio.play('levelUp'); api.juice.float(VW / 2, 120, `${best}!`, herniPaleta.zluta, 30); } }
+      ctx.audio.play('jump', 1.2);
+      if (hog.row > best) { best = hog.row; api.score(total()); if (best % 50 === 0) { ctx.audio.play('levelUp'); api.juice.float(VW / 2, 120, `${best}!`, herniPaleta.zluta, 30); } }
     };
 
     const swipe = createSwipe(el, (dir) => {
@@ -133,7 +147,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         fx.update();
         if (api.isFinished()) return;
         t++;
-        if (hog.dead) { if (--deathAt <= 0) api.finish({ win: false, score: best, stats: { radky: best } }); return; }
+        camBefore = cam;
+        if (hog.dead) { if (--deathAt <= 0) api.finish({ win: false, score: total(), stats: { radky: best, jablka: apples } }); return; }
         const input = ctx.input;
         if (input.pressed('up')) jump(1, 0);
         else if (input.pressed('down')) jump(-1, 0);
@@ -151,9 +166,23 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         }
         if (hog.hop > 0 && --hog.hop === 0 && queued) { const [dr, dc] = queued; queued = null; jump(dr, dc); }
         const l = lane(hog.row);
+        if (hog.hop === 7) {
+          const y = rowY(hog.fromRow) + CELL / 2 + 16;
+          fx.emit({ x: hog.fromX * CELL + CELL / 2, y, count: 5, color: lane(hog.fromRow).kind === 'reka' ? '#BAE6FD' : '#D6CDB8', speed: 1.2, life: 18, size: 5, gravity: 0, shape: 'kruh' });
+        }
+        if (hog.hop === 0 && l.apple === Math.round(hog.x) && l.kind === 'trava' && !eaten.has(hog.row)) {
+          eaten.add(hog.row);
+          apples++;
+          calm = 150;
+          api.score(total());
+          ctx.audio.play('coin');
+          api.juice.float(hog.x * CELL + CELL / 2, rowY(hog.row), '+5', herniPaleta.zluta, 22);
+          fx.emit({ x: hog.x * CELL + CELL / 2, y: rowY(hog.row) + CELL / 2, count: 14, color: herniPaleta.cervena, speed: 2.4, life: 26, size: 5, gravity: 0.08, shape: 'jiskra', glow: true });
+        }
+        if (calm > 0) calm--;
         // Klády nesou ježka.
         if (hog.hop === 0 && l.kind === 'reka') {
-          const on = l.items.some((it) => { const x = itemX(l, it, t); return hog.x + 0.5 > x && hog.x + 0.5 < x + it.len; });
+          const on = l.items.some((it) => { const x = itemX(l, it, t); return hog.x + 0.72 > x && hog.x + 0.28 < x + it.len; });
           if (!on) { die('reka'); return; }
           hog.x += l.speed;
           if (hog.x < -0.6 || hog.x > COLS - 0.4) { die('reka'); return; }
@@ -168,109 +197,74 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         // Kamera jde za ježkem a pomalu sama — kdo zaváhá, toho dožene.
         idle++;
         const target = hog.row - 3;
-        cam += Math.max(0, target - cam) * 0.08 + (idle > 240 ? 0.012 : 0.002 + Math.min(0.006, best / 30000));
+        cam += Math.max(0, target - cam) * 0.08 + (calm > 0 ? 0 : idle > 240 ? 0.012 : 0.002 + Math.min(0.006, best / 30000));
         if (hog.row < cam - 0.2) die('kamera');
       },
-      draw(c) {
-        const first = Math.floor(cam) - 1, last = first + Math.ceil(VH / CELL) + 2;
-        for (let r = first; r <= last; r++) {
-          const y = rowY(r);
-          const l = lane(Math.max(0, r));
-          const base = l.kind === 'trava' ? (r % 2 ? '#4D7C0F' : '#65A30D') : l.kind === 'silnice' ? '#374151' : l.kind === 'reka' ? '#0EA5E9' : '#57534E';
-          c.fillStyle = r < 0 ? '#3F6212' : base;
-          c.fillRect(0, y, VW, CELL);
-          if (r < 0) continue;
-          if (l.kind === 'silnice') {
-            c.fillStyle = 'rgba(255,255,255,0.4)';
-            for (let x = 10; x < VW; x += 60) c.fillRect(x, y + CELL - 3, 30, 3);
-            for (const it of l.items) {
-              const x = itemX(l, it, t) * CELL;
-              const w = it.len * CELL - 8;
-              c.fillStyle = it.color;
-              c.beginPath(); c.roundRect(x + 4, y + 10, w, CELL - 20, 8); c.fill();
-              c.fillStyle = shade(it.color, -0.35);
-              c.fillRect(x + 4 + w * (l.speed > 0 ? 0.55 : 0.15), y + 14, w * 0.28, CELL - 28);
-              c.fillStyle = '#111827';
-              c.fillRect(x + 10, y + 6, 12, 5); c.fillRect(x + w - 10, y + 6, 12, 5);
-              c.fillRect(x + 10, y + CELL - 11, 12, 5); c.fillRect(x + w - 10, y + CELL - 11, 12, 5);
-            }
-          } else if (l.kind === 'reka') {
-            c.fillStyle = 'rgba(255,255,255,0.15)';
-            for (let x = (t * l.speed * CELL) % 40; x < VW; x += 40) c.fillRect(x, y + 20 + (r % 3) * 8, 14, 2);
-            for (const it of l.items) {
-              const x = itemX(l, it, t) * CELL;
-              c.fillStyle = it.color;
-              c.beginPath(); c.roundRect(x + 2, y + 9, it.len * CELL - 4, CELL - 18, 14); c.fill();
-              c.strokeStyle = '#78350F';
-              c.lineWidth = 2;
-              for (let k = 1; k < it.len; k++) { c.beginPath(); c.moveTo(x + k * CELL, y + 13); c.lineTo(x + k * CELL, y + CELL - 13); c.stroke(); }
-            }
-          } else if (l.kind === 'koleje') {
-            c.fillStyle = '#78716C';
-            for (let x = 0; x < VW; x += 20) c.fillRect(x, y + 8, 8, CELL - 16);
-            c.fillStyle = '#D6D3D1';
-            c.fillRect(0, y + 16, VW, 4); c.fillRect(0, y + CELL - 20, VW, 4);
-            const tr = train(l, t);
-            if (tr.warn && Math.floor(t / 8) % 2) { c.fillStyle = herniPaleta.cervena; c.beginPath(); c.arc(VW - 20, y + 10, 7, 0, Math.PI * 2); c.fill(); }
-            c.fillStyle = herniPaleta.cervena;
-            c.beginPath(); c.roundRect(tr.x * CELL, y + 6, l.items[0]!.len * CELL, CELL - 12, 6); c.fill();
-            c.fillStyle = '#FEF3C7';
-            for (let k = 0; k < l.items[0]!.len; k++) c.fillRect(tr.x * CELL + k * CELL + 14, y + 16, 30, 12);
-          } else {
-            for (const col of l.trees) {
-              const x = col * CELL;
-              c.fillStyle = '#3F2A14';
-              c.fillRect(x + 25, y + 34, 10, 20);
-              c.fillStyle = '#166534';
-              c.beginPath(); c.arc(x + 30, y + 26, 20, 0, Math.PI * 2); c.fill();
-              c.fillStyle = '#22C55E';
-              c.beginPath(); c.arc(x + 24, y + 20, 8, 0, Math.PI * 2); c.fill();
-            }
+      draw(c, time, { alpha }) {
+        const tt = hog.dead || api.isFinished() ? t : t - 1 + alpha;
+        const view = camBefore + (cam - camBefore) * alpha;
+        const top = (r: number): number => VH - (r - view + 1) * CELL;
+        const still = ctx.theme.reducedMotion ? 0 : time;
+        const first = Math.floor(view) - 1;
+        const last = first + Math.ceil(VH / CELL) + 2;
+        const kind = (r: number): LaneKind => (r < 0 ? 'trava' : lane(r).kind);
+        // Nejdřív podklad všech pruhů, potom věci odzadu dopředu, aby koruny přesahovaly.
+        for (let r = last; r >= first; r--) drawGround(c, kind(r), r, top(r), VW, r < 0 ? 0 : lane(r).speed * tt * CELL, still, kind(r + 1), kind(r - 1));
+        for (let r = last; r >= first; r--) {
+          const y = top(r);
+          if (r >= 0) drawLane(c, lane(r), r, y, tt, still, eaten.has(r), hog.row === r && hog.hop === 0 && !hog.dead ? hog.x : -9);
+          if (hog.row === r && deathBy !== 'reka') {
+            const l = lane(r);
+            const k = hog.hop > 0 ? Math.max(0, (hog.hop - alpha) / 8) : 0;
+            const carried = l.kind === 'reka' && hog.hop === 0 ? l.speed * (alpha - 1) : 0;
+            const x = (hog.x + carried + (hog.fromX - hog.x) * k) * CELL + CELL / 2;
+            drawHedgehog(c, x, y + (hog.row - hog.fromRow) * k * CELL + CELL / 2, k, hog.face, still, hog.dead ? 1 : 0);
           }
         }
-        // Ježek.
-        if (!hog.dead) {
-          const k = hog.hop / 8;
-          const x = (hog.x + (hog.fromX - hog.x) * k) * CELL + CELL / 2;
-          const y = rowY(hog.row + (hog.fromRow - hog.row) * k) + CELL / 2 - Math.sin(k * Math.PI) * 14;
-          c.save();
-          c.translate(x, y);
-          c.fillStyle = 'rgba(0,0,0,0.25)';
-          c.beginPath(); c.ellipse(0, 18, 18, 6, 0, 0, Math.PI * 2); c.fill();
-          c.fillStyle = '#57381F';
-          for (let s = -4; s <= 4; s++) { c.beginPath(); c.moveTo(s * 4 - 4, -4); c.lineTo(s * 4, -22 + Math.abs(s) * 2); c.lineTo(s * 4 + 4, -4); c.fill(); }
-          c.fillStyle = '#7C5232';
-          c.beginPath(); c.ellipse(0, 0, 20, 15, 0, 0, Math.PI * 2); c.fill();
-          c.fillStyle = '#E7C9A0';
-          const fx2 = hog.face === 3 ? -12 : hog.face === 1 ? 12 : 0;
-          c.beginPath(); c.ellipse(fx2, 6, 10, 8, 0, 0, Math.PI * 2); c.fill();
-          c.fillStyle = '#111827';
-          c.beginPath(); c.arc(fx2 - 4, 3, 2, 0, Math.PI * 2); c.arc(fx2 + 4, 3, 2, 0, Math.PI * 2); c.fill();
-          c.beginPath(); c.arc(fx2 + (hog.face === 3 ? -9 : hog.face === 1 ? 9 : 0), 9, 2.5, 0, Math.PI * 2); c.fill();
-          c.restore();
-        }
-        fx.render(c);
-        drawHeader(c, VW, `Řádek ${best}`, hog.dead ? 'Au!' : idle > 200 ? 'Pospěš si!' : 'Kupředu', ctx.theme);
+        fx.render(c, alpha);
+        // Okraj, který hráče dohání.
+        const danger = Math.max(0, Math.min(1, 1.6 - (hog.row - view)));
+        if (danger > 0) { const f = c.createLinearGradient(0, VH - 90, 0, VH); f.addColorStop(0, 'rgba(239,68,68,0)'); f.addColorStop(1, `rgba(239,68,68,${0.55 * danger})`); c.fillStyle = f; c.fillRect(0, VH - 90, VW, 90); }
+        drawHeader(c, VW, `Skóre ${total()}`, hog.dead ? 'Au!' : idle > 200 && calm === 0 ? 'Pospěš si!' : `Řádek ${best} · jablka ${apples}`, ctx.theme);
       },
     };
   });
 }
 
+/** Všechno, co v pruhu stojí nebo jede. */
+function drawLane(c: CanvasRenderingContext2D, l: Lane, r: number, y: number, t: number, time: number, picked: boolean, rider: number): void {
+  if (l.kind === 'silnice') for (const it of l.items) drawCar(c, itemX(l, it, t) * CELL, y, it.len, it.color, l.speed > 0, time);
+  else if (l.kind === 'reka') for (const it of l.items) { const x = itemX(l, it, t); drawLog(c, x * CELL, y, it.len, time, rider + 0.5 > x && rider + 0.5 < x + it.len ? 1 : 0); }
+  else if (l.kind === 'koleje') {
+    const tr = train(l, t);
+    drawTrain(c, tr.x * CELL, y, l.items[0]!.len, l.speed > 0, VW);
+    drawSignal(c, VW - 22, y + 4, tr.warn || (tr.x < COLS && tr.x > -l.items[0]!.len), Math.floor(t / 14) % 2 === 0);
+  } else {
+    if (l.apple >= 0 && !picked) drawApple(c, l.apple * CELL + CELL / 2, y + CELL / 2, time);
+    for (const col of l.trees) drawTree(c, col * CELL, y, col, r, time);
+  }
+}
+
+const demo = new Map<number, Lane>();
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
+  const scale = canvas.width / VW;
+  const h = canvas.height / scale;
+  const lane = (r: number): Lane => { let l = demo.get(r); if (!l) { l = makeLane('ukazka', r + 3); demo.set(r, l); } return l; };
+  // Ježek skáče kupředu a kamera jede s ním; po čtyřiceti řádcích se začne znovu.
+  const run = (t * 1.5) % 40;
+  const row = Math.floor(run);
+  const hop = Math.min(1, (run - row) * 2.4);
+  const view = run - 1.4;
   c.save();
-  c.scale(canvas.width / VW, canvas.height / VH);
-  const ticks = t * 60;
-  for (let r = 0; r < 12; r++) {
-    const l = makeLane('ukazka', r + 3);
-    const y = VH - (r + 1) * CELL;
-    c.fillStyle = l.kind === 'trava' ? '#65A30D' : l.kind === 'silnice' ? '#374151' : l.kind === 'reka' ? '#0EA5E9' : '#57534E';
-    c.fillRect(0, y, VW, CELL);
-    for (const it of l.kind === 'koleje' ? [] : l.items) {
-      c.fillStyle = it.color;
-      c.beginPath(); c.roundRect(itemX(l, it, ticks) * CELL + 4, y + 10, it.len * CELL - 8, CELL - 20, 8); c.fill();
-    }
+  c.scale(scale, scale);
+  const top = (r: number): number => h - (r - view + 1) * CELL;
+  const last = Math.floor(view) + Math.ceil(h / CELL) + 2;
+  for (let r = last; r >= Math.floor(view) - 1; r--) drawGround(c, lane(Math.max(0, r)).kind, r, top(r), VW, lane(Math.max(0, r)).speed * t * 60 * CELL, t, lane(Math.max(0, r + 1)).kind, lane(Math.max(0, r - 1)).kind);
+  for (let r = last; r >= Math.floor(view) - 1; r--) {
+    if (r >= 0) drawLane(c, lane(r), r, top(r), t * 60, t, false, -9);
+    if (r === row) drawHedgehog(c, 4 * CELL + CELL / 2, top(row - 1 + hop) + CELL / 2, hop < 1 ? hop : 0, 0, t);
   }
   c.restore();
 }

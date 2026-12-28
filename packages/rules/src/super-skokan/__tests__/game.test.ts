@@ -194,3 +194,24 @@ describe('postup hrou', () => {
     expect(game.state.over).toBe(true);
   });
 });
+
+describe('kontrolní bod', () => {
+  it('v každé úrovni existuje a po smrti se pokračuje od něj', () => {
+    for (let i = 0; i < LEVELS.length; i++) {
+      const game = createSuperSkokan('bod', i);
+      const { checkpoint } = game.state;
+      expect(checkpoint.x, LEVELS[i]!.name).toBeGreaterThan(0);
+      game.state.enemies = [];
+      game.state.player.x = checkpoint.x + 2;
+      game.state.player.y = checkpoint.y - 23;
+      run(game, 0, 30);
+      expect(game.state.checkpoint.reached, LEVELS[i]!.name).toBe(true);
+      const lives = game.state.lives;
+      game.state.player.y = 5000; // propad
+      run(game, 0, 2);
+      expect(game.state.lives).toBe(lives - 1);
+      run(game, 0, 90);
+      expect(Math.abs(game.state.player.x - checkpoint.x)).toBeLessThan(TILE * 2);
+    }
+  });
+});

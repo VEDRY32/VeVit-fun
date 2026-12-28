@@ -1,14 +1,15 @@
 /** Nájezdník — plošinovka se střelbou a posouvající se kamerou. */
 
 import {
-  paleta, herniPaleta,
-  createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha,
+  herniPaleta,
+  createLoop, createSurface, createStage, between, groundShadow, starsFor, createReplayRecorder, centerText, withAlpha,
   type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
-  createNajezdnik, TILE, MAX_HEALTH, type NajezdnikGame, type Enemy,
+  createNajezdnik, TILE, MAX_HEALTH, type NajezdnikGame,
 } from '@vevit-games/rules/najezdnik';
 import { manifest } from './manifest.js';
+import { drawBase, drawEnemy, drawExit, drawHero, drawPickup, drawShot, drawTile } from './render.js';
 
 const HEADER = 56;
 const VIEW_W = 640;
@@ -42,118 +43,28 @@ export const touchHints = [
   { action: 'pointer', keys: 'drž skok a střílej', label: 'míříš vzhůru' },
 ];
 
-function drawTileBlock(ctx: CanvasRenderingContext2D, x: number, y: number, char: string): void {
-  if (char === '#') {
-    ctx.fillStyle = herniPaleta.kamenTmavy;
-    ctx.fillRect(x, y, TILE, TILE);
-    ctx.fillStyle = withAlpha('#ffffff', 0.06);
-    ctx.fillRect(x, y, TILE, 2);
-  } else if (char === '=') {
-    ctx.fillStyle = herniPaleta.kamen;
-    roundRect(ctx, x, y + 2, TILE, TILE - 8, 3);
-    ctx.fill();
-  } else if (char === '^') {
-    ctx.fillStyle = herniPaleta.cervena;
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.moveTo(x + i * (TILE / 3), y + TILE);
-      ctx.lineTo(x + (i + 0.5) * (TILE / 3), y + TILE * 0.4);
-      ctx.lineTo(x + (i + 1) * (TILE / 3), y + TILE);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-}
-
-function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, phase: number): void {
-  const b = enemy.body;
-  if (enemy.kind === 'vez') {
-    // Věž: podstavec a otočná hlaveň.
-    ctx.fillStyle = herniPaleta.fialova;
-    roundRect(ctx, b.x - 2, b.y + b.h * 0.45, b.w + 4, b.h * 0.55, 3);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(b.x + b.w / 2, b.y + b.h * 0.42, 7, Math.PI, 0);
-    ctx.fill();
-    ctx.fillStyle = paleta.noc;
-    ctx.fillRect(b.x + b.w / 2 - 1.5, b.y + b.h * 0.2, 3, 8);
-    return;
-  }
-
-  ctx.fillStyle = herniPaleta.limetka;
-  roundRect(ctx, b.x, b.y, b.w, b.h, 4);
-  ctx.fill();
-  // Tři nožky, které se v chůzi vlní.
-  ctx.strokeStyle = herniPaleta.limetka;
-  ctx.lineWidth = 2;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (let i = 0; i < 3; i++) {
-    const lx = b.x + 3 + i * ((b.w - 6) / 2);
-    ctx.moveTo(lx, b.y + b.h);
-    ctx.lineTo(lx + Math.sin(phase * 0.25 + i) * 3, b.y + b.h + 4);
-  }
-  ctx.stroke();
-
-  ctx.fillStyle = paleta.noc;
-  ctx.beginPath();
-  ctx.arc(b.x + b.w / 2 + enemy.dir * 3, b.y + b.h * 0.35, 2.4, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawHero(
-  ctx: CanvasRenderingContext2D,
-  x: number, y: number, w: number, h: number,
-  facing: number, airborne: boolean, phase: number, hurt: boolean, color: string,
-): void {
-  ctx.save();
-  ctx.globalAlpha = hurt && Math.floor(phase / 4) % 2 === 0 ? 0.4 : 1;
-
-  ctx.fillStyle = color;
-  roundRect(ctx, x, y + 5, w, h - 5, 4);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(x + w / 2, y + 5, 5.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Zbraň vždycky ve směru pohledu.
-  ctx.fillRect(facing > 0 ? x + w - 2 : x - 8, y + h * 0.42, 10, 4);
-
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  const swing = airborne ? 3 : Math.sin(phase * 0.3) * 4;
-  ctx.beginPath();
-  ctx.moveTo(x + 4, y + h - 2);
-  ctx.lineTo(x + 4 - swing, y + h + 3);
-  ctx.moveTo(x + w - 4, y + h - 2);
-  ctx.lineTo(x + w - 4 + swing, y + h + 3);
-  ctx.stroke();
-  ctx.restore();
-}
-
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
-  const { width, height } = canvas;
-  c.fillStyle = paleta.noc;
-  c.fillRect(0, 0, width, height);
-
-  const scale = height / WORLD_H;
+  const scale = canvas.height / WORLD_H;
+  const view = canvas.width / scale;
+  const camera = t * 90;
+  const px = camera + view * 0.28;
+  const at = (x: number, y: number): string => (y === 9 ? '#' : y === 6 && ((x % 17) + 17) % 17 > 11 ? '=' : '.');
+  const ground = 9 * TILE;
   c.save();
   c.scale(scale, scale);
-
-  const groundY = WORLD_H - TILE;
-  for (let x = 0; x < width / scale + TILE; x += TILE) drawTileBlock(c, x, groundY, '#');
-
-  const px = 40 + ((t * 60) % (width / scale));
-  drawHero(c, px, groundY - 22, 16, 22, 1, false, t * 60, false, herniPaleta.cervena);
-  c.fillStyle = herniPaleta.zluta;
-  for (let i = 0; i < 3; i++) {
-    c.beginPath();
-    c.arc(px + 30 + ((t * 300 + i * 60) % 200), groundY - 13, 3, 0, Math.PI * 2);
-    c.fill();
+  drawBase(c, view, WORLD_H, camera, Math.floor(t / 14) * 3, t);
+  c.translate(-camera, 0);
+  for (let ty = 0; ty < 10; ty++) for (let tx = Math.floor(camera / TILE) - 1; tx <= (camera + view) / TILE + 1; tx++) drawTile(c, tx, ty, at, Math.floor(t / 14) * 3);
+  for (let i = Math.floor(camera / 330); i * 330 < camera + view + 40; i++) {
+    const x = i * 330 + 250;
+    if (x < px + 190) continue;
+    drawEnemy(c, { kind: i % 2 ? 'vez' : 'chodec', dir: -1, hp: 2, cooldown: 60 }, x, ground - 20, 16, 20, t, 0, -1);
   }
+  const fire = (t * 5.4) % 1;
+  for (let i = 0; i < 3; i++) drawShot(c, px + 30 + fire * 75 + i * 75, ground - 13, 7.5, 0, true);
+  drawHero(c, px, ground - 22, 16, 22, 1, { run: true, air: false, vy: 0, phase: t * 60, up: false, recoil: 1 - fire }, herniPaleta.cervena);
   c.restore();
 }
 
@@ -179,12 +90,14 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   let lastScore = 0;
   let lastHealth = game.state.health;
   let cameraX = 0;
+  let aimUp = false;
 
   const finish = (): void => {
     if (finished) return;
     finished = true;
     const won = game.state.won;
     ctx.audio.play(won ? 'win' : 'lose');
+    if (won) stage.celebrate();
     const durationMs = game.state.ticks * (1000 / 60);
     void ctx.scores.submit({
       runId: null, mode: ctx.mode, score: game.state.score, durationMs,
@@ -197,13 +110,16 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     });
   };
 
-  const draw = (): void => {
-    const c = surface.ctx;
+  const stage = createStage(ctx, VIEW_W, VIEW_H);
+  let before = { x: game.state.player.x, y: game.state.player.y, camera: 0, enemies: game.state.enemies.map((e) => ({ x: e.body.x, y: e.body.y })) };
+
+  const draw = (c: CanvasRenderingContext2D, alpha: number): void => {
     const s = game.state;
-    c.fillStyle = ctx.theme.background;
+    const time = ctx.theme.reducedMotion ? 0 : stage.time;
+    c.fillStyle = '#0A0F1C';
     c.fillRect(0, 0, VIEW_W, VIEW_H);
 
-    c.font = '500 14px system-ui, sans-serif';
+    c.font = '500 14px Inter, system-ui, sans-serif';
     c.textBaseline = 'middle';
     c.textAlign = 'left';
     c.fillStyle = ctx.theme.textMuted;
@@ -212,93 +128,114 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     // Život srdíčky, náboje číslem.
     for (let i = 0; i < MAX_HEALTH; i++) {
       c.fillStyle = i < s.health ? herniPaleta.cervena : withAlpha(ctx.theme.text, 0.15);
-      roundRect(c, 14 + i * 14, HEADER / 2 + 4, 10, 10, 2);
-      c.fill();
+      c.beginPath(); c.roundRect(14 + i * 15, HEADER / 2 + 4, 12, 10, 3); c.fill();
     }
 
     c.textAlign = 'center';
-    c.font = '600 20px system-ui, sans-serif';
+    c.font = '600 20px Inter, system-ui, sans-serif';
     c.fillStyle = ctx.theme.text;
     c.fillText(String(s.score), VIEW_W / 2, HEADER / 2);
 
     c.textAlign = 'right';
-    c.font = '500 14px system-ui, sans-serif';
+    c.font = '500 14px Inter, system-ui, sans-serif';
     c.fillStyle = s.ammo > 5 ? herniPaleta.zluta : herniPaleta.cervena;
-    c.fillText(`Náboje ${s.ammo}`, VIEW_W - 14, HEADER / 2);
+    c.fillText(`Náboje ${s.ammo}`, VIEW_W - 14, HEADER / 2 - 8);
+    for (let i = 0; i < 20; i++) { c.fillStyle = i < Math.min(20, s.ammo) ? (s.ammo > 5 ? herniPaleta.zluta : herniPaleta.cervena) : withAlpha('#ffffff', 0.13); c.fillRect(VIEW_W - 17 - i * 6, HEADER / 2 + 5, 3.6, 9); }
 
     c.save();
     c.beginPath();
     c.rect(0, HEADER, VIEW_W, WORLD_H);
     c.clip();
-    c.translate(-cameraX, HEADER);
-
-    const from = Math.max(0, Math.floor(cameraX / TILE) - 1);
-    const to = Math.min(s.width - 1, Math.ceil((cameraX + VIEW_W) / TILE));
-    for (let ty = 0; ty < s.height; ty++) {
-      for (let tx = from; tx <= to; tx++) drawTileBlock(c, tx * TILE, ty * TILE, s.rows[ty]![tx] ?? '.');
-    }
-
-    // Východ jako světelný obdélník.
-    c.fillStyle = withAlpha(herniPaleta.zelena, 0.28);
-    roundRect(c, s.exit.x + 2, s.exit.y - TILE + 2, TILE - 4, TILE * 2 - 4, 4);
-    c.fill();
-    c.strokeStyle = herniPaleta.zelena;
-    c.lineWidth = 2;
-    roundRect(c, s.exit.x + 2, s.exit.y - TILE + 2, TILE - 4, TILE * 2 - 4, 4);
-    c.stroke();
-
-    for (const pickup of s.pickups) {
-      if (pickup.taken) continue;
-      c.fillStyle = pickup.kind === 'lekarna' ? herniPaleta.cervena : herniPaleta.zluta;
-      roundRect(c, pickup.x - 7, pickup.y - 6, 14, 12, 3);
-      c.fill();
-      c.fillStyle = paleta.noc;
-      if (pickup.kind === 'lekarna') {
-        c.fillRect(pickup.x - 4, pickup.y - 1.5, 8, 3);
-        c.fillRect(pickup.x - 1.5, pickup.y - 4, 3, 8);
-      } else {
-        c.fillRect(pickup.x - 4, pickup.y - 2, 8, 4);
-      }
-    }
-
-    for (const enemy of s.enemies) {
-      if (!enemy.alive) continue;
-      drawEnemy(c, enemy, s.ticks);
-    }
-
-    for (const shot of s.shots) {
-      c.fillStyle = shot.fromPlayer ? herniPaleta.zluta : herniPaleta.limetka;
-      c.beginPath();
-      c.arc(shot.x, shot.y, 3, 0, Math.PI * 2);
-      c.fill();
-    }
+    const camera = between(before.camera, cameraX, alpha, 160);
+    c.translate(0, HEADER);
+    drawBase(c, VIEW_W, WORLD_H, camera, s.level, time);
+    c.translate(-camera, 0);
+    const at = (x: number, y: number): string => (y < 0 ? '.' : s.rows[Math.min(s.height - 1, y)]![Math.max(0, Math.min(s.width - 1, x))] ?? '.');
+    const from = Math.max(0, Math.floor(camera / TILE) - 1);
+    const to = Math.min(s.width - 1, Math.ceil((camera + VIEW_W) / TILE));
+    drawExit(c, s.exit.x, s.exit.y, time);
+    for (let ty = 0; ty < s.height; ty++) for (let tx = from; tx <= to; tx++) drawTile(c, tx, ty, at, s.level);
+    for (const pickup of s.pickups) if (!pickup.taken) drawPickup(c, pickup.kind, pickup.x, pickup.y, time);
 
     const p = s.player;
-    drawHero(c, p.x, p.y, p.w, p.h, s.facing, !p.onGround, s.ticks, s.hurtTicks > 0, ctx.theme.accent);
+    s.enemies.forEach((enemy, i) => {
+      if (!enemy.alive) return;
+      const was = before.enemies[i] ?? enemy.body;
+      const b = enemy.body;
+      drawEnemy(c, enemy, between(was.x, b.x, alpha, TILE), between(was.y, b.y, alpha, TILE), b.w, b.h, time + i, stage.motion.running(`zasah${i}`) ? 1 - stage.motion.t(`zasah${i}`) : 0, p.x > b.x ? 1 : -1);
+    });
+    const k = s.levelDone ? 0 : alpha - 1;
+    for (const shot of s.shots) drawShot(c, shot.x + shot.vx * k, shot.y + shot.vy * k, shot.vx, shot.vy, shot.fromPlayer);
+    const px = between(before.x, p.x, alpha, TILE * 2);
+    const py = between(before.y, p.y, alpha, TILE * 2);
+    for (let ty = Math.floor((py + p.h - 1) / TILE); ty < s.height; ty++) {
+      if (!'#='.includes(at(Math.floor((px + p.w / 2) / TILE), ty))) continue;
+      groundShadow(c, px + p.w / 2 + 1, ty * TILE + 1, 11, 4, Math.min(1.3, (ty * TILE - py - p.h) / 110));
+      break;
+    }
+    if (s.hurtTicks === 0 || Math.floor(s.ticks / 4) % 2 === 0) {
+      drawHero(c, px, py, p.w, p.h, s.facing, { run: Math.abs(p.vx) > 0.5, air: !p.onGround, vy: p.vy, phase: s.ticks, up: aimUp, recoil: stage.motion.running('raz') ? 1 - stage.motion.t('raz') : 0 }, ctx.theme.accent);
+    }
+    stage.particles.render(c, alpha);
     c.restore();
 
     if (s.levelDone) {
-      c.fillStyle = withAlpha(ctx.theme.background, 0.84);
+      c.fillStyle = withAlpha(ctx.theme.background, 0.7);
       c.fillRect(0, 0, VIEW_W, VIEW_H);
       centerText(c, 'Úroveň vyčištěna', VIEW_W / 2, VIEW_H / 2,
-        '600 26px system-ui, sans-serif', ctx.theme.accent);
+        '600 26px Inter, system-ui, sans-serif', ctx.theme.accent);
     }
   };
 
   const loop = createLoop(
     {
       update() {
+        stage.step();
         if (finished) return;
         input.sample();
         const mask = input.snapshot();
         recorder.record(mask);
 
+        const ammoBefore = game.state.ammo;
         const shotsBefore = game.state.shots.filter((s) => s.fromPlayer).length;
+        const st = game.state;
+        const hp = st.enemies.map((e) => e.hp);
+        const taken = st.pickups.map((q) => q.taken);
+        const old = { enemies: st.enemies, pickups: st.pickups, ground: st.player.onGround, vy: st.player.vy, shots: st.shots.slice() };
+        before = { x: st.player.x, y: st.player.y, camera: cameraX, enemies: st.enemies.map((e) => ({ x: e.body.x, y: e.body.y })) };
+        aimUp = input.held('up') && input.held('a');
         game.step(mask);
+        const mid = { x: st.player.x + st.player.w / 2, y: st.player.y + st.player.h };
+        if (old.ground && !st.player.onGround && st.player.vy < -2) ctx.audio.play('jump');
+        if (!old.ground && st.player.onGround && old.vy > 3) { ctx.audio.play('land'); stage.particles.emit({ x: mid.x, y: mid.y, count: 7, color: '#94A3B8', speed: 1.3, life: 18, size: 5, gravity: 0, shape: 'kruh' }); }
+        if (st.enemies === old.enemies) st.enemies.forEach((e, i) => {
+          if (e.hp >= hp[i]!) return;
+          const x = e.body.x + e.body.w / 2, y = e.body.y + e.body.h / 2;
+          stage.motion.play(`zasah${i}`, 0.18);
+          stage.particles.emit({ x, y, count: 6, color: herniPaleta.zluta, speed: 2.6, life: 18, size: 4, gravity: 0.1, shape: 'jiskra', glow: true });
+          if (e.alive) { ctx.audio.play('hit', 1.3); return; }
+          ctx.audio.play('explode', e.kind === 'vez' ? 0.8 : 1.1);
+          stage.juice.shake(e.kind === 'vez' ? 7 : 4, 0.25);
+          stage.juice.freeze(0.05);
+          stage.juice.float(x - cameraX, y + HEADER - 16, `+${e.kind === 'vez' ? 150 : 80}`, herniPaleta.zluta, 17);
+          stage.particles.emit({ x, y, count: 24, color: e.kind === 'vez' ? herniPaleta.fialova : herniPaleta.limetka, speed: 4, speedVariance: 2, life: 44, size: 8, gravity: 0.2, shape: 'ulomek' });
+          stage.particles.emit({ x, y, count: 12, color: herniPaleta.oranzova, speed: 2, life: 26, size: 10, gravity: -0.03, shape: 'kruh', glow: true });
+        });
+        if (st.pickups === old.pickups) st.pickups.forEach((q, i) => { if (q.taken && !taken[i]) { ctx.audio.play('pickup'); stage.juice.float(q.x - cameraX, q.y + HEADER - 12, q.kind === 'lekarna' ? '+2 životy' : '+20 nábojů', herniPaleta.zelena, 16); } });
+        // Střela, která skončila ve zdi, zajiskří.
+        for (const q of old.shots) if (!st.shots.includes(q) && !st.levelDone) stage.particles.emit({ x: q.x - q.vx, y: q.y - q.vy, count: 5, color: q.fromPlayer ? herniPaleta.zluta : herniPaleta.limetka, speed: 1.8, life: 14, size: 3, gravity: 0.05, shape: 'jiskra', glow: true });
         const shotsNow = game.state.shots.filter((s) => s.fromPlayer).length;
-        if (shotsNow > shotsBefore) ctx.audio.play('move');
+        if (shotsNow > shotsBefore || (st.ammo < ammoBefore)) {
+          ctx.audio.play('shoot');
+          stage.motion.play('raz', 0.13);
+          stage.particles.emit({ x: mid.x, y: mid.y - 14, count: 1, color: '#D9A441', speed: 2, life: 40, size: 4, gravity: 0.22, angle: -Math.PI / 2 - st.facing * 0.6, spread: 0.4 });
+        }
 
-        if (game.state.health < lastHealth) ctx.audio.play('hit');
+        if (game.state.health < lastHealth) {
+          ctx.audio.play('hit');
+          stage.juice.shake(8, 0.3);
+          stage.juice.flash(herniPaleta.cervena, 0.2);
+        }
         lastHealth = game.state.health;
 
         const target = Math.max(
@@ -322,10 +259,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (game.state.won) emitLevel(game.state.level);
         if (game.state.over || game.state.won) finish();
       },
-      render() {
-        surface.begin();
-        draw();
-      },
+      frozen: stage.juice.frozen,
+      render(alpha, dt) { stage.frame(surface, dt, (c) => draw(c, alpha)); },
     },
     { onAutoPause: () => ctx.emit({ type: 'paused' }) },
   );
@@ -344,6 +279,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
+export const hintAnchor = 'vlevo-nahore' as const;
+
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints,
-};
+  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints, hintAnchor };

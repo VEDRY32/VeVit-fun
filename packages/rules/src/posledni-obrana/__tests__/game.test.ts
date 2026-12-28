@@ -137,10 +137,45 @@ describe('Poslední obrana', () => {
     const game = createPosledniObrana('plivac');
     game.state.enemies = [{
       kind: 'plivac', x: TURRET_X, y: WORLD_H * 0.42,
-      hp: 3, maxHp: 3, speed: 0.3, cooldown: 1,
+      hp: 3, maxHp: 3, speed: 0.3, cooldown: 1, phase: 0, stagger: 0,
     }];
     game.state.toSpawn = 1;
     game.step(0, UP);
     expect(game.state.shots.some((s) => !s.fromPlayer)).toBe(true);
+  });
+});
+
+describe('sudy a odstrkování', () => {
+  const enemyAt = (game: ObranaGame, x: number, y: number): ObranaGame['state']['enemies'][number] => {
+    while (game.state.enemies.length === 0) game.step(0, UP);
+    const enemy = { ...game.state.enemies[0]!, x, y, hp: 4 };
+    return enemy;
+  };
+
+  it('trefený sud zraní okolí a odpálí i sud vedle', () => {
+    const game = createPosledniObrana('sud');
+    const a = enemyAt(game, 100, 200);
+    const b = enemyAt(game, 215, 200);
+    const far = enemyAt(game, 600, 200);
+    game.state.enemies = [a, b, far];
+    game.state.toSpawn = 5;
+    game.state.barrels = [{ x: 120, y: 200 }, { x: 180, y: 200 }];
+    game.state.shots = [{ x: 120, y: 208, vx: 0, vy: -4, fromPlayer: true, damage: 1 }];
+    let blasts = 0;
+    for (let i = 0; i < 4; i++) { game.step(0, UP); blasts += game.state.blasts.length; }
+    expect(blasts).toBe(2);
+    expect(game.state.barrels).toEqual([]);
+    expect(game.state.enemies.length).toBe(1);
+    expect(game.state.enemies[0]!.x).toBeGreaterThan(400);
+  });
+
+  it('dva nepřátelé na jednom místě se rozestoupí', () => {
+    const game = createPosledniObrana('odstrk');
+    const a = { ...enemyAt(game, 300, 120), kind: 'tezky' as const };
+    const b = { ...a, x: 301 };
+    game.state.enemies = [a, b];
+    run(game, 0, 60);
+    const [p, q] = game.state.enemies;
+    expect(Math.hypot(p!.x - q!.x, p!.y - q!.y)).toBeGreaterThan(18);
   });
 });

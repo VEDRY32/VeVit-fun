@@ -8,7 +8,7 @@
 
 import { createRng, type Rng } from '@vevit-games/engine/core';
 
-export const ODPAL_RULES_VERSION = 2;
+export const ODPAL_RULES_VERSION = 3;
 
 export const FIELD_W = 640;
 export const FIELD_H = 400;
@@ -24,6 +24,11 @@ const BALL_SPEED_MAX = 12;
 const SPEED_UP = 1.045;
 /** Nejostřejší úhel odrazu; kolmý odraz by zasekl výměnu donekonečna. */
 const MAX_ANGLE = (Math.PI / 180) * 58;
+
+/** Rotace míčku: kolik jí dá pohyb pálky, jak slábne a jak nejstrměji smí dráhu ohnout. */
+const SPIN_FROM_PADDLE = 0.0021;
+const SPIN_DECAY = 0.985;
+const MAX_CURVE_ANGLE = (Math.PI / 180) * 66;
 
 export type Side = 'vlevo' | 'vpravo' | 'nahore' | 'dole';
 export type Difficulty = 'lehka' | 'stredni' | 'tezka';
@@ -45,6 +50,8 @@ export interface Paddle {
   aimError: number;
   /** Směr letu, pro který chyba platí; při změně se losuje znovu. */
   aimSign: number;
+  /** O kolik se pálka v tomto kroku skutečně posunula. */
+  velocity: number;
 }
 
 export interface OdpalState {
@@ -53,6 +60,8 @@ export interface OdpalState {
   ballY: number;
   vx: number;
   vy: number;
+  /** Rotace: o kolik radiánů se dráha za krok stočí. */
+  spin: number;
   /** Krátká pauza po bodu, než míček znovu vyletí. */
   serveTimer: number;
   /** Kdo dostal poslední bod — od něj se podává. */
@@ -102,11 +111,13 @@ export function createOdpal(
       alive: true,
       aimError: 0,
       aimSign: 0,
+      velocity: 0,
     })),
     ballX: FIELD_W / 2,
     ballY: FIELD_H / 2,
     vx: 0,
     vy: 0,
+    spin: 0,
     serveTimer: 60,
     lastScorer: null,
     rallies: 0,
@@ -136,6 +147,7 @@ export function createOdpal(
     const towardsLeft = state.lastScorer === 'vpravo' || rng.chance(0.5);
     state.vx = Math.cos(angle) * BALL_SPEED_START * (towardsLeft ? -1 : 1);
     state.vy = Math.sin(angle) * BALL_SPEED_START;
+    state.spin = 0;
     state.rallies = 0;
   };
 
@@ -188,6 +200,9 @@ export function createOdpal(
     const rect = paddleRect(paddle);
     const next = Math.min(BALL_SPEED_MAX, speed() * SPEED_UP);
     state.rallies++;
+    // Pohyb pálky míček roztočí a dráha se stočí za ní.
+    const outward = paddle.side === 'vlevo' || paddle.side === 'dole' ? 1 : -1;
+    state.spin = paddle.velocity * SPIN_FROM_PADDLE * outward;
 
     if (isVertical(paddle.side)) {
       const offset = (state.ballY - paddle.position) / (PADDLE_LEN / 2);
@@ -248,6 +263,7 @@ export function createOdpal(
       // --- Pálky ---
       for (const paddle of state.paddles) {
         const axisLength = isVertical(paddle.side) ? FIELD_H : FIELD_W;
+        const from = paddle.position;
         let direction = inputs[paddle.side] ?? 0;
 
         if (paddle.ai) {
@@ -268,11 +284,25 @@ export function createOdpal(
           PADDLE_LEN / 2,
           Math.min(axisLength - PADDLE_LEN / 2, paddle.position),
         );
+        paddle.velocity = paddle.position - from;
       }
 
       if (state.serveTimer > 0) return;
 
       // --- Míček ---
+      if (state.spin !== 0) {
+        const cos = Math.cos(state.spin);
+        const sin = Math.sin(state.spin);
+        const vx = state.vx * cos - state.vy * sin;
+        const vy = state.vx * sin + state.vy * cos;
+        // Ve dvou se míček nesmí stočit do svislého letu, výměna by se zasekla.
+        if (mode === 'ctyri' || Math.abs(vy) <= Math.tan(MAX_CURVE_ANGLE) * Math.abs(vx)) {
+          state.vx = vx;
+          state.vy = vy;
+        }
+        state.spin *= SPIN_DECAY;
+        if (Math.abs(state.spin) < 1e-5) state.spin = 0;
+      }
       state.ballX += state.vx;
       state.ballY += state.vy;
 
@@ -282,9 +312,11 @@ export function createOdpal(
         if (state.ballY - BALL_RADIUS < 0) {
           state.ballY = BALL_RADIUS;
           state.vy = Math.abs(state.vy);
+          state.spin *= -0.6;
         } else if (state.ballY + BALL_RADIUS > FIELD_H) {
           state.ballY = FIELD_H - BALL_RADIUS;
           state.vy = -Math.abs(state.vy);
+          state.spin *= -0.6;
         }
       }
 

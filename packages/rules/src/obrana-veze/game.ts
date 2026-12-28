@@ -2,11 +2,11 @@
  * Obrana věže — nepřátelé jdou po cestě, hráč staví a vylepšuje věže.
  *
  * Mřížka 16 × 10 polí. Nepřátelé se pohybují spojitě po lomené čáře
- * (souřadnice v polích). Zásahy jsou okamžité — střely kreslí jen titul
- * podle událostí. Vše deterministické.
+ * (souřadnice v polích). Střely letí a zasáhnou až při dopadu; blesk je
+ * okamžitý. Vše deterministické.
  */
 
-export const OBRANA_VEZE_RULES_VERSION = 1;
+export const OBRANA_VEZE_RULES_VERSION = 2;
 export const GW = 16;
 export const GH = 10;
 export const WAVES = 10;
@@ -38,10 +38,19 @@ export const MAPS: MapDef[] = [
   { name: 'Spirála', path: [[-1, 0], [14, 0], [14, 9], [1, 9], [1, 2], [12, 2], [12, 7], [4, 7], [4, 5], [9, 5]] },
 ];
 
-export interface Tower { x: number; y: number; kind: TowerKind; level: number; cd: number; spent: number }
+/** Koho věž vybírá z těch, na které dosáhne. */
+export type TargetMode = 'prvni' | 'posledni' | 'nejsilnejsi' | 'nejblizsi';
+export const TARGET_MODES: TargetMode[] = ['prvni', 'posledni', 'nejsilnejsi', 'nejblizsi'];
+
+export interface Tower { x: number; y: number; kind: TowerKind; level: number; cd: number; spent: number; mode: TargetMode; aim: number }
+/** Letící střela. Šíp a mráz sledují cíl, koule kanónu míří s předstihem na místo. */
+export interface Shot { id: number; kind: TowerKind; x: number; y: number; fromX: number; fromY: number; toX: number; toY: number; target: number; damage: number }
+/** Rychlost střely v polích za krok. */
+const SHOT_SPEED: Record<TowerKind, number> = { sip: 0.24, kanon: 0.13, mraz: 0.18, blesk: 1 };
 export interface Enemy { id: number; kind: EnemyKind; d: number; hp: number; maxHp: number; slow: number }
 export type ObranaEvent =
   | { type: 'strela'; kind: TowerKind; from: [number, number]; to: [number, number][] }
+  | { type: 'dopad'; kind: TowerKind; at: [number, number]; hits: number }
   | { type: 'zabit'; at: [number, number]; bounty: number; kind: EnemyKind }
   | { type: 'unik'; kind: EnemyKind }
   | { type: 'vlnaKonec'; wave: number; bonus: number }
@@ -56,6 +65,7 @@ export interface ObranaState {
   queue: { kind: EnemyKind; at: number }[];
   enemies: Enemy[];
   towers: Tower[];
+  shots: Shot[];
   tick: number;
   waveTick: number;
   over: null | 'vyhra' | 'prohra';
@@ -124,7 +134,7 @@ export function createObrana(mapIndex: number) {
   const blocked = pathCells(map.path);
   const { total } = pathInfo(map.path);
   const hpMult = (wave: number): number => (1 + 0.3 * (wave - 1)) * (1 + mapIndex * 0.12);
-  const state: ObranaState = { map: mapIndex, gold: 160, lives: START_LIVES, wave: 0, waveActive: false, queue: [], enemies: [], towers: [], tick: 0, waveTick: 0, over: null, nextId: 1 };
+  const state: ObranaState = { map: mapIndex, gold: 160, lives: START_LIVES, wave: 0, waveActive: false, queue: [], enemies: [], towers: [], shots: [], tick: 0, waveTick: 0, over: null, nextId: 1 };
 
   const towerAt = (x: number, y: number): Tower | undefined => state.towers.find((t) => t.x === x && t.y === y);
   const canBuild = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < GW && y < GH && !blocked.has(y * GW + x) && !towerAt(x, y);
@@ -141,7 +151,7 @@ export function createObrana(mapIndex: number) {
       const cost = TOWERS[kind].cost;
       if (state.over || !canBuild(x, y) || state.gold < cost) return false;
       state.gold -= cost;
-      state.towers.push({ x, y, kind, level: 1, cd: 0, spent: cost });
+      state.towers.push({ x, y, kind, level: 1, cd: 0, spent: cost, mode: 'prvni', aim: -Math.PI / 2 });
       return true;
     },
     upgrade(x: number, y: number): boolean {
@@ -149,6 +159,13 @@ export function createObrana(mapIndex: number) {
       if (!t || t.level >= 3 || state.gold < upgradeCost(t)) return false;
       const c = upgradeCost(t);
       state.gold -= c; t.spent += c; t.level++;
+      return true;
+    },
+    /** Přepne věži způsob výběru cíle na další. */
+    cycleMode(x: number, y: number): boolean {
+      const t = towerAt(x, y);
+      if (!t) return false;
+      t.mode = TARGET_MODES[(TARGET_MODES.indexOf(t.mode) + 1) % TARGET_MODES.length]!;
       return true;
     },
     sell(x: number, y: number): boolean {
@@ -194,12 +211,28 @@ export function createObrana(mapIndex: number) {
         const cx = t.x + 0.5, cy = t.y + 0.5;
         const inRange = state.enemies.filter((e) => { const p = pos.get(e.id)!; return Math.hypot(p[0] - cx, p[1] - cy) <= s.range; });
         if (!inRange.length) continue;
-        // Cíl: nejdál na cestě.
-        const target = inRange.reduce((a, b) => (b.d > a.d ? b : a));
+        const rank = (e: Enemy): number => {
+          if (t.mode === 'posledni') return -e.d;
+          if (t.mode === 'nejsilnejsi') return e.hp * 1000 + e.d;
+          if (t.mode === 'nejblizsi') { const p = pos.get(e.id)!; return -Math.hypot(p[0] - cx, p[1] - cy); }
+          return e.d;
+        };
+        const target = inRange.reduce((a, b) => (rank(b) > rank(a) ? b : a));
         const tp = pos.get(target.id)!;
         const base = TOWERS[t.kind];
+        if (t.kind !== 'blesk') {
+          // Kde cíl bude, až k němu střela doletí.
+          let aim = tp;
+          const pace = ENEMIES[target.kind].speed * (target.slow > 0 ? 0.5 : 1);
+          for (let k = 0; k < 3; k++) aim = pointAt(map.path, Math.min(total, target.d + pace * (Math.hypot(aim[0] - cx, aim[1] - cy) / SHOT_SPEED[t.kind])));
+          state.shots.push({ id: state.nextId++, kind: t.kind, x: cx, y: cy, fromX: cx, fromY: cy, toX: aim[0], toY: aim[1], target: target.id, damage: s.damage });
+          t.aim = Math.atan2(aim[1] - cy, aim[0] - cx);
+          t.cd = s.cooldown;
+          ev.push({ type: 'strela', kind: t.kind, from: [cx, cy], to: [aim] });
+          continue;
+        }
+        t.aim = Math.atan2(tp[1] - cy, tp[0] - cx);
         const hits: Enemy[] = [target];
-        if (base.splash) for (const e of state.enemies) { if (e !== target) { const p = pos.get(e.id)!; if (Math.hypot(p[0] - tp[0], p[1] - tp[1]) <= base.splash) hits.push(e); } }
         if (base.chain) {
           let last = tp;
           for (let k = 0; k < base.chain; k++) {
@@ -209,10 +242,26 @@ export function createObrana(mapIndex: number) {
             last = next.p;
           }
         }
-        for (const e of hits) { damage(e, s.damage); if (base.slow) e.slow = base.slow; }
+        for (const e of hits) damage(e, s.damage);
         t.cd = s.cooldown;
         ev.push({ type: 'strela', kind: t.kind, from: [cx, cy], to: hits.map((e) => pos.get(e.id)!) });
       }
+      state.shots = state.shots.filter((shot) => {
+        const base = TOWERS[shot.kind];
+        const chased = pos.get(shot.target);
+        if (chased && !base.splash) { shot.toX = chased[0]; shot.toY = chased[1]; }
+        const dx = shot.toX - shot.x, dy = shot.toY - shot.y, d = Math.hypot(dx, dy);
+        const v = SHOT_SPEED[shot.kind];
+        if (d > v) { shot.x += (dx / d) * v; shot.y += (dy / d) * v; return true; }
+        // Dopad: když cíl mezitím padl, vezme to nejbližšího kolem místa dopadu.
+        const near = state.enemies.map((e) => { const p = pos.get(e.id)!; return { e, r: Math.hypot(p[0] - shot.toX, p[1] - shot.toY) }; }).filter((o) => o.e.hp > 0).sort((a, b) => a.r - b.r);
+        const hits = base.splash
+          ? near.filter((o) => o.r <= base.splash!)
+          : near.filter((o) => o.e.id === shot.target || o.r <= 0.7).sort((a, b) => Number(b.e.id === shot.target) - Number(a.e.id === shot.target)).slice(0, 1);
+        for (const { e } of hits) { damage(e, shot.damage); if (base.slow) e.slow = base.slow; }
+        ev.push({ type: 'dopad', kind: shot.kind, at: [shot.toX, shot.toY], hits: hits.length });
+        return false;
+      });
       const dead = state.enemies.filter((e) => e.hp <= 0);
       for (const e of dead) {
         const bounty = ENEMIES[e.kind].bounty;
@@ -222,6 +271,8 @@ export function createObrana(mapIndex: number) {
       state.enemies = state.enemies.filter((e) => e.hp > 0);
       if (!state.queue.length && !state.enemies.length) {
         state.waveActive = false;
+        for (const shot of state.shots) ev.push({ type: 'dopad', kind: shot.kind, at: [shot.x, shot.y], hits: 0 });
+        state.shots = [];
         const bonus = 20 + state.wave * 5;
         state.gold += bonus;
         ev.push({ type: 'vlnaKonec', wave: state.wave, bonus });

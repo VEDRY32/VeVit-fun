@@ -28,6 +28,12 @@ function enemyInFront(game: BitkaGame) {
   return enemy;
 }
 
+/** Úder má náběh, zásah přijde až po pár krocích. */
+function strike(game: BitkaGame, mask: number): void {
+  game.step(mask);
+  run(game, 0, 5);
+}
+
 describe('Pouliční bitka', () => {
   it('začíná první vlnou a plným zdravím', () => {
     const game = createPoulicniBitka('start');
@@ -61,12 +67,13 @@ describe('Pouliční bitka', () => {
 
   it('pěst i kop mají úder a kop delší dosah', () => {
     const punch = createPoulicniBitka('pest');
-    punch.step(BIT.a);
+    strike(punch, BIT.a);
     const punchBox = punch.attackBox(punch.state.player)!;
     expect(punchBox).not.toBeNull();
 
     const kick = createPoulicniBitka('kop');
-    kick.step(BIT.b);
+    strike(kick, BIT.b);
+    kick.step(0);
     const kickBox = kick.attackBox(kick.state.player)!;
     expect(kickBox.w).toBeGreaterThan(punchBox.w);
   });
@@ -76,13 +83,13 @@ describe('Pouliční bitka', () => {
     const enemy = enemyInFront(daleko);
     enemy.y = daleko.state.player.y + DEPTH_TOLERANCE + 20;
     const health = enemy.health;
-    daleko.step(BIT.a);
+    strike(daleko, BIT.a);
     expect(enemy.health).toBe(health);
 
     const blizko = createPoulicniBitka('hloubka2');
     const enemy2 = enemyInFront(blizko);
     const health2 = enemy2.health;
-    blizko.step(BIT.a);
+    strike(blizko, BIT.a);
     expect(enemy2.health).toBeLessThan(health2);
   });
 
@@ -91,7 +98,7 @@ describe('Pouliční bitka', () => {
     const enemy = enemyInFront(game);
     enemy.health = 1;
     const score = game.state.score;
-    game.step(BIT.a);
+    strike(game, BIT.a);
     expect(game.state.enemies).not.toContain(enemy);
     expect(game.state.score).toBeGreaterThan(score);
   });
@@ -100,11 +107,14 @@ describe('Pouliční bitka', () => {
     const game = createPoulicniBitka('kombo');
     const enemy = enemyInFront(game);
     enemy.health = 50;
-    game.step(BIT.a);
+    strike(game, BIT.a);
     expect(game.state.combo).toBeGreaterThan(0);
 
     // Rána od nepřítele kombo shodí.
     game.state.player.hurtTicks = 0;
+    enemy.x = game.state.player.x + FIGHTER_W + 4;
+    enemy.facing = -1;
+    enemy.struck = [];
     enemy.attackTicks = 6;
     game.step(0);
     expect(game.state.combo).toBe(0);
@@ -141,5 +151,46 @@ describe('Pouliční bitka', () => {
     enemy.attackTicks = 8;
     game.step(0);
     expect(game.state.player.health).toBe(health - 1);
+  });
+
+  it('jeden úder zraní soupeře jen jednou', () => {
+    const game = createPoulicniBitka('jednou');
+    const enemy = enemyInFront(game);
+    enemy.health = 50;
+    game.step(BIT.b);
+    run(game, 0, 6);
+    const after = enemy.health;
+    expect(after).toBeLessThan(50);
+    enemy.hurtTicks = 0;
+    enemy.downTicks = 0;
+    enemy.x = game.state.player.x + FIGHTER_W + 4;
+    run(game, 0, 3);
+    expect(enemy.health).toBe(after);
+  });
+
+  it('kop srazí rváče k zemi a ležícího nejde zasáhnout', () => {
+    const game = createPoulicniBitka('kop-k-zemi');
+    const enemy = enemyInFront(game);
+    enemy.kind = 'rvac';
+    enemy.health = 20;
+    game.step(BIT.b);
+    run(game, 0, 7);
+    expect(enemy.downTicks).toBeGreaterThan(0);
+    const after = enemy.health;
+    enemy.x = game.state.player.x + FIGHTER_W + 4;
+    run(game, BIT.a, 25);
+    expect(enemy.health).toBe(after);
+  });
+
+  it('zblízka útočí nejvýš dva nepřátelé najednou', () => {
+    const game = createPoulicniBitka('dva');
+    let most = 0;
+    for (let i = 0; i < 2500; i++) {
+      game.state.player.health = 10;
+      game.step(0);
+      most = Math.max(most, game.state.enemies.filter((e) => e.attackTicks > 0).length);
+    }
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThanOrEqual(2);
   });
 });

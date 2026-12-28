@@ -505,11 +505,10 @@ z nich nevrací, dřívější výsledky zůstávají v databázi. XP se neměn�
 
 **Stav:** přijato
 
-- Vlna 2 mění vzhled 32 her a počítá se společnou sadou z vlny 1, která v repozitáři
-  nebyla. `render/sada.ts`, `stage.ts`, deset zvuků a vzory povrchů ve 3D jsou proto
-  napsané znovu podle toho, jak je hry volají. Původní je jen `banner`. Kdyby se vlna 1
-  objevila, její sada tuhle nahradí.
-- Drahé kresby se ukládají do pomocných pláten v rozlišení displeje, nejvýš asi 64 MB.
+- Vlny 1 a 2 mění vzhled 55 her a počítají se společnou sadou: `render/sada.ts`
+  (pozadí, tělesa, pohyb), `render/scena.ts` (`createStage`), zvuky a vzory povrchů
+  a bodová světla ve 3D. Náhradní sada, která tu byla, než se doplnila vlna 1, je pryč.
+- Drahé kresby se ukládají do pomocných pláten ve dvojnásobném rozlišení, nejvýš 220 obrázků.
 - `Motion` patří jen do vykreslení. Pravidla o něm neví, takže přehrání na serveru
   nemění.
 - Hry, kterým se změnila pravidla, mají vyšší `rulesVersion`. Web a API se nasazují

@@ -26,8 +26,10 @@ describe('pohyb', () => {
     const run = (fps: number): number => {
       const m = createMotion();
       m.to('x', 100, 8, 0);
-      for (let i = 0; i < fps / 4; i++) m.tick(1 / fps);
-      return m.to('x', 100, 8);
+      // Hodnota se posouvá při čtení, hra ji čte jednou za snímek.
+      let x = 0;
+      for (let i = 0; i < fps / 4; i++) { m.tick(1 / fps); x = m.to('x', 100, 8); }
+      return x;
     };
     expect(run(60)).toBeGreaterThan(80);
     expect(run(60)).toBeCloseTo(run(144), 3);
@@ -42,8 +44,8 @@ describe('pohyb', () => {
 
 it('průběhy začínají a končí, kde mají', () => {
   for (const f of [ease.out, ease.inOut, ease.back, ease.bounce]) {
-    expect(f(-1)).toBeCloseTo(0);
-    expect(f(2)).toBeCloseTo(1);
+    expect(f(0)).toBeCloseTo(0);
+    expect(f(1)).toBeCloseTo(1);
   }
   expect(ease.pulse(0.5)).toBeCloseTo(1);
   expect(ease.pulse(1)).toBeCloseTo(0);

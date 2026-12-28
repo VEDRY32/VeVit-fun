@@ -324,6 +324,10 @@ Zbývá: nasadit podle „Nasazení oprav z 28. 12. 2026“ v `docs/NASAZENI-VER
 Známý limit: u her, které vyhodnocuje klient, server neověřuje, jestli není čas
 nebo počet tahů podezřele nízký.
 
+### Vlna 1: vylepšení 23 her (29. 12. 2026)
+
+- Nová grafika, fyzika a animace arkád a akčních her, společná sada z D-030.
+
 ### Vlna 2: vzhled 32 her (28. 12. 2026)
 
 - Nové kreslení, pohyb a zvuky 32 her, Kolik jich je kreslí obrázky na serveru (D-030).

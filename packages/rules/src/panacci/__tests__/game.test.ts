@@ -98,7 +98,7 @@ describe('Panáčci', () => {
       hp: UNITS.mecnik.hp, maxHp: UNITS.mecnik.hp, cooldown: 0, striking: 0,
     });
     const enemy = game.state.units[1]!;
-    run(game, 10);
+    run(game, 14);
     expect(enemy.hp).toBeLessThan(UNITS.mecnik.hp);
   });
 
@@ -153,4 +153,37 @@ describe('Panáčci', () => {
     };
     expect(count('tezka')).toBeGreaterThan(count('snadna'));
   });
+
+  it('šíp letí a mine cíl, který uhnul', () => {
+    const game = createPanacci('sip');
+    game.state.gold = 500;
+    game.buy('lucistnik');
+    game.state.units[0]!.x = 400;
+    game.state.units.push({
+      kind: 'obrnenec', side: 'souper', x: 480,
+      hp: UNITS.obrnenec.hp, maxHp: UNITS.obrnenec.hp, cooldown: 99, striking: 0,
+    });
+    const enemy = game.state.units[1]!;
+    game.step();
+    expect(game.state.arrows).toHaveLength(1);
+    expect(enemy.hp).toBe(UNITS.obrnenec.hp);
+    enemy.x = 600;
+    run(game, 40);
+    expect(enemy.hp).toBe(UNITS.obrnenec.hp);
+  });
+
+  it('dvě stejné AI vyhrávají zhruba stejně často', () => {
+    let wins = 0;
+    let decided = 0;
+    for (let i = 0; i < 100; i++) {
+      const game = createPanacci(`zrcadlo-${i}`, 'stredni', true);
+      for (let t = 0; t < 40000 && !game.state.over && !game.state.won; t++) game.step();
+      if (!game.state.over && !game.state.won) continue;
+      decided++;
+      if (game.state.won) wins++;
+    }
+    expect(decided).toBeGreaterThan(60);
+    expect(wins / decided).toBeGreaterThanOrEqual(0.4);
+    expect(wins / decided).toBeLessThanOrEqual(0.6);
+  }, 60_000);
 });

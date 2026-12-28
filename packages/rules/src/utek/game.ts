@@ -11,7 +11,7 @@
 import { createRng, type Rng } from '@vevit-games/engine/core';
 import { BIT, justPressed } from '../input-bits.js';
 
-export const UTEK_RULES_VERSION = 2;
+export const UTEK_RULES_VERSION = 3;
 
 export const LANES = 3;
 export const WORLD_W = 720;
@@ -32,6 +32,8 @@ export interface Obstacle {
   w: number;
   /** Překážka, kterou hráč mine bez nárazu, přidá bod. */
   passed: boolean;
+  /** Hráč do ní vrazil. */
+  hit?: boolean;
 }
 
 export interface Pickup {
@@ -55,6 +57,10 @@ export interface UtekState {
   chase: number;
   /** Krátká nezranitelnost po nárazu. */
   hitTicks: number;
+  /** Skok stisknutý těsně před dopadem se provede po dopadu. */
+  jumpBuffer: number;
+  /** Překážky minuté po sobě bez nárazu; každá desítka přidá násobek, nejvýš ×4. */
+  streak: number;
   /** Body za minuté překážky a sebrané předměty; ke skóre se přičítají ke vzdálenosti. */
   bonus: number;
   score: number;
@@ -83,6 +89,10 @@ const HIT_TICKS = 45;
 const LANE_SPEED = 9;
 const HOP_VELOCITY = -8.6;
 const HOP_GRAVITY = 0.62;
+const JUMP_BUFFER_TICKS = 7;
+
+/** Násobek bodů za sérii bez nárazu. */
+export const streakFactor = (streak: number): number => Math.min(4, 1 + Math.floor(streak / 10));
 
 export function createUtek(seed: string): UtekGame {
   const rng: Rng = createRng(seed);
@@ -98,6 +108,8 @@ export function createUtek(seed: string): UtekGame {
     pickups: [],
     chase: 0.25,
     hitTicks: 0,
+    jumpBuffer: 0,
+    streak: 0,
     bonus: 0,
     score: 0,
     tick: 0,
@@ -173,7 +185,12 @@ export function createUtek(seed: string): UtekGame {
       if (justPressed(mask, previous, BIT.up) && state.lane > 0) state.lane--;
       if (justPressed(mask, previous, BIT.down) && state.lane < LANES - 1) state.lane++;
       const jump = justPressed(mask, previous, BIT.a) || justPressed(mask, previous, BIT.pointer);
-      if (jump && state.hop === 0) state.hopVelocity = HOP_VELOCITY;
+      if (jump) state.jumpBuffer = JUMP_BUFFER_TICKS;
+      else if (state.jumpBuffer > 0) state.jumpBuffer--;
+      if (state.jumpBuffer > 0 && state.hop === 0) {
+        state.hopVelocity = HOP_VELOCITY;
+        state.jumpBuffer = 0;
+      }
 
       // --- Pohyb ---
       const targetY = LANE_Y[state.lane]!;
@@ -204,10 +221,15 @@ export function createUtek(seed: string): UtekGame {
         if (obstacle.passed) continue;
         if (obstacle.x + obstacle.w < RUNNER_X) {
           obstacle.passed = true;
-          state.bonus += 25;
+          if (!obstacle.hit) {
+            state.streak++;
+            state.bonus += 25 * streakFactor(state.streak);
+          }
           continue;
         }
         if (state.hitTicks === 0 && hits(obstacle)) {
+          obstacle.hit = true;
+          state.streak = 0;
           state.hitTicks = HIT_TICKS;
           state.chase = Math.min(1, state.chase + CHASE_ON_HIT);
           // Náraz sebere tempo; zrychlovat se musí znovu.

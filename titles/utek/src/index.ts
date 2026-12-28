@@ -1,15 +1,16 @@
 /** Útěk — běh třemi pruhy se stínem v zádech. */
 
 import {
-  paleta, herniPaleta,
-  createLoop, createSurface, createReplayRecorder, roundRect, centerText, withAlpha,
+  herniPaleta,
+  createLoop, createSurface, createStage, between, createReplayRecorder, withAlpha,
   type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
-  createUtek, WORLD_W, WORLD_H, LANE_Y, RUNNER_X, RUNNER_W, RUNNER_H,
-  type UtekGame, type Obstacle,
+  createUtek, streakFactor, WORLD_W, WORLD_H, LANE_Y, RUNNER_X, RUNNER_H,
+  type UtekGame,
 } from '@vevit-games/rules/utek';
 import { manifest } from './manifest.js';
+import { drawChaser, drawObstacle, drawPickup, drawRunner, drawStreet } from './render.js';
 
 export { manifest };
 
@@ -35,135 +36,29 @@ export const touchHints = [
   { action: 'pointer', keys: 'šipky', label: 'změna pruhu' },
 ];
 
-function drawObstacle(ctx: CanvasRenderingContext2D, obstacle: Obstacle, y: number): void {
-  const { x, w, kind } = obstacle;
-  if (kind === 'dira') {
-    // Díra v podlaze: tmavý pruh s roztřepenými okraji.
-    ctx.fillStyle = paleta.noc;
-    roundRect(ctx, x, y - 10, w, 22, 6);
-    ctx.fill();
-    ctx.strokeStyle = withAlpha(herniPaleta.kamen, 0.8);
-    ctx.lineWidth = 2;
-    roundRect(ctx, x, y - 10, w, 22, 6);
-    ctx.stroke();
-    return;
-  }
-  if (kind === 'zavora') {
-    ctx.fillStyle = herniPaleta.cervena;
-    roundRect(ctx, x, y - 34, w, 44, 4);
-    ctx.fill();
-    ctx.fillStyle = withAlpha('#ffffff', 0.25);
-    for (let i = 0; i < 3; i++) ctx.fillRect(x, y - 30 + i * 14, w, 5);
-    return;
-  }
-  ctx.fillStyle = herniPaleta.hneda;
-  roundRect(ctx, x, y - 26, w, 32, 4);
-  ctx.fill();
-  ctx.strokeStyle = withAlpha(paleta.noc, 0.5);
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x, y - 26);
-  ctx.lineTo(x + w, y + 6);
-  ctx.moveTo(x + w, y - 26);
-  ctx.lineTo(x, y + 6);
-  ctx.stroke();
-}
-
-function drawRunner(
-  ctx: CanvasRenderingContext2D,
-  x: number, y: number, phase: number, color: string, hurt: boolean,
-): void {
-  ctx.save();
-  ctx.globalAlpha = hurt && Math.floor(phase / 4) % 2 === 0 ? 0.35 : 1;
-
-  ctx.fillStyle = color;
-  roundRect(ctx, x, y + 8, RUNNER_W, RUNNER_H - 8, 6);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(x + RUNNER_W / 2, y + 7, 8, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Nohy v běhu a vlasy, které se táhnou dozadu.
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  const swing = Math.sin(phase * 0.4) * 7;
-  ctx.beginPath();
-  ctx.moveTo(x + 7, y + RUNNER_H - 2);
-  ctx.lineTo(x + 7 - swing, y + RUNNER_H + 6);
-  ctx.moveTo(x + RUNNER_W - 7, y + RUNNER_H - 2);
-  ctx.lineTo(x + RUNNER_W - 7 + swing, y + RUNNER_H + 6);
-  ctx.stroke();
-
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(x + 3, y + 4);
-  ctx.quadraticCurveTo(x - 9, y + 1, x - 14, y + 8);
-  ctx.stroke();
-
-  ctx.fillStyle = paleta.noc;
-  ctx.beginPath();
-  ctx.arc(x + RUNNER_W / 2 + 3, y + 6, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-/** Stín pronásledovatele: tmavá vlna, která se tlačí zleva. */
-function drawChaser(ctx: CanvasRenderingContext2D, chase: number, phase: number): void {
-  const edge = chase * (RUNNER_X + 60);
-  const gradient = ctx.createLinearGradient(0, 0, edge, 0);
-  gradient.addColorStop(0, withAlpha(herniPaleta.fialova, 0.55));
-  gradient.addColorStop(1, withAlpha(paleta.noc, 0));
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, edge, WORLD_H);
-
-  ctx.strokeStyle = withAlpha(herniPaleta.fialova, 0.8);
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  for (let y = 0; y <= WORLD_H; y += 10) {
-    const wave = Math.sin(y * 0.05 + phase * 0.08) * 9;
-    if (y === 0) ctx.moveTo(edge + wave, y);
-    else ctx.lineTo(edge + wave, y);
-  }
-  ctx.stroke();
-}
-
-function drawLanes(ctx: CanvasRenderingContext2D, offset: number, color: string): void {
-  ctx.strokeStyle = withAlpha(color, 0.16);
-  ctx.lineWidth = 2;
-  for (const y of LANE_Y) {
-    ctx.beginPath();
-    ctx.moveTo(0, y + 12);
-    ctx.lineTo(WORLD_W, y + 12);
-    ctx.stroke();
-  }
-
-  // Ubíhající dlažba dává rychlosti měřítko.
-  ctx.fillStyle = withAlpha(color, 0.1);
-  const step = 60;
-  for (let x = -(offset % step); x < WORLD_W; x += step) {
-    for (const y of LANE_Y) ctx.fillRect(x, y + 8, 26, 3);
-  }
-}
-
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
-  const { width, height } = canvas;
-  c.fillStyle = paleta.noc;
-  c.fillRect(0, 0, width, height);
-
-  const scale = Math.min(width / WORLD_W, height / WORLD_H);
+  const scale = Math.max(canvas.width / WORLD_W, canvas.height / WORLD_H);
   c.save();
-  c.translate((width - WORLD_W * scale) / 2, (height - WORLD_H * scale) / 2);
   c.scale(scale, scale);
-
-  drawLanes(c, t * 220, paleta.textTlumeny);
-  const lane = Math.floor(t) % 3;
-  drawObstacle(c, { kind: 'bedna', lane: 0, x: 420, w: 36, passed: false }, LANE_Y[0]!);
-  drawObstacle(c, { kind: 'zavora', lane: 2, x: 560, w: 24, passed: false }, LANE_Y[2]!);
-  drawRunner(c, RUNNER_X, LANE_Y[lane]! - RUNNER_H / 2, t * 60, herniPaleta.oranzova, false);
-  drawChaser(c, 0.3 + Math.sin(t) * 0.08, t * 60);
+  const distance = t * 300;
+  drawStreet(c, distance, t);
+  // Vlny překážek jedou dokola a běžec volí volný pruh.
+  const gap = 460;
+  const wave = Math.floor((distance + 260) / gap);
+  const free = (n: number): number => [1, 0, 2, 1, 2, 0][((n % 6) + 6) % 6]!;
+  const part = ((distance + 260) % gap) / gap;
+  const turn = Math.min(1, part / 0.22);
+  const y = LANE_Y[free(wave - 1)]! + (LANE_Y[free(wave)]! - LANE_Y[free(wave - 1)]!) * turn;
+  for (let lane = 0; lane < 3; lane++) {
+    for (let n = wave - 1; n <= wave + 2; n++) {
+      const x = 150 + n * gap - distance + 150;
+      if (lane !== free(n)) drawObstacle(c, { kind: (['bedna', 'zavora', 'dira'] as const)[(n + lane) % 3 < 0 ? 0 : (n + lane) % 3]!, x, w: [36, 24, 70][(((n + lane) % 3) + 3) % 3]! }, LANE_Y[lane]!, t);
+    }
+    if (Math.abs(y - LANE_Y[lane]!) < 40 && (lane === 2 || y <= LANE_Y[lane]! + 1)) { drawRunner(c, RUNNER_X, y - RUNNER_H / 2, 0, t * 60, herniPaleta.oranzova, false); break; }
+  }
+  drawChaser(c, 0.42 + Math.sin(t) * 0.06, t);
   c.restore();
 }
 
@@ -198,76 +93,95 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     });
   };
 
-  const draw = (): void => {
-    const c = surface.ctx;
+  const stage = createStage(ctx, WORLD_W, WORLD_H);
+  let before = { y: game.state.y, hop: 0, chase: game.state.chase };
+
+  const draw = (c: CanvasRenderingContext2D, alpha: number): void => {
     const s = game.state;
-    c.fillStyle = ctx.theme.background;
-    c.fillRect(0, 0, WORLD_W, WORLD_H);
+    // Svět mezi kroky dojíždí o zlomek své rychlosti.
+    const back = game.state.over ? 0 : s.speed * (1 - alpha);
+    const time = stage.time;
+    drawStreet(c, s.distance - back, ctx.theme.reducedMotion ? 0 : time);
 
-    drawLanes(c, s.distance, ctx.theme.textMuted);
-
-    for (const obstacle of s.obstacles) {
-      drawObstacle(c, obstacle, LANE_Y[obstacle.lane]!);
+    const y = between(before.y, s.y, alpha);
+    const hop = between(before.hop, s.hop, alpha);
+    const runnerLane = LANE_Y.reduce((best, ly, i) => (Math.abs(ly - y) < Math.abs(LANE_Y[best]! - y) ? i : best), 0);
+    // Odzadu dopředu, aby bližší pruh překrýval vzdálenější.
+    for (let lane = 0; lane < LANE_Y.length; lane++) {
+      for (const o of s.obstacles) if (o.lane === lane && !(o.hit && o.kind !== 'dira')) drawObstacle(c, { kind: o.kind, x: o.x + back, w: o.w }, LANE_Y[lane]!, time);
+      for (const p of s.pickups) if (p.lane === lane && !p.taken) drawPickup(c, p.x + back, LANE_Y[lane]!, time);
+      if (lane === runnerLane) drawRunner(c, RUNNER_X, y - RUNNER_H / 2, hop, s.tick * (0.7 + s.speed * 0.06), ctx.theme.accent, s.hitTicks > 0);
     }
+    stage.particles.render(c, alpha);
+    drawChaser(c, stage.motion.to('honba', s.chase, 6), time);
 
-    for (const pickup of s.pickups) {
-      if (pickup.taken) continue;
-      c.fillStyle = herniPaleta.zluta;
-      c.beginPath();
-      c.arc(pickup.x, LANE_Y[pickup.lane]! - 6, 9, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = paleta.noc;
-      c.beginPath();
-      c.arc(pickup.x, LANE_Y[pickup.lane]! - 6, 3.5, 0, Math.PI * 2);
-      c.fill();
-    }
-
-    const r = game.runnerRect();
-    drawRunner(c, r.x, r.y, s.tick, ctx.theme.accent, s.hitTicks > 0);
-    drawChaser(c, s.chase, s.tick);
-
-    // HUD: skóre a pruh, jak blízko je pronásledovatel.
-    c.font = '600 22px system-ui, sans-serif';
-    c.textAlign = 'right';
     c.textBaseline = 'top';
-    c.fillStyle = ctx.theme.text;
-    c.fillText(String(s.score), WORLD_W - 16, 14);
+    c.textAlign = 'right';
+    c.font = '800 24px Inter, system-ui, sans-serif';
+    c.fillStyle = '#ffffff';
+    c.fillText(String(s.score), WORLD_W - 16, 12);
+    const factor = streakFactor(s.streak);
+    c.font = '700 13px Inter, system-ui, sans-serif';
+    c.fillStyle = factor > 1 ? herniPaleta.zluta : withAlpha('#ffffff', 0.7);
+    c.fillText(factor > 1 ? `Série ${s.streak} · body ×${factor}` : `Série ${s.streak}`, WORLD_W - 16, 40);
 
-    c.fillStyle = withAlpha(ctx.theme.text, 0.12);
-    roundRect(c, 16, 16, 180, 8, 4);
-    c.fill();
-    c.fillStyle = s.chase > 0.7 ? herniPaleta.cervena : herniPaleta.fialova;
-    roundRect(c, 16, 16, Math.max(4, 180 * s.chase), 8, 4);
-    c.fill();
-    c.font = '500 12px system-ui, sans-serif';
+    const danger = s.chase > 0.7;
+    c.fillStyle = 'rgba(0,0,0,0.45)';
+    c.beginPath(); c.roundRect(14, 14, 188, 12, 6); c.fill();
+    c.fillStyle = danger && Math.sin(time * 12) > 0 ? '#ffffff' : danger ? herniPaleta.cervena : herniPaleta.fialova;
+    c.beginPath(); c.roundRect(16, 16, Math.max(8, 184 * Math.min(1, stage.motion.to('honba', s.chase, 6))), 8, 4); c.fill();
+    c.font = '600 12px Inter, system-ui, sans-serif';
     c.textAlign = 'left';
-    c.fillStyle = ctx.theme.textMuted;
-    c.fillText('Pronásledovatel', 16, 30);
+    c.fillStyle = withAlpha('#ffffff', 0.8);
+    c.fillText(danger ? 'Stín tě dohání!' : 'Stín za tebou', 16, 31);
   };
 
   const loop = createLoop(
     {
       update() {
+        stage.step();
         if (finished) return;
         input.sample();
         const mask = input.snapshot();
         recorder.record(mask);
+        const { state } = game;
+        before = { y: state.y, hop: state.hop, chase: state.chase };
+        const factor = streakFactor(state.streak);
+        const taken = state.pickups.filter((p) => !p.taken);
         game.step(mask);
 
-        if (game.state.hitTicks > lastHit) ctx.audio.play('hit');
+        const foot = state.y + RUNNER_H / 2;
+        if (before.hop === 0 && state.hop > 0) ctx.audio.play('jump');
+        if (before.hop > 0 && state.hop === 0) {
+          ctx.audio.play('land');
+          stage.particles.emit({ x: RUNNER_X + 13, y: foot, count: 9, color: '#B8B2D6', speed: 1.6, life: 20, size: 6, gravity: -0.01, shape: 'kruh' });
+        } else if (state.hop === 0 && state.tick % 7 === 0) {
+          stage.particles.emit({ x: RUNNER_X + 2, y: foot, count: 1, color: '#8E88B0', speed: 0.8, life: 18, size: 5, gravity: -0.02, shape: 'kruh' });
+        }
+        for (const p of taken) if (p.taken) {
+          ctx.audio.play('coin');
+          stage.juice.float(RUNNER_X + 14, foot - 60, '+150', herniPaleta.zluta, 20);
+          stage.particles.emit({ x: p.x, y: LANE_Y[p.lane]! - 8, count: 14, color: herniPaleta.zluta, speed: 2.6, life: 26, size: 5, gravity: 0, shape: 'jiskra', glow: true });
+        }
+        if (streakFactor(state.streak) > factor) { ctx.audio.play('levelUp'); stage.juice.float(RUNNER_X + 60, foot - 80, `Série ×${streakFactor(state.streak)}`, herniPaleta.zelena, 24); }
+        if (state.hitTicks > lastHit) {
+          ctx.audio.play('explode');
+          stage.juice.shake(9, 0.35);
+          stage.juice.freeze(0.06);
+          for (const o of state.obstacles) if (o.hit && Math.abs(o.x - RUNNER_X) < 60 && o.kind !== 'dira') {
+            stage.particles.emit({ x: o.x + o.w / 2, y: LANE_Y[o.lane]! - 8, count: 22, color: o.kind === 'bedna' ? '#B97A41' : herniPaleta.cervena, speed: 4, life: 40, size: 9, gravity: 0.2, shape: 'ulomek' });
+          }
+        }
         lastHit = game.state.hitTicks;
 
         if (game.state.score !== lastScore) {
-          if (game.state.score - lastScore >= 100) ctx.audio.play('pickup');
           lastScore = game.state.score;
           ctx.emit({ type: 'score', value: lastScore });
         }
         if (game.state.over) finish();
       },
-      render() {
-        surface.begin();
-        draw();
-      },
+      frozen: stage.juice.frozen,
+      render(alpha, dt) { stage.frame(surface, dt, (c) => draw(c, alpha)); },
     },
     { onAutoPause: () => ctx.emit({ type: 'paused' }) },
   );
@@ -286,6 +200,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
+export const hintAnchor = 'vpravo-dole' as const;
+
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints,
-};
+  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints, hintAnchor };
