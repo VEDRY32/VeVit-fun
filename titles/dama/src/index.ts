@@ -21,6 +21,10 @@ export const controlHints = [
   { action: 'pointer', label: 'Braní je povinné', keys: '' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na kámen a pak na cílové pole' },
+];
+
 function drawBoard(c: CanvasRenderingContext2D, s: DamaState, selected: number, targets: DamaMove[], movable: number[], last: DamaMove | null, accent: string): void {
   for (let i = 0; i < 64; i++) {
     const x = BX + (i % 8) * CELL, y = BY + Math.floor(i / 8) * CELL;
@@ -140,4 +144,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

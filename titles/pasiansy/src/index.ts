@@ -8,7 +8,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, centerText, withAlpha, easing,
-  type GameContext, type GameInstance, type GameModule,
+  type GameContext, type GameInstance, type GameModule, type TouchControls,
 } from '@vevit-games/engine';
 import { createPasiansy, type Variant, type Card } from '@vevit-games/rules/pasiansy';
 import { manifest } from './manifest.js';
@@ -37,6 +37,20 @@ export const controlHints = [
   { action: 'b', label: 'Krok zpět', keys: 'Z' },
   { action: 'x', label: 'Nápověda', keys: 'H' },
   { action: 'a', label: 'Dokončit, co jde', keys: 'mezerník' },
+];
+
+export const touchControls: TouchControls = {
+  left: [
+    { action: 'b', label: 'Zpět', icon: '↶' },
+  ],
+  right: [
+    { action: 'x', label: 'Nápověda', icon: '?' },
+    { action: 'a', label: 'Dokončit', icon: '✓' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni nebo táhni', label: 'přesun karty' },
 ];
 
 export const keymap = {
@@ -447,5 +461,5 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 export const hintAnchor = 'vpravo-dole' as const;
 
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, controlHints, hintAnchor,
+  manifest, mount, renderAttract, keymap, controlHints, hintAnchor, touchControls, touchHints,
 };

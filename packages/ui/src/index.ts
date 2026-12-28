@@ -5,4 +5,4 @@ export * from './components/PauseOverlay.js';
 export * from './components/ResultScreen.js';
 export * from './components/Leaderboard.js';
 export * from './components/ControlsHint.js';
-export * from './components/TouchOverlay.js';
+export * from './components/TouchDeck.js';

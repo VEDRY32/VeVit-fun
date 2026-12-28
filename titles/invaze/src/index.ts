@@ -9,7 +9,7 @@ import {
   paleta, herniPaleta,
   createLoop, createSurface, createParticles, createRng,
   roundRect, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createInvaze, FIELD_W, FIELD_H, PLAYER_Y, PLAYER_W, PLAYER_H,
@@ -32,15 +32,20 @@ export const keymap: Partial<Keymap> = {
   a: ['Space'],
 };
 
-export const touchButtons = [
-  { action: 'left', label: '◀', x: 12, y: 90, size: 62 },
-  { action: 'right', label: '▶', x: 30, y: 90, size: 62 },
-  { action: 'a', label: '●', x: 86, y: 90, size: 66 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Pohyb lodi', keys: '← →' },
   { action: 'a', label: 'Střelba', keys: 'mezerník' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right'] },
+  right: [
+    { action: 'a', label: 'Střelba', icon: '●', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'drž střelbu', label: 'a uhýbej druhým palcem' },
 ];
 
 /** Nepřítel jako geometrický tvar; každý typ má jinou siluetu. */
@@ -286,4 +291,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

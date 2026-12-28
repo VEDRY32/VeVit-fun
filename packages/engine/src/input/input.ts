@@ -16,7 +16,16 @@ export interface PointerState {
   pressed: boolean;
   released: boolean;
   inside: boolean;
+  /**
+   * O kolik logických bodů smí prst minout tlačítko kreslené na plátně.
+   * U myši 0. Hra pro stolní monitor je na telefonu zmenšená a její
+   * tlačítka mají na výšku i jen 20 px.
+   */
+  slop: number;
 }
+
+/** Tolerance prstu kolem tlačítek na plátně v CSS px. */
+const TOUCH_SLOP = 9;
 
 export interface AutoRepeatConfig {
   /** Delayed Auto Shift — prodleva před prvním opakováním (ms). */
@@ -115,12 +124,17 @@ export function createInput(options: InputOptions): InputManager {
   const repeatTimer = new Map<Action, number>();
   const usedActions = new Set<Action>();
 
-  const pointer: PointerState = { x: 0, y: 0, down: false, pressed: false, released: false, inside: false };
+  const pointer: PointerState = { x: 0, y: 0, down: false, pressed: false, released: false, inside: false, slop: 0 };
   let pointerDownRaw = false;
   let pointerPressedRaw = false;
   let pointerReleasedRaw = false;
   /** Stisk začal na herní ploše — jen pak je puštění tah hráče ve hře. */
   let pressActive = false;
+  /**
+   * Prst, který hru zrovna ovládá. Druhý prst (třeba na tlačítku vedle hry)
+   * nesmí ukazatel přetáhnout k sobě ani ukončit cizí stisk.
+   */
+  let activePointer: number | null = null;
 
   const bit = (action: Action): number => 1 << ACTIONS.indexOf(action);
 
@@ -158,6 +172,7 @@ export function createInput(options: InputOptions): InputManager {
     pointerPressedRaw = false;
     pointerReleasedRaw = false;
     pressActive = false;
+    activePointer = null;
   };
 
   const updatePointerPosition = (e: PointerEvent): void => {
@@ -168,15 +183,22 @@ export function createInput(options: InputOptions): InputManager {
     pointer.inside =
       pointer.x >= 0 && pointer.y >= 0 &&
       pointer.x <= options.logicalWidth && pointer.y <= options.logicalHeight;
+    pointer.slop = e.pointerType === 'touch' ? (TOUCH_SLOP / rect.width) * options.logicalWidth : 0;
   };
 
   const onPointerDown = (e: PointerEvent): void => {
+    if (pressActive && activePointer !== e.pointerId) return;
+    activePointer = e.pointerId;
     updatePointerPosition(e);
     pointerDownRaw = true;
     pointerPressedRaw = true;
     pressActive = true;
   };
-  const onPointerMove = (e: PointerEvent): void => updatePointerPosition(e);
+  const onPointerMove = (e: PointerEvent): void => {
+    // Myš hlásí polohu i bez stisku, prst jen když hru opravdu drží.
+    if (pressActive ? activePointer !== e.pointerId : e.pointerType === 'touch') return;
+    updatePointerPosition(e);
+  };
   /**
    * `pointerup` posloucháme na okně, aby tažení nezůstalo viset, když hráč
    * pustí tlačítko mimo plátno. Puštění ale smí být tahem ve hře jen tehdy,
@@ -184,11 +206,22 @@ export function createInput(options: InputOptions): InputManager {
    * vedle hry jinak dorazilo do hry jako tah na náhodném místě.
    */
   const onPointerUp = (e: PointerEvent): void => {
-    if (!pressActive) return;
+    if (!pressActive || activePointer !== e.pointerId) return;
     updatePointerPosition(e);
     pointerDownRaw = false;
     pointerReleasedRaw = true;
     pressActive = false;
+    activePointer = null;
+  };
+  /** Systém si dotek vzal (gesto, hovor): stisk končí, ale tah to není. */
+  const onPointerCancel = (e: PointerEvent): void => {
+    if (!pressActive || activePointer !== e.pointerId) return;
+    pointerDownRaw = false;
+    pointerPressedRaw = false;
+    pressActive = false;
+    activePointer = null;
+    // Hry si na ploše drží i vlastní virtuální akce (skok, střelba).
+    virtualDown.clear();
   };
 
   const pollGamepad = (): void => {
@@ -224,6 +257,7 @@ export function createInput(options: InputOptions): InputManager {
   options.target.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerCancel);
   const onContextMenu = (e: Event): void => e.preventDefault();
   options.target.addEventListener('contextmenu', onContextMenu);
 
@@ -328,6 +362,7 @@ export function createInput(options: InputOptions): InputManager {
       options.target.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
       options.target.removeEventListener('contextmenu', onContextMenu);
     },
   };
@@ -340,7 +375,7 @@ export function createInput(options: InputOptions): InputManager {
  * stav se vnucuje ze zaznamenaných masek.
  */
 export function createReplayInput(logicalWidth = 0, logicalHeight = 0): InputManager {
-  const pointer: PointerState = { x: 0, y: 0, down: false, pressed: false, released: false, inside: false };
+  const pointer: PointerState = { x: 0, y: 0, down: false, pressed: false, released: false, inside: false, slop: 0 };
   let current = 0;
   let previous = 0;
   const heldFor = new Map<Action, number>();

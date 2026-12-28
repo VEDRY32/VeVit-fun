@@ -20,6 +20,10 @@ const SYMBOLS = ['☀', '☾', '★', '♣', '♦', '♥', '♠'];
 
 export const controlHints = [{ action: 'pointer', label: 'Vyber dva stejné volné kameny', keys: 'klik / tap' }];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na dva stejné volné kameny' },
+];
+
 function tileRect(t: Tile): [number, number, number, number] {
   return [OX + t.x * HW - t.z * DEPTH, OY + t.y * HH - t.z * DEPTH, HW * 2 - 2, HH * 2 - 2];
 }
@@ -176,4 +180,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

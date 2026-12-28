@@ -18,6 +18,10 @@ const CELL = BOARD / 8;
 
 export const controlHints = [{ action: 'pointer', label: 'Položit kámen', keys: 'klik / tap' }];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na zvýrazněné pole' },
+];
+
 function drawBoard(c: CanvasRenderingContext2D, s: ReversiState, hints: number[], last: number, flipping: Map<number, number>): void {
   c.fillStyle = '#166534';
   c.beginPath();
@@ -145,4 +149,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

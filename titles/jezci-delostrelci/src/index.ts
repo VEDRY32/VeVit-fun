@@ -6,7 +6,7 @@
 
 import {
   mountCanvasGame, drawHeader, drawButton, clickedButton, createParticles, herniPaleta, withAlpha,
-  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap,
+  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createRng } from '@vevit-games/engine/core';
 import { createDelostrelci, HOG_R, MOVE_FUEL, W, H, WATER, type Delostrelci, type Weapon } from '@vevit-games/rules/jezci-delostrelci';
@@ -20,6 +20,18 @@ export const controlHints = [
   { action: 'a', label: 'Síla (držet) a výstřel', keys: 'mezerník' },
   { action: 'x', label: 'Jablko / granát', keys: 'X' },
   { action: 'pointer', label: 'Zamířit tahem od ježka', keys: 'táhni' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right', 'up', 'down'] },
+  right: [
+    { action: 'x', label: 'Zbraň', icon: '🍎' },
+    { action: 'a', label: 'Síla a výstřel', icon: '◎', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni od ježka', label: 'míření a síla, puštěním vystřelíš' },
 ];
 
 const TEAM = ['#EF4444', '#3B82F6', '#22C55E', '#EAB308'];
@@ -229,4 +241,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

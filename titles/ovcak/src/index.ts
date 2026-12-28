@@ -8,7 +8,7 @@
 
 import {
   mountCanvasGame, drawHeader, herniPaleta, formatTime, starsFor,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createRng, type Rng } from '@vevit-games/engine/core';
 import { manifest } from './manifest.js';
@@ -24,6 +24,16 @@ export const controlHints = [
   { action: 'pointer', label: 'Pes běží za prstem', keys: 'drž / táhni' },
   { action: 'left', label: 'Pes', keys: 'šipky' },
   { action: 'a', label: 'Štěknout', keys: 'mezerník / dvojklik' },
+];
+
+export const touchControls: TouchControls = {
+  right: [
+    { action: 'a', label: 'Štěknout', icon: '🐾', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'drž a táhni', label: 'pes běží za prstem' },
 ];
 
 interface Pen { x: number; y: number; w: number; h: number; gate: 'n' | 's' | 'e' | 'w' }
@@ -331,4 +341,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

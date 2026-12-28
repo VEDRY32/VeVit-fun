@@ -6,7 +6,7 @@
 
 import {
   mountCanvasGame, drawHeader, createParticles, herniPaleta, withAlpha, shade,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { manifest } from './manifest.js';
 
@@ -25,6 +25,20 @@ export const controlHints = [
   { action: 'pointer', label: 'Přepnout semafor', keys: 'klik na semafor' },
   { action: 'b', label: 'Sever–jih / západ–východ', keys: 'Z / X' },
   { action: 'a', label: 'Prohodit obě světla', keys: 'mezerník' },
+];
+
+export const touchControls: TouchControls = {
+  left: [
+    { action: 'b', label: 'Sever–jih', icon: '↕' },
+    { action: 'x', label: 'Západ–východ', icon: '↔' },
+  ],
+  right: [
+    { action: 'a', label: 'Obě', icon: '⇄', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na semafor nebo silnici = přepnout' },
 ];
 
 /** Směry: 0 = jede na jih (od severu), 1 = na sever, 2 = na východ, 3 = na západ. */
@@ -261,4 +275,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

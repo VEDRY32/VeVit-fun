@@ -83,10 +83,36 @@ export function SettingsPage({ i18n, settings, onChange }: Props): JSX.Element {
           checked={settings.lowQuality}
           onChange={(lowQuality) => onChange({ lowQuality })}
         />
+      </section>
+
+      <section>
+        <h2>{i18n.t('settings.touch')}</h2>
+        <div className="nastaveni__polozka">
+          <span>{i18n.t('settings.touchSize')}</span>
+          <div className="rezimy" role="group" aria-label={i18n.t('settings.touchSize')}>
+            {(['mala', 'stredni', 'velka'] as const).map((size) => (
+              <button
+                key={size}
+                type="button"
+                className={`rezim ${settings.touchSize === size ? 'je-aktivni' : ''}`}
+                aria-pressed={settings.touchSize === size}
+                onClick={() => onChange({ touchSize: size })}
+              >
+                {i18n.t(`settings.touchSize.${size}`)}
+              </button>
+            ))}
+          </div>
+        </div>
         <Switch
           label={i18n.t('settings.leftHanded')}
           checked={settings.leftHanded}
           onChange={(leftHanded) => onChange({ leftHanded })}
+        />
+        <Switch
+          label={i18n.t('settings.haptics')}
+          help={i18n.t('settings.hapticsHelp')}
+          checked={settings.haptics}
+          onChange={(haptics) => onChange({ haptics })}
         />
       </section>
 

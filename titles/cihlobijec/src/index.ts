@@ -2,7 +2,7 @@
 
 import {
   createJuice, createLoop, createSurface, createParticles, createRng, paleta, shade, starsFor,
-  type GameContext, type GameInstance, type GameModule, type Keymap, type ThemeContext,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type ThemeContext, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createCihlobijec, FIELD_W, FIELD_H, BRICK_W, BRICK_H, BRICK_TOP,
@@ -25,6 +25,13 @@ export const controlHints = [
   { action: 'pointer', label: 'Pohyb pádla', keys: 'myš / prst' },
   { action: 'left', label: 'Pohyb pádla', keys: '← →' },
   { action: 'a', label: 'Vystřelit / laser', keys: 'mezerník' },
+];
+
+export const touchControls: TouchControls = { slider: 'Posouvej prstem tady' };
+
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni', label: 'pod hrou = pádlo' },
+  { action: 'pointer', keys: 'ťukni', label: 'vystřelit' },
 ];
 
 const originalLayers = (state: CihlobijecState): Map<number, number> =>
@@ -239,4 +246,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

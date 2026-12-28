@@ -25,6 +25,10 @@ export const controlHints = [
   { action: 'a', label: 'Levá / prostřední / pravá věž', keys: 'Z X C' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'kam má raketa letět' },
+];
+
 interface Missile { x0: number; y0: number; x: number; y: number; tx: number; ty: number; speed: number; split: number; enemy: boolean }
 interface Blast { x: number; y: number; r: number; age: number; max: number }
 
@@ -230,4 +234,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchHints };

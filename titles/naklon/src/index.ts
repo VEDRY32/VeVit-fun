@@ -4,7 +4,7 @@ import {
   box, sphere, cylinder, disc, compose, multiply, mat4, axisRotation,
   createLoop, createView3D, createJuice, starsFor, withAttractRenderer, herniPaleta, paleta,
   createGhostRecorder, createGhostStore, ghostAt, type GhostTrack,
-  type GameContext, type GameInstance, type GameModule, type Keymap, type Renderer3D, type Mesh, type Mat4, type Vec3,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type Renderer3D, type Mesh, type Mat4, type Vec3, type TouchControls,
 } from '@vevit-games/engine';
 import { createNaklon, LEVELS, BALL_R, type NaklonGame } from '@vevit-games/rules/naklon';
 import { manifest } from './manifest.js';
@@ -21,15 +21,16 @@ export const keymap: Partial<Keymap> = {
   down: ['ArrowDown', 'KeyS'],
 };
 
-export const touchButtons = [
-  { action: 'left', label: '◀', x: 10, y: 80, size: 56 },
-  { action: 'right', label: '▶', x: 26, y: 80, size: 56 },
-  { action: 'up', label: '▲', x: 84, y: 66, size: 56 },
-  { action: 'down', label: '▼', x: 84, y: 86, size: 56 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Naklonit desku', keys: '← → ↑ ↓' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right', 'up', 'down'], diagonals: true },
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'přejeď palcem', label: 'po kříži = naklonit desku' },
 ];
 
 interface Meshes {
@@ -302,5 +303,5 @@ export function renderAttract(canvas: HTMLCanvasElement, time: number): void {
   });
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };
 

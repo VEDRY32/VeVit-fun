@@ -2,7 +2,7 @@
 
 import {
   mountCanvasGame, drawHeader, herniPaleta, paleta, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { absolute, createClovece, HOME_CELLS, TRACK_CELLS, YARD_CELLS, type ClovekGame } from '@vevit-games/rules/clovece';
 import { manifest } from './manifest.js';
@@ -21,6 +21,16 @@ export const keymap: Partial<Keymap> = { a: ['Space', 'Enter'] };
 export const controlHints = [
   { action: 'a', label: 'Hodit kostkou', keys: 'mezerník / klik na kostku' },
   { action: 'pointer', label: 'Táhnout figurkou', keys: 'klik na figurku' },
+];
+
+export const touchControls: TouchControls = {
+  right: [
+    { action: 'a', label: 'Hodit', icon: '⚄', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na figurku, kterou chceš táhnout' },
 ];
 
 const SEATS: Record<string, { colors: number[]; humans: number[] }> = {
@@ -195,4 +205,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

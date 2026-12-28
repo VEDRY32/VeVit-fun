@@ -46,6 +46,10 @@ export const controlHints = [
   { action: 'y', label: 'Krok zpět', keys: 'Z' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na políčko a pak na číslo' },
+];
+
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
@@ -489,5 +493,5 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 export const hintAnchor = 'vpravo-nahore' as const;
 
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, controlHints, hintAnchor,
+  manifest, mount, renderAttract, keymap, controlHints, hintAnchor, touchHints,
 };

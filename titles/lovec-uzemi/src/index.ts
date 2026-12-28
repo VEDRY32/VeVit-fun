@@ -3,7 +3,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, createReplayRecorder, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createLovecUzemi, GRID_W, GRID_H, WIN_RATIO,
@@ -25,15 +25,16 @@ export const keymap: Partial<Keymap> = {
   down: ['ArrowDown', 'KeyS'],
 };
 
-export const touchButtons = [
-  { action: 'left', label: '←', x: 12, y: 80 },
-  { action: 'right', label: '→', x: 32, y: 80 },
-  { action: 'up', label: '↑', x: 82, y: 68 },
-  { action: 'down', label: '↓', x: 82, y: 90 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Pohyb', keys: '← ↑ → ↓' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right', 'up', 'down'] },
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'přejeď palcem', label: 'po kříži = změna směru' },
 ];
 
 /** Zabraná plocha má jemnou texturu, ať je poznat od pozadí. */
@@ -240,5 +241,5 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 }
 
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, touchButtons, controlHints,
+  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints,
 };

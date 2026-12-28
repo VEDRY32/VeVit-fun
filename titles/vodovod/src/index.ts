@@ -2,7 +2,7 @@
 
 import {
   mountCanvasGame, drawHeader, herniPaleta, paleta, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createVodovod, N, E, S, W, type VodovodGame } from '@vevit-games/rules/vodovod';
 import { manifest } from './manifest.js';
@@ -23,6 +23,16 @@ export const controlHints = [
   { action: 'left', label: 'Kurzor', keys: '← ↑ → ↓' },
   { action: 'a', label: 'Otočit', keys: 'mezerník' },
   { action: 'b', label: 'Pustit vodu hned (bonus)', keys: 'F' },
+];
+
+export const touchControls: TouchControls = {
+  right: [
+    { action: 'b', label: 'Pustit vodu', icon: '💧' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na trubku = otočit' },
 ];
 
 interface Layout { cell: number; ox: number; oy: number }
@@ -193,4 +203,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

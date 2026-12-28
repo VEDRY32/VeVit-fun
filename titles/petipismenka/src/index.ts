@@ -48,6 +48,10 @@ export const controlHints = [
   { action: 'start', label: 'Odeslat tip', keys: 'Enter' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukej', label: 'na klávesnici pod mřížkou' },
+];
+
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
@@ -451,9 +455,17 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 
   const onPointerUp = (e: PointerEvent): void => {
     const local = surface.toLogical(e.clientX, e.clientY);
-    const hit = keyRects.find(
-      (r) => local.x >= r.x && local.x <= r.x + r.w && local.y >= r.y && local.y <= r.y + r.h,
-    );
+    // Prst smí klávesu o kousek minout: platí nejbližší do 14 bodů, takže
+    // mezery mezi klávesami ani okraj klávesnice nejsou hluchá místa.
+    let hit: (typeof keyRects)[number] | null = null;
+    let distance = e.pointerType === 'touch' ? 14 : 0;
+    for (const r of keyRects) {
+      const d = Math.hypot(
+        Math.max(r.x - local.x, 0, local.x - r.x - r.w),
+        Math.max(r.y - local.y, 0, local.y - r.y - r.h),
+      );
+      if (d <= distance) { hit = r; distance = d; }
+    }
     if (!hit) return;
     if (hit.key === '⏎') void submitGuess();
     else if (hit.key === '⌫') backspace();
@@ -517,4 +529,4 @@ export function buildShareText(results: LetterResult[][], dayNumber: number, won
   return shareGrid(results, dayNumber, won);
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

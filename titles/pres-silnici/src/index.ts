@@ -5,7 +5,7 @@
  */
 
 import {
-  mountCanvasGame, drawHeader, createParticles, herniPaleta, shade,
+  createSwipe, mountCanvasGame, drawHeader, createParticles, herniPaleta, shade,
   type GameContext, type GameInstance, type GameModule,
 } from '@vevit-games/engine';
 import { createRng } from '@vevit-games/engine/core';
@@ -22,6 +22,11 @@ const PERIOD = COLS + 6;
 export const controlHints = [
   { action: 'up', label: 'Skok', keys: 'šipky / WASD' },
   { action: 'pointer', label: 'Skok směrem k místu ťuknutí', keys: 'tap' },
+];
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'skok dopředu' },
+  { action: 'pointer', keys: 'švihni', label: 'skok do stran a zpět' },
 ];
 
 type LaneKind = 'trava' | 'silnice' | 'reka' | 'koleje';
@@ -117,7 +122,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       if (hog.row > best) { best = hog.row; api.score(best); if (best % 50 === 0) { ctx.audio.play('levelUp'); api.juice.float(VW / 2, 120, `${best}!`, herniPaleta.zluta, 30); } }
     };
 
+    const swipe = createSwipe(el, (dir) => {
+      ctx.input.setVirtual(dir, true);
+      ctx.input.setVirtual(dir, false);
+    });
+
     return {
+      destroy: () => swipe.destroy(),
       update() {
         fx.update();
         if (api.isFinished()) return;
@@ -129,10 +140,12 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         else if (input.pressed('left')) jump(0, -1);
         else if (input.pressed('right')) jump(0, 1);
         const p = input.pointer;
-        if (p.released && p.y > 44) {
+        if (p.released && p.y > 44 && !swipe.swiped()) {
           const hx = hog.x * CELL + CELL / 2, hy = rowY(hog.row) + CELL / 2;
           const dx = p.x - hx, dy = p.y - hy;
-          if (Math.abs(dx) > Math.abs(dy) * 1.2 && Math.abs(dx) > CELL * 0.5) jump(0, dx > 0 ? 1 : -1);
+          // Prstem se ťuká kamkoli a do stran se švihá: hráč nemusí mířit na ježka.
+          if (p.slop > 0) jump(1, 0);
+          else if (Math.abs(dx) > Math.abs(dy) * 1.2 && Math.abs(dx) > CELL * 0.5) jump(0, dx > 0 ? 1 : -1);
           else if (dy > CELL * 0.5) jump(-1, 0);
           else jump(1, 0);
         }
@@ -262,4 +275,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

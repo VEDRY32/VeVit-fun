@@ -24,6 +24,10 @@ export const controlHints = [
   { action: 'pointer', label: 'Označ karty a vylož / přilož / odhoď', keys: 'klik' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na balíček, pak označ karty' },
+];
+
 function drawCard(c: CanvasRenderingContext2D, card: Card, x: number, y: number, w: number, h: number, highlighted = false): void {
   if (!isJoker(card)) {
     drawCardFace(c, { deck: 'francouzske', suit: card.suit, rank: card.rank }, x, y, w, h, { highlighted: highlighted ? herniPaleta.zluta : null });
@@ -239,4 +243,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

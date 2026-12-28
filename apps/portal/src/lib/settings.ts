@@ -12,6 +12,10 @@ export interface PortalSettings {
   colorblind: boolean;
   lowQuality: boolean;
   leftHanded: boolean;
+  /** Cuknutí telefonu při stisku dotykového tlačítka. */
+  haptics: boolean;
+  /** Velikost dotykových tlačítek. */
+  touchSize: 'mala' | 'stredni' | 'velka';
   /** Přemapované klávesy; prázdné = výchozí rozložení hry. */
   keymap: Partial<Keymap>;
 }
@@ -28,6 +32,8 @@ export const DEFAULT_SETTINGS: PortalSettings = {
   colorblind: false,
   lowQuality: false,
   leftHanded: false,
+  haptics: true,
+  touchSize: 'stredni',
   keymap: {},
 };
 

@@ -3,7 +3,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, createReplayRecorder, roundRect, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createPosledniObrana, WORLD_W, WORLD_H, TURRET_X, TURRET_Y, BARRICADE_Y, BARRICADE_W,
@@ -21,15 +21,20 @@ export const keymap: Partial<Keymap> = {
   right: ['Digit3', 'ArrowRight'],
 };
 
-export const touchButtons = [
-  { action: 'a', label: '◎', x: 88, y: 84, size: 16 },
-  { action: 'b', label: 'R', x: 88, y: 60 },
-];
-
 export const controlHints = [
   { action: 'pointer', label: 'Míření a střelba', keys: 'myš / prst' },
   { action: 'b', label: 'Nabít', keys: 'R' },
   { action: 'left', label: 'Vylepšení mezi vlnami', keys: '1 2 3' },
+];
+
+export const touchControls: TouchControls = {
+  right: [
+    { action: 'b', label: 'Nabít', icon: '⟳', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'drž a táhni', label: 'míření a střelba' },
 ];
 
 const KIND_COLOR: Record<Enemy['kind'], string> = {
@@ -249,7 +254,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     aim = Math.atan2(local.y - TURRET_Y, local.x - TURRET_X);
   };
   const onPointerDown = (e: PointerEvent): void => {
-    if (game.state.offers.length === 0) return;
+    if (game.state.offers.length === 0) {
+      // Prst se bez stisku nehýbe, takže zamířit musí už samotný dotek.
+      onPointerMove(e);
+      firingPointer = e.pointerId;
+      input.setVirtual('a', true);
+      return;
+    }
     const local = surface.toLogical(e.clientX, e.clientY);
     offerBoxes().forEach((box, i) => {
       if (local.x >= box.x && local.x <= box.x + box.w
@@ -258,6 +269,15 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       }
     });
   };
+  /** Střílí se, dokud drží prst nebo tlačítko myši, které střelbu začalo. */
+  let firingPointer: number | null = null;
+  const onPointerEnd = (e: PointerEvent): void => {
+    if (e.pointerId !== firingPointer) return;
+    firingPointer = null;
+    input.setVirtual('a', false);
+  };
+  window.addEventListener('pointerup', onPointerEnd);
+  window.addEventListener('pointercancel', onPointerEnd);
   surface.canvas.addEventListener('pointermove', onPointerMove);
   surface.canvas.addEventListener('pointerdown', onPointerDown);
 
@@ -308,6 +328,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     resume: () => loop.resume(),
     destroy() {
       loop.stop();
+      window.removeEventListener('pointerup', onPointerEnd);
+      window.removeEventListener('pointercancel', onPointerEnd);
       surface.canvas.removeEventListener('pointermove', onPointerMove);
       surface.canvas.removeEventListener('pointerdown', onPointerDown);
       surface.destroy();
@@ -316,5 +338,5 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 }
 
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, touchButtons, controlHints,
+  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints,
 };

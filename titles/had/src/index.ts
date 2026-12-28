@@ -1,9 +1,9 @@
 /** Had — plynulá zaoblená křivka s očima, ne řada čtverců. */
 
 import {
-  paleta, herniPaleta,
+  createSwipe, isTouchDevice, paleta, herniPaleta,
   createLoop, createSurface, createReplayRecorder, withAlpha, centerText,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createHad, createHadDuel, DUEL_SIZE, ROUNDS_TO_WIN, type HadMode, type Dir, type BonusKind } from '@vevit-games/rules/had';
 import { manifest } from './manifest.js';
@@ -34,19 +34,17 @@ export const keymap: Partial<Keymap> = {
   down: ['ArrowDown', 'KeyS'],
 };
 
-/**
- * Had se ovládá hlavně švihem přes celou plochu; kříž je záloha, proto sedí
- * v rozích, kde překrývá nejmíň hracího pole.
- */
-export const touchButtons = [
-  { action: 'left', label: '◀', x: 8, y: 92, size: 56 },
-  { action: 'right', label: '▶', x: 24, y: 92, size: 56 },
-  { action: 'up', label: '▲', x: 76, y: 92, size: 56 },
-  { action: 'down', label: '▼', x: 92, y: 92, size: 56 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Zatáčení', keys: '← ↑ → ↓' },
+];
+
+/** Ve dvou švihá každý na své půlce plochy; jeden kříž by patřil jen jednomu. */
+export const touchControls = (mode: string): TouchControls | undefined => (mode === 'dva-hraci'
+  ? undefined
+  : { right: { dirs: ['left', 'right', 'up', 'down'] } });
+
+export const touchHints = [
+  { action: 'pointer', keys: 'švihni', label: 'kdekoli po ploše = zatočit' },
 ];
 
 function drawSnakeBody(
@@ -176,21 +174,10 @@ function mountDuel(el: HTMLElement, ctx: GameContext): GameInstance {
   };
   window.addEventListener('keydown', onKey);
 
-  let swipe: { x: number; y: number; player: 0 | 1 } | null = null;
-  const onDown = (e: PointerEvent): void => {
-    const local = surface.toLogical(e.clientX, e.clientY);
-    swipe = { x: e.clientX, y: e.clientY, player: local.x < VIEW / 2 ? 0 : 1 };
-  };
-  const onUp = (e: PointerEvent): void => {
-    if (!swipe) return;
-    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
-    const player = swipe.player;
-    swipe = null;
-    if (Math.hypot(dx, dy) < 24) return;
-    game.turn(player, Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
-  };
-  surface.canvas.addEventListener('pointerdown', onDown);
-  window.addEventListener('pointerup', onUp);
+  // Každý švihá na své půlce plochy, klidně oba naráz a víckrát jedním tahem.
+  const swipe = createSwipe(surface.canvas, (dir, start) => {
+    game.turn(surface.toLogical(start.clientX, start.clientY).x < VIEW / 2 ? 0 : 1, dir);
+  }, { repeat: true });
 
   const draw = (): void => {
     const c = surface.ctx;
@@ -214,7 +201,7 @@ function mountDuel(el: HTMLElement, ctx: GameContext): GameInstance {
     centerText(c, ':', VIEW / 2, 26, '600 22px system-ui, sans-serif', withAlpha(ctx.theme.text, 0.6));
     centerText(c, `${s.wins[1]}`, VIEW / 2 + 40, 26, '700 24px system-ui, sans-serif', COLORS[1]);
     if (s.tick < 120 && s.round === 1) {
-      centerText(c, 'Zelený: W A S D   ·   Oranžový: šipky', VIEW / 2, VIEW - 30, '500 15px system-ui, sans-serif', withAlpha(ctx.theme.text, 0.75));
+      centerText(c, isTouchDevice() ? 'Zelený švihá vlevo   ·   Oranžový vpravo' : 'Zelený: W A S D   ·   Oranžový: šipky', VIEW / 2, VIEW - 30, '500 15px system-ui, sans-serif', withAlpha(ctx.theme.text, 0.75));
     }
     if (s.roundResult !== null) {
       c.fillStyle = withAlpha(ctx.theme.background, 0.7);
@@ -263,8 +250,7 @@ function mountDuel(el: HTMLElement, ctx: GameContext): GameInstance {
     destroy() {
       loop.stop();
       window.removeEventListener('keydown', onKey);
-      surface.canvas.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointerup', onUp);
+      swipe.destroy();
       surface.destroy();
     },
   };
@@ -445,21 +431,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   );
 
   // Švih prstem místo virtuálního kříže.
-  let swipeStart: { x: number; y: number } | null = null;
-  const onDown = (e: PointerEvent): void => { swipeStart = { x: e.clientX, y: e.clientY }; };
-  const onUp = (e: PointerEvent): void => {
-    if (!swipeStart) return;
-    const dx = e.clientX - swipeStart.x;
-    const dy = e.clientY - swipeStart.y;
-    swipeStart = null;
-    if (Math.hypot(dx, dy) < 24) return;
-    const direction: Dir = Math.abs(dx) > Math.abs(dy)
-      ? (dx > 0 ? 'right' : 'left')
-      : (dy > 0 ? 'down' : 'up');
-    game.turn(direction);
-  };
-  surface.canvas.addEventListener('pointerdown', onDown);
-  window.addEventListener('pointerup', onUp);
+  const swipe = createSwipe(surface.canvas, (dir) => game.turn(dir), { repeat: true });
 
   loop.start();
   ctx.emit({ type: 'ready' });
@@ -470,11 +442,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     resume: () => loop.resume(),
     destroy() {
       loop.stop();
-      surface.canvas.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointerup', onUp);
+      swipe.destroy();
       surface.destroy();
     },
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

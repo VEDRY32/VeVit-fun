@@ -5,7 +5,7 @@
 
 import {
   mountCanvasGame, drawHeader, drawButton, clickedButton, createParticles, herniPaleta, withAlpha, starsFor,
-  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap,
+  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { BALL_R, canDrawAt, createCara, goalSegments, LEVELS, W, H, type Seg } from '@vevit-games/rules/cara';
 import { manifest } from './manifest.js';
@@ -17,6 +17,19 @@ export const controlHints = [
   { action: 'pointer', label: 'Kreslit', keys: 'táhni' },
   { action: 'a', label: 'Pustit kuličku', keys: 'mezerník' },
   { action: 'b', label: 'Smazat čáru', keys: 'Z' },
+];
+
+export const touchControls: TouchControls = {
+  left: [
+    { action: 'b', label: 'Zpět', icon: '↶' },
+  ],
+  right: [
+    { action: 'a', label: 'Pustit', icon: '▶', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni', label: 'a nakresli kuličce cestu' },
 ];
 
 type Game = ReturnType<typeof createCara>;
@@ -201,4 +214,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

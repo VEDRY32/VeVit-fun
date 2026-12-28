@@ -14,6 +14,7 @@ export * from './math/fixed.js';
 
 export * from './input/actions.js';
 export * from './input/input.js';
+export * from './input/touch.js';
 
 export * from './audio/zzfx.js';
 export * from './audio/sequencer.js';

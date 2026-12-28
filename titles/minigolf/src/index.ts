@@ -22,6 +22,10 @@ export const controlHints = [
   { action: 'a', label: 'Odpal', keys: 'mezerník' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni od kuličky', label: 'míření a síla, puštěním odpálíš' },
+];
+
 interface Meshes { tile: Mesh; wall: Mesh; ball: Mesh; cup: Mesh; pole: Mesh; flag: Mesh; bumper: Mesh; dot: Mesh; shadow: Mesh; arrow: Mesh }
 
 function createMeshes(r: Renderer3D): Meshes {
@@ -210,4 +214,4 @@ export function renderAttract(canvas: HTMLCanvasElement, time: number): void {
   });
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchHints };

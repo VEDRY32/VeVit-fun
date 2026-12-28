@@ -6,7 +6,7 @@
 
 import {
   box, cylinder, cone, merge, triangles, compose, mat4, rgb, mount3DGame, hudText, withAttractRenderer, formatTime, herniPaleta,
-  type GameContext, type GameInstance, type GameModule, type Renderer3D, type Mesh, type Vec3,
+  type GameContext, type GameInstance, type GameModule, type Renderer3D, type Mesh, type Vec3, type TouchControls,
 } from '@vevit-games/engine';
 import { createRng } from '@vevit-games/engine/core';
 import { aiControls, collide, createTrack, LAPS, MAX_SPEED, progress, startGrid, stepCar, type Car, type Controls, type Track } from '@vevit-games/rules/okruh';
@@ -23,6 +23,18 @@ export const controlHints = [
   { action: 'up', label: 'Plyn / brzda', keys: '↑ ↓' },
   { action: 'left', label: 'Zatáčení', keys: '← →' },
   { action: 'pointer', label: 'Drž prst na straně zatáčky', keys: 'dotyk' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right'] },
+  right: [
+    { action: 'down', label: 'Brzda', icon: '▼' },
+    { action: 'up', label: 'Plyn', icon: '▲', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'drž prst ve hře', label: 'auto jede samo, strana = zatáčka' },
 ];
 
 interface Scene { road: Mesh; ground: Mesh; curb: Mesh; tree: Mesh; trunk: Mesh; line: Mesh; karts: Mesh[]; curbsRed: Float32Array; curbsWhite: Float32Array; trees: Float32Array; trunks: Float32Array }
@@ -232,4 +244,4 @@ export function renderAttract(canvas: HTMLCanvasElement, time: number): void {
   });
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchControls, touchHints };

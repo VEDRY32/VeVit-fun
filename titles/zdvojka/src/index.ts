@@ -1,10 +1,10 @@
 /** Zdvojka — vykreslení a napojení pravidel na engine. */
 
 import {
-  paleta, herniPaleta,
+  createSwipe, paleta, herniPaleta,
   createLoop, createSurface, createReplayRecorder, roundRect, centerText,
   withAlpha, easing, clamp01,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createZdvojka, type ZdvojkaMode, type Direction } from '@vevit-games/rules/zdvojka';
 import { manifest } from './manifest.js';
@@ -43,20 +43,18 @@ export const keymap: Partial<Keymap> = {
   b: ['KeyZ'],
 };
 
-/**
- * Zdvojka se hlavně ovládá švihem, takže kříž je jen doplněk.
- * Leží v horním pruhu nad mřížkou, kde nic nepřekrývá.
- */
-export const touchButtons = [
-  { action: 'left', label: '◀', x: 40, y: 14, size: 52 },
-  { action: 'up', label: '▲', x: 52, y: 8, size: 52 },
-  { action: 'down', label: '▼', x: 52, y: 20, size: 52 },
-  { action: 'right', label: '▶', x: 64, y: 14, size: 52 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Posun dlaždic', keys: '← ↑ → ↓' },
   { action: 'b', label: 'Krok zpět (pohodový)', keys: 'Z' },
+];
+
+/** Zdvojka se ovládá švihem; tlačítko má jen režim, ve kterém jde táhnout zpět. */
+export const touchControls = (mode: string): TouchControls | undefined => (mode === 'pohodovy'
+  ? { right: [{ action: 'b', label: 'Zpět', icon: '↶' }] }
+  : undefined);
+
+export const touchHints = [
+  { action: 'pointer', keys: 'švihni', label: 'kamkoli = posun dlaždic' },
 ];
 
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
@@ -266,26 +264,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     { onAutoPause: () => ctx.emit({ type: 'paused' }) },
   );
 
-  // Švih prstem — pohodlnější než virtuální kříž.
-  let swipeStart: { x: number; y: number } | null = null;
-  const onDown = (e: PointerEvent): void => {
-    swipeStart = { x: e.clientX, y: e.clientY };
-  };
-  const onUp = (e: PointerEvent): void => {
-    if (!swipeStart) return;
-    const dx = e.clientX - swipeStart.x;
-    const dy = e.clientY - swipeStart.y;
-    swipeStart = null;
-    // Krátký tah je spíš překliknutí než gesto.
-    if (Math.hypot(dx, dy) < 28) return;
-    applyMove(
-      Math.abs(dx) > Math.abs(dy)
-        ? (dx > 0 ? 'right' : 'left')
-        : (dy > 0 ? 'down' : 'up'),
-    );
-  };
-  surface.canvas.addEventListener('pointerdown', onDown);
-  window.addEventListener('pointerup', onUp);
+  const swipe = createSwipe(surface.canvas, applyMove, { threshold: 26 });
 
   loop.start();
   ctx.emit({ type: 'ready' });
@@ -296,8 +275,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     resume: () => loop.resume(),
     destroy() {
       loop.stop();
-      surface.canvas.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointerup', onUp);
+      swipe.destroy();
       surface.destroy();
     },
     getSave: () => ({ tiles: game.state.tiles, score: game.state.score, moves: game.state.moves }),
@@ -312,4 +290,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

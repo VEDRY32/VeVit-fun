@@ -1,6 +1,8 @@
 /** Veřejné rozhraní mezi portálem a hrou. Každá hra ho implementuje. */
 
+import type { Action } from './input/actions.js';
 import type { InputManager } from './input/input.js';
+import type { Direction } from './input/touch.js';
 import type { AudioBus } from './audio/audio.js';
 import type { Rng } from './rng.js';
 import type { GameStorage } from './storage.js';
@@ -232,14 +234,40 @@ export interface GameInstance {
   loadSave?(data: unknown): boolean;
 }
 
-/** Popis jednoho tlačítka dotykového overlay, který portál hře vykreslí. */
-export interface TouchButtonSpec {
-  action: string;
+/** Směrový kříž; z `dirs` se pozná, jestli stačí dvojice tlačítek. */
+export interface TouchPad {
+  dirs: readonly Direction[];
+  /** Dva směry naráz (běh a skok, pohyb šikmo). */
+  diagonals?: boolean;
+  /** Jiné akce než stejnojmenné směry (druhá pálka v Odpalu). */
+  actions?: Partial<Record<Direction, Action>>;
+  /** Kříž druhého hráče posílá akce do `ctx.input2`. */
+  player?: 1 | 2;
+  /** Popisek nad křížem, když jsou na displeji dva. */
+  label?: string;
+}
+
+export interface TouchButton {
+  action: Action;
+  /** Krátký název pod ikonou; čte ho i čtečka obrazovky. */
   label: string;
-  /** Pozice v procentech herní plochy. */
-  x: number;
-  y: number;
-  size?: number;
+  icon: string;
+  /** Hlavní akce hry — větší tlačítko. */
+  primary?: boolean;
+}
+
+/**
+ * Dotykové ovládání jedné hry. Portál ho kreslí vedle hry (na šířku) nebo
+ * pod ní (na výšku), nikdy přes ni.
+ */
+export interface TouchControls {
+  left?: TouchPad | readonly TouchButton[];
+  right?: TouchPad | readonly TouchButton[];
+  /**
+   * Popisek posuvné plochy pod hrou (jen na výšku). Tah po ní se předá hře
+   * jako tah po spodním okraji plátna, takže prst nezakrývá pádlo.
+   */
+  slider?: string;
 }
 
 /** Řádek interaktivní nápovědy ovládání. */
@@ -256,8 +284,10 @@ export interface GameModule {
    * hra si vstup nevytváří sama, aby ho uměl obsluhovat i dotykový overlay.
    */
   keymap?: Partial<Record<string, string[]>>;
-  /** Dotykové ovládání — portál z toho poskládá overlay. */
-  touchButtons?: TouchButtonSpec[];
+  /** Tlačítka pro dotyk. Bez nich se hra ovládá jen prstem po ploše. */
+  touchControls?: TouchControls | ((mode: string) => TouchControls | undefined);
+  /** Nápověda pro dotyk; v `keys` je gesto místo klávesy. */
+  touchHints?: ControlHintSpec[];
   /** Nápověda ovládání při prvním spuštění. */
   controlHints?: ControlHintSpec[];
   /**

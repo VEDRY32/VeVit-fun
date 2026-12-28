@@ -32,6 +32,10 @@ export const controlHints = [
   { action: 'a', label: 'Použít', keys: 'mezerník' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na předmět nebo místo' },
+];
+
 /** Popisky předmětů; data pravidel drží jen jejich id. */
 const ITEM_LABELS: Record<string, string> = {
   klacek: 'Klacek',
@@ -370,4 +374,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchHints };

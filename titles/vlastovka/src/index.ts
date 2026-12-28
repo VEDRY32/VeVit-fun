@@ -9,7 +9,7 @@
 
 import {
   box, cylinder, cone, sphere, triangles, compose, mat4, mount3DGame, hudText, withAttractRenderer, herniPaleta,
-  type GameContext, type GameInstance, type GameModule, type Renderer3D, type Mesh, type Vec3,
+  type GameContext, type GameInstance, type GameModule, type Renderer3D, type Mesh, type Vec3, type TouchControls,
 } from '@vevit-games/engine';
 import { createRng, type Rng } from '@vevit-games/engine/core';
 import { hitsGate } from '@vevit-games/rules/vlastovka';
@@ -29,6 +29,14 @@ export const controlHints = [
   { action: 'up', label: 'Sklon nahoru / dolů', keys: '↑ ↓' },
   { action: 'left', label: 'Zatáčení', keys: '← →' },
   { action: 'pointer', label: 'Drž prst tam, kam má letět', keys: 'dotyk' },
+];
+
+export const touchControls: TouchControls = {
+  right: { dirs: ['left', 'right', 'up', 'down'], diagonals: true },
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'drž prst ve hře', label: 'vlaštovka letí za ním' },
 ];
 
 type Kind = 'kruh' | 'vez' | 'brana' | 'termika' | 'balon';
@@ -245,4 +253,4 @@ export function renderAttract(canvas: HTMLCanvasElement, time: number): void {
   });
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchControls, touchHints };

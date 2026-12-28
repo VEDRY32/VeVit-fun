@@ -9,7 +9,7 @@
 import {
   herniPaleta,
   createLoop, createSurface, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createPiskvorky, type Difficulty, type Mark } from '@vevit-games/rules/piskvorky';
 import { manifest } from './manifest.js';
@@ -46,6 +46,16 @@ export const controlHints = [
   { action: 'left', label: 'Kurzor', keys: '← ↑ → ↓' },
   { action: 'a', label: 'Položit', keys: 'mezerník' },
   { action: 'b', label: 'Krok zpět', keys: 'Z' },
+];
+
+export const touchControls: TouchControls = {
+  right: [
+    { action: 'b', label: 'Zpět', icon: '↶' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na pole = značka' },
 ];
 
 /** Malá, ale stálá odchylka podle souřadnic — dojem ruční kresby. */
@@ -366,4 +376,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

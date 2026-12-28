@@ -20,6 +20,10 @@ export const controlHints = [
   { action: 'pointer', label: 'Třetí táhnutí most zase zruší', keys: '' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni', label: 'z ostrova k sousedovi = most' },
+];
+
 const MODES: Record<string, [number, number]> = { male: [7, 9], stredni: [9, 14], velke: [11, 20], denni: [9, 14] };
 
 function geometry(g: MostyGame): { cell: number; pos: (i: number) => [number, number] } {
@@ -159,4 +163,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

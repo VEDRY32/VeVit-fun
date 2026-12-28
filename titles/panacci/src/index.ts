@@ -3,7 +3,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, createReplayRecorder, roundRect, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createPanacci, UNITS, BUYABLE, LANE_LENGTH, BASE_HP,
@@ -28,6 +28,21 @@ export const keymap: Partial<Keymap> = {
 export const controlHints = [
   { action: 'pointer', label: 'Nákup jednotek', keys: 'klik / tap' },
   { action: 'left', label: 'Kopáč, mečník, lučištník, obrněnec', keys: '1 2 3 4' },
+];
+
+export const touchControls: TouchControls = {
+  left: [
+    { action: 'left', label: 'Kopáč', icon: '⛏' },
+    { action: 'up', label: 'Mečník', icon: '⚔' },
+  ],
+  right: [
+    { action: 'right', label: 'Lučištník', icon: '🏹' },
+    { action: 'down', label: 'Obrněnec', icon: '🛡' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na jednotku = koupit' },
 ];
 
 const UNIT_COLOR: Record<UnitKind, string> = {
@@ -345,4 +360,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

@@ -8,14 +8,14 @@
  */
 
 import {
-  createLoop, createSurface, centerText, withAlpha, drawButton, hitRect,
+  createLoop, createSurface, isTouchDevice, centerText, withAlpha, drawButton, hitRect,
   type CanvasButton, type GameContext, type GameInstance,
 } from '@vevit-games/engine';
 import {
   createPruchody, decodeLevel, encodeLevel, emptyLevel, solveSteps, validateLevel, TILE,
   type LevelSpec, type PruchodyGame, type SolveResult,
 } from '@vevit-games/rules/pruchody';
-import { drawWorld } from './draw.js';
+import { drawWorld, placeByFinger } from './draw.js';
 
 const VIEW_W = 640;
 const VIEW_H = 288;
@@ -49,14 +49,18 @@ export function mountEditor(el: HTMLElement, ctx: GameContext): GameInstance {
   let rows: string[] = linked?.rows
     ?? (draft && validateLevel(spec(draft)).length === 0 ? draft : emptyLevel());
 
+  const touch = isTouchDevice();
+  /** Prst nemá pravé tlačítko, průchody proto pokládá střídavě. */
+  let nextPortal: 0 | 1 = 0;
+
   let mode: 'edit' | 'test' = linked ? 'test' : 'edit';
   let tool: Tool = '#';
   let preview: PruchodyGame = createPruchody('editor', 0, [spec(rows)]);
   let play: PruchodyGame = createPruchody('editor', 0, [spec(rows)]);
   let painting = false;
   let message = linked
-    ? 'Úroveň z odkazu. Polož průchody a pusť kuličku mezerníkem.'
-    : linkCode ? 'Odkaz je poškozený — začni vlastní úrovní.' : 'Kresli myší, pak úroveň ověř a sdílej odkazem.';
+    ? `Úroveň z odkazu. Polož průchody a pusť kuličku ${touch ? 'tlačítkem Pustit' : 'mezerníkem'}.`
+    : linkCode ? 'Odkaz je poškozený — začni vlastní úrovní.' : `Kresli ${touch ? 'prstem' : 'myší'}, pak úroveň ověř a sdílej odkazem.`;
   let messageTicks = 300;
   let solver: Generator<number, SolveResult> | null = null;
   let progress = 0;
@@ -78,6 +82,7 @@ export function mountEditor(el: HTMLElement, ctx: GameContext): GameInstance {
     : [
       { id: 'upravit', label: 'Upravit', x: 8, y: 9, w: 90, h: 30 },
       { id: 'znovu', label: 'Znovu', x: 104, y: 9, w: 80, h: 30 },
+      ...(touch ? [{ id: 'pustit', label: 'Pustit', x: 446, y: 9, w: 90, h: 30, active: true }] : []),
       { id: 'odkaz', label: 'Odkaz', x: 544, y: 9, w: 88, h: 30 },
     ];
 
@@ -114,8 +119,11 @@ export function mountEditor(el: HTMLElement, ctx: GameContext): GameInstance {
     if (problems.length > 0) { say(problems[0]!); ctx.audio.play('error'); return; }
     play = createPruchody('editor', 0, [spec(rows)]);
     winSounded = false;
+    nextPortal = 0;
     mode = 'test';
-    say('Levý klik oranžový průchod, pravý modrý, mezerník pustí kuličku.');
+    say(touch
+      ? 'Ťukni na zeď: nejdřív oranžový průchod, pak modrý. Potom Pustit.'
+      : 'Levý klik oranžový průchod, pravý modrý, mezerník pustí kuličku.');
   };
 
   const shareLink = (): void => {
@@ -133,7 +141,8 @@ export function mountEditor(el: HTMLElement, ctx: GameContext): GameInstance {
     if (asTool) { tool = asTool.tool; ctx.audio.play('click'); return; }
     if (id === 'zkusit') startTest();
     else if (id === 'upravit') { mode = 'edit'; changed(); say('Upravuješ úroveň.'); }
-    else if (id === 'znovu') { play = createPruchody('editor', 0, [spec(rows)]); winSounded = false; }
+    else if (id === 'pustit') { if (!play.state.levelDone) { play.release(); ctx.audio.play('move'); } }
+    else if (id === 'znovu') { nextPortal = 0; play = createPruchody('editor', 0, [spec(rows)]); winSounded = false; }
     else if (id === 'odkaz') shareLink();
     else if (id === 'overit' && !solver) {
       const problems = validateLevel(spec(rows));
@@ -163,7 +172,11 @@ export function mountEditor(el: HTMLElement, ctx: GameContext): GameInstance {
       painting = true;
       paint(tx, ty);
     } else if (!play.state.won) {
-      const placed = play.place(e.button === 2 ? 1 : 0, wx, wy);
+      const byFinger = e.pointerType === 'touch';
+      const placed = byFinger
+        ? placeByFinger(play, nextPortal, wx, wy)
+        : play.place(e.button === 2 ? 1 : 0, wx, wy);
+      if (placed && byFinger) nextPortal = nextPortal === 0 ? 1 : 0;
       ctx.audio.play(placed ? 'click' : 'error');
     }
   };

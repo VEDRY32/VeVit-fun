@@ -22,6 +22,10 @@ export const controlHints = [
   { action: 'a', label: 'Péct', keys: 'mezerník' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukej', label: 'na buchtu a na pomocníky' },
+];
+
 interface Building { id: string; name: string; desc: string; base: number; rate: number; icon: string }
 const BUILDINGS: Building[] = [
   { id: 'babicka', name: 'Babička', desc: 'peče pomalu, ale s láskou', base: 15, rate: 0.3, icon: '👵' },
@@ -212,4 +216,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchHints };

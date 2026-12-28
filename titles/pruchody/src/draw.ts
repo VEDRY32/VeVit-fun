@@ -99,3 +99,17 @@ export function drawWorld(ctx: CanvasRenderingContext2D, game: PruchodyGame, pha
   ctx.fill();
 }
 
+
+/**
+ * Položení prstem. Zeď má na telefonu kolem dvaceti pixelů, takže těsně
+ * vedlejší ťuknutí se přichytí k nejbližšímu místu, kam průchod jde.
+ */
+export function placeByFinger(game: PruchodyGame, index: 0 | 1, x: number, y: number): boolean {
+  if (game.place(index, x, y)) return true;
+  for (const r of [10, 20]) {
+    for (const [dx, dy] of [[0, r], [0, -r], [r, 0], [-r, 0]] as const) {
+      if (game.place(index, x + dx, y + dy)) return true;
+    }
+  }
+  return false;
+}

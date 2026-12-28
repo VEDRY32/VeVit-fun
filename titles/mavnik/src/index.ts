@@ -20,13 +20,12 @@ export const keymap: Partial<Keymap> = {
   up: ['ArrowUp', 'KeyW'],
 };
 
-/** Jediné tlačítko přes celou plochu: tapnutí kamkoliv mávne. */
-export const touchButtons = [
-  { action: 'a', label: '', x: 50, y: 50, size: 0 },
-];
-
 export const controlHints = [
   { action: 'a', label: 'Mávnout', keys: 'mezerník / tap' },
+];
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'kamkoli do hry = mávnout' },
 ];
 
 /** Siluety domů — deterministické, aby pozadí nepoblikávalo mezi snímky. */
@@ -247,4 +246,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchHints };

@@ -4,7 +4,7 @@
 
 import {
   createLoop, createView3D, createReplayRecorder, createJuice, createRng,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createKulickodraha } from '@vevit-games/rules/kulickodraha';
 import { manifest } from './manifest.js';
@@ -20,15 +20,20 @@ export const keymap: Partial<Keymap> = {
   a: ['Space'],
 };
 
-export const touchButtons = [
-  { action: 'left', label: '◀', x: 14, y: 84, size: 62 },
-  { action: 'right', label: '▶', x: 28, y: 84, size: 62 },
-  { action: 'a', label: '⤒', x: 86, y: 84, size: 62 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Řízení do stran', keys: '← →' },
   { action: 'a', label: 'Skok (držením výš)', keys: 'mezerník' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right'] },
+  right: [
+    { action: 'a', label: 'Skok', icon: '⤒', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'podrž skok', label: 'vyskočíš výš' },
 ];
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
@@ -134,4 +139,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

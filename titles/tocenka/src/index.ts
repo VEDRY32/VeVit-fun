@@ -3,7 +3,7 @@
 import {
   box, compose, multiply, mat4, axisRotation, project, screenRay,
   createLoop, createView3D, createJuice, withAttractRenderer, herniPaleta, paleta,
-  type GameContext, type GameInstance, type GameModule, type Keymap, type Renderer3D, type Mesh, type Vec3,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type Renderer3D, type Mesh, type Vec3, type TouchControls,
 } from '@vevit-games/engine';
 import { createTocenka, type Axis, type TocenkaGame, type Turn, type V3 } from '@vevit-games/rules/tocenka';
 import { manifest } from './manifest.js';
@@ -28,7 +28,17 @@ export const controlHints = [
   { action: 'b', label: 'Krok zpět', keys: 'Z' },
 ];
 
-export const touchButtons = [{ action: 'b', label: '↶', x: 90, y: 90, size: 48 }];
+export const touchControls: TouchControls = {
+  right: [
+    { action: 'b', label: 'Zpět', icon: '↶' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni po nálepce', label: 'otočit vrstvu' },
+  { action: 'pointer', keys: 'táhni vedle', label: 'otočit kostku' },
+];
+
 export const hintAnchor = 'vlevo-nahore';
 
 const COLORS = [herniPaleta.cervena, herniPaleta.oranzova, '#F4F4F5', herniPaleta.zluta, herniPaleta.zelena, herniPaleta.modra];
@@ -276,4 +286,4 @@ export function renderAttract(canvas: HTMLCanvasElement, time: number): void {
   });
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

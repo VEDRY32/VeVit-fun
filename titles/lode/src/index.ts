@@ -19,6 +19,10 @@ const BY = 80;
 
 export const controlHints = [{ action: 'pointer', label: 'Výstřel do soupeřova moře', keys: 'klik / tap' }];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'do soupeřova moře = výstřel' },
+];
+
 function drawSea(c: CanvasRenderingContext2D, sea: Sea, x0: number, showShips: boolean, title: string, active: boolean, accent: string): void {
   c.fillStyle = active ? accent : '#9CA3AF';
   c.font = '700 15px Inter, system-ui, sans-serif';
@@ -183,4 +187,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

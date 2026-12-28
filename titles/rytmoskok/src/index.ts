@@ -6,7 +6,7 @@
 
 import {
   mountCanvasGame, drawHeader, createParticles, herniPaleta, withAlpha, getSong,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createRytmoskok, JUMP_H, LIVES, SPIKE_H, TICKS_PER_BEAT, type Judge } from '@vevit-games/rules/rytmoskok';
 import { manifest } from './manifest.js';
@@ -22,6 +22,16 @@ const GROUND = 320;
 export const keymap: Partial<Keymap> = { a: ['Space', 'ArrowUp', 'KeyW'] };
 export const controlHints = [
   { action: 'a', label: 'Skok (na dobu!)', keys: 'mezerník / ťuk' },
+];
+
+export const touchControls: TouchControls = {
+  right: [
+    { action: 'a', label: 'Skok', icon: '⤒', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'kamkoli do hry = skok' },
 ];
 
 const JUDGE_TEXT: Record<Judge, [string, string]> = { perfektne: ['Perfektně!', '#F0ABFC'], dobre: ['Dobře', '#93C5FD'], mimo: ['Mimo rytmus', '#94A3B8'] };
@@ -164,4 +174,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, music: false };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, music: false, touchControls, touchHints };

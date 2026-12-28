@@ -5,7 +5,7 @@
 
 import {
   mountCanvasGame, drawHeader, drawButton, clickedButton, createParticles, herniPaleta, withAlpha, shade,
-  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap,
+  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createObrana, ENEMIES, GH, GW, MAPS, pathCells, pointAt, sellValue, START_LIVES, TOWERS, towerStats, upgradeCost, WAVES,
@@ -26,6 +26,19 @@ export const controlHints = [
   { action: 'pointer', label: 'Stavět / vybrat věž', keys: 'klik' },
   { action: 'a', label: 'Další vlna', keys: 'mezerník' },
   { action: 'b', label: 'Rychlost ×2', keys: 'Z' },
+];
+
+export const touchControls: TouchControls = {
+  left: [
+    { action: 'b', label: 'Rychlost ×2', icon: '»' },
+  ],
+  right: [
+    { action: 'a', label: 'Další vlna', icon: '▶', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na trávu = postavit věž' },
 ];
 
 const KINDS: TowerKind[] = ['sip', 'kanon', 'mraz', 'blesk'];
@@ -264,4 +277,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

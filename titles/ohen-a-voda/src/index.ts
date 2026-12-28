@@ -3,7 +3,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createOhenVoda, TILE, type OhenVodaGame, type Hero, type HeroKind,
@@ -31,6 +31,15 @@ export const keymap: Partial<Keymap> = {
 export const controlHints = [
   { action: 'left', label: 'Voda', keys: '← ↑ →' },
   { action: 'up', label: 'Oheň', keys: 'A W D' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right', 'up'], diagonals: true, player: 2, label: 'Oheň' },
+  right: { dirs: ['left', 'right', 'up'], diagonals: true, label: 'Voda' },
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'každý palec', label: 'vede jednu postavu, šipka nahoru = skok' },
 ];
 
 const HERO_COLOR: Record<HeroKind, string> = {
@@ -320,4 +329,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

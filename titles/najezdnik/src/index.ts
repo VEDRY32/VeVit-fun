@@ -3,7 +3,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createNajezdnik, TILE, MAX_HEALTH, type NajezdnikGame, type Enemy,
@@ -24,17 +24,22 @@ export const keymap: Partial<Keymap> = {
   a: ['Space', 'KeyJ'],
 };
 
-export const touchButtons = [
-  { action: 'left', label: '←', x: 12, y: 80 },
-  { action: 'right', label: '→', x: 32, y: 80 },
-  { action: 'up', label: '⤒', x: 70, y: 80 },
-  { action: 'a', label: '◎', x: 90, y: 80, size: 15 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Pohyb', keys: '← →' },
   { action: 'up', label: 'Skok', keys: '↑' },
   { action: 'a', label: 'Střelba (↑ míří vzhůru)', keys: 'mezerník' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right'] },
+  right: [
+    { action: 'up', label: 'Skok', icon: '⤒' },
+    { action: 'a', label: 'Střelba', icon: '◎', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'drž skok a střílej', label: 'míříš vzhůru' },
 ];
 
 function drawTileBlock(ctx: CanvasRenderingContext2D, x: number, y: number, char: string): void {
@@ -340,5 +345,5 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 }
 
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, touchButtons, controlHints,
+  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints,
 };

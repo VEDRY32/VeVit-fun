@@ -3,12 +3,12 @@ import type { SubmitResponse } from '@vevit-games/engine';
 import {
   createAudioBus, createInput, createRng, createStorage, dailySeed,
   getSong, renderSong, createLevelProgress, type LevelProgressData, CATEGORY_SONG, SONG_SPECS, type SongName,
-  DEFAULT_KEYMAP, PLAYER2_KEYMAP,
+  DEFAULT_KEYMAP, PLAYER2_KEYMAP, isTouchDevice,
   type GameEvent, type GameInstance, type GameModule, type Action,
   type InputManager, type Keymap,
 } from '@vevit-games/engine';
 import {
-  PauseOverlay, ResultScreen, Leaderboard, ControlsHint, TouchOverlay,
+  PauseOverlay, ResultScreen, Leaderboard, ControlsHint, TouchSide, TouchSlider,
   categoryColors, colors, type LeaderboardEntry,
 } from '@vevit-games/ui';
 import { KVIZ_GAMES } from '@vevit-games/rules/kviz';
@@ -21,6 +21,7 @@ import {
 import { completeChallenge, currentStreak } from '../lib/daily.js';
 import { evaluateBadges, EMPTY_STATS, type Badge } from '../lib/badges.js';
 import { navigate } from '../lib/router.js';
+import { canFullscreen, canRotate, enterFullscreen, isFullscreen, leaveFullscreen } from '../lib/fullscreen.js';
 import { createRunTracker } from '../lib/run-tracker.js';
 import type { I18n } from '../lib/i18n.js';
 
@@ -66,6 +67,11 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
   const [myEntry] = useState<LeaderboardEntry | null>(null);
   const [usedActions, setUsedActions] = useState<ReadonlySet<Action>>(new Set());
   const [needsRotate, setNeedsRotate] = useState(false);
+  // Telefon a tablet mají vlastní rozvržení: hra přes celou šířku a tlačítka vedle ní.
+  const [touch] = useState(isTouchDevice);
+  /** Hráč si z pauzy prohlíží režimy a úrovně pod hrou; překryv pauzy je schovaný. */
+  const [menuOpen, setMenuOpen] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
   const [freshBadges, setFreshBadges] = useState<Badge[]>([]);
   // Restart volají i hry samy (událost `restart`), a to zevnitř běžící
   // smyčky — přes ref, aby se do nich nemusela protahovat aktuální funkce.
@@ -128,12 +134,12 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
       const portrait = window.innerHeight > window.innerWidth;
       const wrong = manifest.orientation === 'landscape' ? portrait : !portrait;
       // Výzvu k otočení dává smysl ukazovat jen na malé obrazovce.
-      setNeedsRotate(wrong && window.innerWidth < 900);
+      setNeedsRotate(wrong && (touch || window.innerWidth < 900));
     };
     check();
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
-  }, [manifest]);
+  }, [manifest, touch]);
 
   const startGame = useCallback(async (): Promise<void> => {
     const host = hostRef.current;
@@ -152,6 +158,7 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
     input2Ref.current = null;
     host.replaceChildren();
     setPhase('loading');
+    setMenuOpen(false);
     setResult(null);
     setSubmission(null);
     setScore(0);
@@ -392,6 +399,27 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
     setPhase('playing');
   }, []);
 
+  /** Režimy a úrovně leží pod hrou; na telefonu k nim vede tlačítko v liště. */
+  const openMenu = useCallback((): void => {
+    pauseGame();
+    setMenuOpen(true);
+    panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [pauseGame]);
+
+  const closeMenu = useCallback((): void => {
+    setMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    resumeGame();
+  }, [resumeGame]);
+
+  // Nová partie na telefonu začíná u hry, ne u seznamu režimů pod ní.
+  useEffect(() => {
+    if (touch && phase === 'loading') window.scrollTo({ top: 0 });
+  }, [touch, phase]);
+
+  // Celá obrazovka patří hře; na zbytek portálu se s ní neodchází.
+  useEffect(() => () => void leaveFullscreen(), []);
+
   /**
    * Restart je nové spuštění hry, ne jen `instance.restart()`: ten nechá
    * portálu staré skóre a hře starý běh i seed, takže další výsledek by
@@ -441,8 +469,33 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
     .filter((e) => e.manifest.category === manifest.category && e.manifest.slug !== slug)
     .slice(0, 4);
 
+  const spec = moduleRef.current?.touchControls;
+  const controls = touch ? (typeof spec === 'function' ? spec(mode) : spec) : undefined;
+  // Leváci mají strany prohozené. Dva kříže patří dvěma hráčům a ti zůstávají
+  // na své straně displeje.
+  const twoPads = controls?.left && 'dirs' in controls.left && controls.right && 'dirs' in controls.right;
+  const [leftSpec, rightSpec] = settings.leftHanded && !twoPads
+    ? [controls?.right, controls?.left]
+    : [controls?.left, controls?.right];
+  const hasDeck = Boolean(leftSpec || rightSpec);
+  const hints = (touch ? moduleRef.current?.touchHints : undefined) ?? moduleRef.current?.controlHints ?? [];
+  const sides = input && (
+    <>
+      <TouchSide side="levy" spec={leftSpec} input={input} input2={input2Ref.current} haptics={settings.haptics} />
+      <TouchSide side="pravy" spec={rightSpec} input={input} input2={input2Ref.current} haptics={settings.haptics} />
+    </>
+  );
+  const pageClass = [
+    'hra',
+    touch && 'hra--dotyk',
+    hasDeck && 'hra--s-tlacitky',
+    hasDeck && !(leftSpec && rightSpec) && 'hra--jedna-strana',
+    controls?.slider && 'hra--s-posuvnikem',
+    `hra--tlacitka-${settings.touchSize}`,
+  ].filter(Boolean).join(' ');
+
   return (
-    <div className="hra" style={{ ['--akcent' as string]: accent }}>
+    <div className={pageClass} style={{ ['--akcent' as string]: accent }}>
       <div className="hra__lista">
         <a className="hra__zpet" href={`/${i18n.locale}/`}>
           <span aria-hidden="true">‹</span>
@@ -462,6 +515,22 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
               {settings.muted ? 'Zapnout zvuk' : 'Ztlumit zvuk'}
             </span>
           </button>
+          {touch && canFullscreen() && (
+            <button
+              type="button"
+              className="hra__ikona"
+              onClick={() => void (isFullscreen() ? leaveFullscreen() : enterFullscreen('any'))}
+            >
+              <span aria-hidden="true">⛶</span>
+              <span className="vizualne-skryte">{i18n.t('game.fullscreen')}</span>
+            </button>
+          )}
+          {touch && (
+            <button type="button" className="hra__ikona" onClick={openMenu}>
+              <span aria-hidden="true">☰</span>
+              <span className="vizualne-skryte">{i18n.t('game.menu')}</span>
+            </button>
+          )}
           <button
             type="button"
             className="hra__ikona"
@@ -474,6 +543,7 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
       </div>
 
       <div className="hra__telo">
+        <div className="hra__stul">
         <div
           className="hra__plocha"
           style={{
@@ -492,9 +562,9 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
               </button>
             </div>
           )}
-          {needsRotate && <p className="hra__otoc">{i18n.t('game.rotate')}</p>}
+          {needsRotate && !touch && <p className="hra__otoc">{i18n.t('game.rotate')}</p>}
 
-          {moduleRef.current?.controlHints && (
+          {!touch && moduleRef.current?.controlHints && (
             <ControlsHint
               visible={phase === 'playing'}
               used={usedActions}
@@ -506,19 +576,33 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
               }))}
             />
           )}
-
-          {/* Dotykové ovládání patří nad herní plochu, ne nad celou stránku. */}
-          {input && moduleRef.current?.touchButtons && (
-            <TouchOverlay
-              input={input}
-              buttons={moduleRef.current.touchButtons.map((b) => ({ ...b, action: b.action as Action }))}
-              leftHanded={settings.leftHanded}
-              visible={phase === 'playing'}
-            />
-          )}
         </div>
 
-        <aside className="hra__panel">
+        {/* Dotykové ovládání leží vedle hry nebo pod ní, nikdy přes ni. */}
+        {controls?.slider && <TouchSlider label={controls.slider} host={hostRef} />}
+        {hasDeck && sides}
+        {touch && (needsRotate || hints.length > 0) && (
+          <div className="hra__tip">
+            {needsRotate && (canRotate()
+              ? (
+                <button type="button" className="rezim" onClick={() => void enterFullscreen(manifest.orientation)}>
+                  ⟳ {i18n.t(manifest.orientation === 'landscape' ? 'game.rotate' : 'game.rotatePortrait')}
+                </button>
+              )
+              : <span>{i18n.t(manifest.orientation === 'landscape' ? 'game.rotate' : 'game.rotatePortrait')}</span>)}
+            {!needsRotate && hints.slice(0, 2).map((hint) => (
+              <span key={hint.keys + hint.label}><b>{hint.keys}</b> {hint.label}</span>
+            ))}
+          </div>
+        )}
+        </div>
+
+        <aside className="hra__panel" ref={panelRef}>
+          {menuOpen && (
+            <button type="button" className="tlacitko tlacitko--hlavni hra__zpet-do-hry" onClick={closeMenu}>
+              {i18n.t('game.back')}
+            </button>
+          )}
           <section>
             <h2>{i18n.t('game.mode')}</h2>
             <div className="rezimy">
@@ -570,8 +654,8 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
           <section>
             <h2>{i18n.t('game.controls')}</h2>
             <ul className="ovladani">
-              {(moduleRef.current?.controlHints ?? []).map((hint) => (
-                <li key={hint.action + hint.keys}>
+              {hints.map((hint) => (
+                <li key={hint.keys + hint.label}>
                   <kbd>{hint.keys}</kbd>
                   <span>{hint.label}</span>
                 </li>
@@ -602,8 +686,8 @@ export function GamePage({ slug, i18n, settings, onSettingsChange }: GamePagePro
       )}
 
       <PauseOverlay
-        open={phase === 'paused'}
-        controls={(moduleRef.current?.controlHints ?? []).map((hint) => ({
+        open={phase === 'paused' && !menuOpen}
+        controls={hints.map((hint) => ({
           keys: hint.keys,
           label: hint.label,
         }))}

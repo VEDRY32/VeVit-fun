@@ -59,6 +59,10 @@ export const controlHints = [
   { action: 'back', label: 'Zrušit výběr', keys: 'Esc' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na čtyři slova, která patří k sobě' },
+];
+
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   const c = canvas.getContext('2d');
   if (!c) return;
@@ -398,4 +402,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

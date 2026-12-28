@@ -26,6 +26,10 @@ export const controlHints = [
   { action: 'start', label: 'Spustit erupci', keys: 'Enter' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni', label: 'po mapě = kopat nebo stavět' },
+];
+
 function terrainColor(h: number): [number, number, number] {
   const stops: [number, [number, number, number]][] = [[0, [101, 163, 13]], [4, [77, 124, 15]], [7, [120, 113, 108]], [10, [87, 83, 78]], [14, [68, 64, 60]]];
   for (let k = 1; k < stops.length; k++) {
@@ -226,4 +230,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchHints };

@@ -1,9 +1,9 @@
 /** Kostka — převalující se kvádr nad dlaždicovým ostrovem. */
 
 import {
-  paleta, herniPaleta,
+  createSwipe, paleta, herniPaleta,
   createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha, easing,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createKostka, LEVELS, FALL_TICKS,
@@ -28,16 +28,20 @@ export const keymap: Partial<Keymap> = {
   b: ['KeyR'],
 };
 
-export const touchButtons = [
-  { action: 'left', label: '←', x: 12, y: 78 },
-  { action: 'right', label: '→', x: 30, y: 78 },
-  { action: 'up', label: '↑', x: 80, y: 66 },
-  { action: 'down', label: '↓', x: 80, y: 88 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Převalit kostku', keys: '← ↑ → ↓' },
   { action: 'b', label: 'Úroveň znovu', keys: 'R' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right', 'up', 'down'] },
+  right: [
+    { action: 'b', label: 'Znovu', icon: '⟲' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'švihni', label: 'převalit kostku' },
 ];
 
 const TILE_COLORS: Record<Tile, string> = {
@@ -259,9 +263,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     }
   };
 
+  const swipe = createSwipe(surface.canvas, (dir) => {
+    if (!game.state.won && game.move(dir)) ctx.audio.play('move');
+  });
+
   /** Klik nebo tap ve směru od kostky = tah tím směrem. */
   const onPointerUp = (e: PointerEvent): void => {
-    if (game.state.won) return;
+    if (game.state.won || swipe.swiped()) return;
     const local = surface.toLogical(e.clientX, e.clientY);
     const { x: ox, y: oy } = origin();
     const cells = game.blockCells();
@@ -330,11 +338,12 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     destroy() {
       loop.stop();
       surface.canvas.removeEventListener('pointerup', onPointerUp);
+      swipe.destroy();
       surface.destroy();
     },
   };
 }
 
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, touchButtons, controlHints,
+  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints,
 };

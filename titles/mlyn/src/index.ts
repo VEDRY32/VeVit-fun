@@ -20,6 +20,10 @@ export const controlHints = [
   { action: 'pointer', label: 'Po mlýnu vyber soupeřův kámen', keys: '' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'položit nebo vybrat kámen' },
+];
+
 const pos = (i: number): [number, number] => [BX + POINTS[i]![0] * STEP, BY + POINTS[i]![1] * STEP];
 
 function drawBoard(c: CanvasRenderingContext2D, s: MlynState, marks: { selected: number; targets: number[]; removable: number[] }, accent: string): void {
@@ -167,4 +171,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

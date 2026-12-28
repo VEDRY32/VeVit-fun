@@ -3,7 +3,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, roundRect, centerText, withAlpha, shade,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createHledacMin, DIFFICULTIES, type HledacConfig } from '@vevit-games/rules/hledac-min';
 import { manifest } from './manifest.js';
@@ -11,6 +11,8 @@ import { manifest } from './manifest.js';
 const VIEW_W = 620;
 const VIEW_H = 640;
 const HEADER = 56;
+/** Jak dlouho podržet prst, než položí vlajku (kroky po 1/60 s). */
+const LONG_PRESS = 21;
 
 /**
  * Barvy čísel. Nejsou jen odstíny jedné škály — sousední hodnoty se liší
@@ -37,15 +39,22 @@ export const keymap: Partial<Keymap> = {
   a: ['Space'], b: ['KeyF'],
 };
 
-export const touchButtons = [
-  { action: 'b', label: '⚑', x: 88, y: 88, size: 64 },
-];
-
 export const controlHints = [
   { action: 'pointer', label: 'Odkrýt pole', keys: 'klik' },
   { action: 'b', label: 'Vlajka', keys: 'pravý klik / F' },
   { action: 'left', label: 'Kurzor', keys: '← ↑ → ↓' },
   { action: 'a', label: 'Odkrýt kurzorem', keys: 'mezerník' },
+];
+
+export const touchControls: TouchControls = {
+  right: [
+    { action: 'y', label: 'Vlajka / odkrýt', icon: '⚑', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'odkrýt pole' },
+  { action: 'pointer', keys: 'podrž', label: 'položit vlajku' },
 ];
 
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
@@ -110,6 +119,15 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   let cursorY = 0;
   let showCursor = false;
 
+  /**
+   * Prst na ploše. Pole se odkryje až při zvednutí a do té doby ho jde
+   * posunutím změnit; `held` znamená, že podržení už položilo vlajku.
+   */
+  let press: {
+    id: number; start: { x: number; y: number }; cell: { x: number; y: number } | null;
+    ticks: number; moved: boolean; held: boolean;
+  } | null = null;
+
   const cell = Math.min(
     (VIEW_W - 24) / game.config.width,
     (VIEW_H - HEADER - 24) / game.config.height,
@@ -142,29 +160,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     }
   };
 
-  const draw = (): void => {
+  const drawCells = (x0: number, y0: number, x1: number, y1: number): void => {
     const c = surface.ctx;
-    c.fillStyle = ctx.theme.background;
-    c.fillRect(0, 0, VIEW_W, VIEW_H);
-
-    // Hlavička: zbývající miny, čas, přepínač vlajky.
-    const remaining = game.config.mines - game.state.flagsUsed;
-    c.font = '600 20px system-ui, sans-serif';
-    c.textAlign = 'left';
-    c.textBaseline = 'middle';
-    c.fillStyle = ctx.theme.text;
-    c.fillText(`⚑ ${remaining}`, 20, HEADER / 2);
-
-    c.textAlign = 'right';
-    c.fillText(`${(game.elapsedMs() / 1000).toFixed(1)} s`, VIEW_W - 20, HEADER / 2);
-
-    c.textAlign = 'center';
-    c.font = '500 13px system-ui, sans-serif';
-    c.fillStyle = flagMode ? ctx.theme.accent : ctx.theme.textMuted;
-    c.fillText(flagMode ? 'režim vlajky' : 'režim odkrývání', VIEW_W / 2, HEADER / 2);
-
-    for (let y = 0; y < game.config.height; y++) {
-      for (let x = 0; x < game.config.width; x++) {
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
         const index = game.index(x, y);
         const state = game.state.cells[index]!;
         const px = originX + x * cell;
@@ -226,6 +225,72 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         }
       }
     }
+  };
+
+  /** Lupa nad prstem: na expertu má pole na telefonu jen pár milimetrů. */
+  const drawLoupe = (): void => {
+    if (!press?.cell || press.held) return;
+    const c = surface.ctx;
+    const { x, y } = press.cell;
+    const cssCell = (cell * surface.canvas.getBoundingClientRect().width) / VIEW_W;
+    if (cssCell >= 30) return;
+    const zoom = 88 / cell;
+    const radius = 132;
+    const cx = Math.min(VIEW_W - radius - 4, Math.max(radius + 4, originX + (x + 0.5) * cell));
+    const above = originY + y * cell - radius - 60;
+    // U horního okraje by lupa vyjela ven, proto se odsune do strany níž.
+    const side = cx < VIEW_W / 2 ? 1 : -1;
+    const fits = above >= radius + 4;
+    const lx = fits ? cx : Math.min(VIEW_W - radius - 4, Math.max(radius + 4, cx + side * (radius + 90)));
+    const ly = fits ? above : radius + 4;
+    c.save();
+    c.beginPath();
+    c.arc(lx, ly, radius, 0, Math.PI * 2);
+    c.fillStyle = ctx.theme.background;
+    c.fill();
+    c.save();
+    c.clip();
+    c.translate(lx, ly);
+    c.scale(zoom, zoom);
+    c.translate(-(originX + (x + 0.5) * cell), -(originY + (y + 0.5) * cell));
+    drawCells(
+      Math.max(0, x - 2), Math.max(0, y - 2),
+      Math.min(game.config.width, x + 3), Math.min(game.config.height, y + 3),
+    );
+    c.strokeStyle = ctx.theme.accent;
+    c.lineWidth = 3 / zoom;
+    c.strokeRect(originX + x * cell, originY + y * cell, cell, cell);
+    c.restore();
+    c.strokeStyle = ctx.theme.accent;
+    c.lineWidth = 3;
+    c.beginPath();
+    c.arc(lx, ly, radius, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+  };
+
+  const draw = (): void => {
+    const c = surface.ctx;
+    c.fillStyle = ctx.theme.background;
+    c.fillRect(0, 0, VIEW_W, VIEW_H);
+
+    // Hlavička: zbývající miny, čas, přepínač vlajky.
+    const remaining = game.config.mines - game.state.flagsUsed;
+    c.font = '600 20px system-ui, sans-serif';
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillStyle = ctx.theme.text;
+    c.fillText(`⚑ ${remaining}`, 20, HEADER / 2);
+
+    c.textAlign = 'right';
+    c.fillText(`${(game.elapsedMs() / 1000).toFixed(1)} s`, VIEW_W - 20, HEADER / 2);
+
+    c.textAlign = 'center';
+    c.font = '500 13px system-ui, sans-serif';
+    c.fillStyle = flagMode ? ctx.theme.accent : ctx.theme.textMuted;
+    c.fillText(flagMode ? 'režim vlajky' : 'režim odkrývání', VIEW_W / 2, HEADER / 2);
+
+    drawCells(0, 0, game.config.width, game.config.height);
 
     if (showCursor) {
       c.strokeStyle = ctx.theme.accent;
@@ -233,9 +298,33 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       roundRect(c, originX + cursorX * cell, originY + cursorY * cell, cell, cell, 3);
       c.stroke();
     }
+    drawLoupe();
+  };
+
+  const onPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType !== 'touch' || press || game.state.over) return;
+    const start = surface.toLogical(e.clientX, e.clientY);
+    press = { id: e.pointerId, start, cell: toCell(start.x, start.y), ticks: 0, moved: false, held: false };
+  };
+  const onPointerMove = (e: PointerEvent): void => {
+    if (press?.id !== e.pointerId) return;
+    const local = surface.toLogical(e.clientX, e.clientY);
+    // Prst se při držení vždycky trochu chvěje; to ještě není posun.
+    if (!press.moved && Math.hypot(local.x - press.start.x, local.y - press.start.y) < 14) return;
+    press.moved = true;
+    press.cell = toCell(local.x, local.y);
+  };
+  const onPointerCancel = (e: PointerEvent): void => {
+    if (press?.id === e.pointerId) press = null;
   };
 
   const onPointerUp = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') {
+      if (press?.id !== e.pointerId) return;
+      const { held } = press;
+      press = null;
+      if (held) return;
+    }
     if (game.state.over) return;
     const rect = surface.canvas.getBoundingClientRect();
     const local = surface.toLogical(e.clientX, e.clientY);
@@ -249,6 +338,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 
     const target = toCell(local.x, local.y);
     if (!target) return;
+    showCursor = false;
 
     const rightClick = e.button === 2;
     if (rightClick || flagMode) {
@@ -264,6 +354,9 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 
   const onContextMenu = (e: Event): void => e.preventDefault();
+  surface.canvas.addEventListener('pointerdown', onPointerDown);
+  surface.canvas.addEventListener('pointermove', onPointerMove);
+  surface.canvas.addEventListener('pointercancel', onPointerCancel);
   surface.canvas.addEventListener('pointerup', onPointerUp);
   surface.canvas.addEventListener('contextmenu', onContextMenu);
 
@@ -273,6 +366,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (finished) return;
         input.sample();
         game.tick();
+
+        if (input.pressed('y')) flagMode = !flagMode;
+        if (press?.cell && !press.held && !press.moved && !flagMode && ++press.ticks >= LONG_PRESS) {
+          press.held = true;
+          game.toggleFlag(press.cell.x, press.cell.y);
+          ctx.audio.play('tick');
+        }
 
         // Ovládání klávesnicí — plnohodnotná alternativa k myši.
         if (input.pressed('left')) { cursorX = Math.max(0, cursorX - 1); showCursor = true; }
@@ -309,6 +409,9 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     resume: () => loop.resume(),
     destroy() {
       loop.stop();
+      surface.canvas.removeEventListener('pointerdown', onPointerDown);
+      surface.canvas.removeEventListener('pointermove', onPointerMove);
+      surface.canvas.removeEventListener('pointercancel', onPointerCancel);
       surface.canvas.removeEventListener('pointerup', onPointerUp);
       surface.canvas.removeEventListener('contextmenu', onContextMenu);
       surface.destroy();
@@ -316,4 +419,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

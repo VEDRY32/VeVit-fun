@@ -6,9 +6,9 @@
  */
 
 import {
-  paleta, herniPaleta,
+  createSwipe, paleta, herniPaleta,
   createLoop, createSurface, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createHladovec, MAZE_W, MAZE_H, type Dir, type ChaserKind, type Chaser,
@@ -42,15 +42,16 @@ export const keymap: Partial<Keymap> = {
   down: ['ArrowDown', 'KeyS'],
 };
 
-export const touchButtons = [
-  { action: 'left', label: '◀', x: 10, y: 93, size: 54 },
-  { action: 'up', label: '▲', x: 26, y: 86, size: 54 },
-  { action: 'down', label: '▼', x: 26, y: 97, size: 54 },
-  { action: 'right', label: '▶', x: 42, y: 93, size: 54 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Pohyb bludištěm', keys: '← ↑ → ↓' },
+];
+
+export const touchControls: TouchControls = {
+  right: { dirs: ['left', 'right', 'up', 'down'] },
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'švihni', label: 'po bludišti = změna směru' },
 ];
 
 /** Chlupatý chomáč prachu: kruh s nepravidelnými chloupky a očima. */
@@ -313,23 +314,11 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   );
 
   // Švih prstem je na mobilu rychlejší než kříž.
-  let swipeStart: { x: number; y: number } | null = null;
-  const onDown = (e: PointerEvent): void => { swipeStart = { x: e.clientX, y: e.clientY }; };
-  const onUp = (e: PointerEvent): void => {
-    if (!swipeStart) return;
-    const dx = e.clientX - swipeStart.x;
-    const dy = e.clientY - swipeStart.y;
-    swipeStart = null;
-    if (Math.hypot(dx, dy) < 24) return;
-    const dir: Dir = Math.abs(dx) > Math.abs(dy)
-      ? (dx > 0 ? 'right' : 'left')
-      : (dy > 0 ? 'down' : 'up');
+  const swipe = createSwipe(surface.canvas, (dir) => {
+    // Stisk a hned puštění: vstup ho podrží právě jeden krok = jedna předvolba směru.
     input.setVirtual(dir, true);
-    // Jedno klepnutí = jedna předvolba směru.
-    window.setTimeout(() => input.setVirtual(dir, false), 40);
-  };
-  surface.canvas.addEventListener('pointerdown', onDown);
-  window.addEventListener('pointerup', onUp);
+    input.setVirtual(dir, false);
+  }, { repeat: true });
 
   loop.start();
   ctx.emit({ type: 'ready' });
@@ -340,11 +329,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     resume: () => loop.resume(),
     destroy() {
       loop.stop();
-      surface.canvas.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointerup', onUp);
+      swipe.destroy();
       surface.destroy();
     },
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

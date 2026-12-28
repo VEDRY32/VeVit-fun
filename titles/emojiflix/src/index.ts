@@ -52,6 +52,10 @@ export const controlHints = [
   { action: 'start', label: 'Tipnout / další', keys: 'Enter' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'do políčka a piš název' },
+];
+
 const KIND_LABEL: Record<string, string> = { film: 'Film', 'seriál': 'Seriál', kniha: 'Kniha' };
 
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
@@ -410,4 +414,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

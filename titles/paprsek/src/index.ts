@@ -18,6 +18,10 @@ const BEAM = [herniPaleta.cervena, herniPaleta.zelena, herniPaleta.modra];
 
 export const controlHints = [{ action: 'pointer', label: 'Otočit zrcadlo / sklo', keys: 'klik / tap' }];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na zrcadlo = otočit' },
+];
+
 function drawLevel(c: CanvasRenderingContext2D, g: PaprsekGame, time: number): void {
   const { size, cells } = g.level;
   const cell = BOARD / size;
@@ -164,4 +168,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

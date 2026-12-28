@@ -24,6 +24,10 @@ export const controlHints = [
   { action: 'pointer', label: 'Líznout / stát', keys: 'klik na balíček' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na kartu = zahrát, na balíček = líznout' },
+];
+
 function handLayout(n: number): { x: number; step: number } {
   const step = Math.min(CW + 8, (VW - 60 - CW) / Math.max(1, n - 1));
   const total = step * (n - 1) + CW;
@@ -189,4 +193,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

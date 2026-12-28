@@ -2,7 +2,7 @@
 
 import {
   mountCanvasGame, drawHeader, drawButton, clickedButton, drawCardFace, drawCardBack, herniPaleta,
-  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap,
+  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createOkoBere, handValue, ROUNDS, type Card, type OkoGame } from '@vevit-games/rules/oko-bere';
 import { manifest } from './manifest.js';
@@ -18,6 +18,19 @@ export const keymap: Partial<Keymap> = { a: ['Space', 'KeyL'], b: ['Enter', 'Key
 export const controlHints = [
   { action: 'a', label: 'Líznout', keys: 'mezerník / L' },
   { action: 'b', label: 'Stačí / další kolo', keys: 'Enter / S' },
+];
+
+export const touchControls: TouchControls = {
+  left: [
+    { action: 'b', label: 'Stačí / dál', icon: '✋' },
+  ],
+  right: [
+    { action: 'a', label: 'Líznout', icon: '🂠', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na sázku a hraj' },
 ];
 
 const OUTCOME: Record<string, [string, string]> = {
@@ -150,4 +163,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

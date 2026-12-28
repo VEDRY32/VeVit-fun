@@ -5,7 +5,7 @@
 
 import {
   box, sphere, cylinder, cone, compose, mat4, mount3DGame, hudText, withAttractRenderer, herniPaleta,
-  type GameContext, type GameInstance, type GameModule, type Keymap, type Renderer3D, type Mesh, type Vec3,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type Renderer3D, type Mesh, type Vec3, type TouchControls,
 } from '@vevit-games/engine';
 import { createPodzemi, DIRS, scoreOf, type Action, type Monster, type Podzemi, type PodzemiState } from '@vevit-games/rules/podzemi';
 import { manifest } from './manifest.js';
@@ -22,6 +22,19 @@ export const controlHints = [
   { action: 'left', label: 'Otočit se', keys: '← →' },
   { action: 'l', label: 'Úkrok', keys: 'Q / E' },
   { action: 'pointer', label: 'Třetiny obrazovky: otočka, krok', keys: 'tap' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right', 'up', 'down'] },
+  right: [
+    { action: 'l', label: 'Úkrok vlevo', icon: '⇤' },
+    { action: 'r', label: 'Úkrok vpravo', icon: '⇥' },
+    { action: 'a', label: 'Čekat', icon: '…' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'střed = krok, kraj = otočka' },
 ];
 
 interface Meshes { wall: Mesh; tile: Mesh; ball: Mesh; cube: Mesh; disc: Mesh; cone: Mesh; potion: Mesh }
@@ -237,4 +250,4 @@ export function renderAttract(canvas: HTMLCanvasElement, time: number): void {
   });
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

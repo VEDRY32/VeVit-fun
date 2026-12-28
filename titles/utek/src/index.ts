@@ -3,7 +3,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, createReplayRecorder, roundRect, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createUtek, WORLD_W, WORLD_H, LANE_Y, RUNNER_X, RUNNER_W, RUNNER_H,
@@ -19,15 +19,20 @@ export const keymap: Partial<Keymap> = {
   a: ['Space'],
 };
 
-export const touchButtons = [
-  { action: 'up', label: '↑', x: 14, y: 62 },
-  { action: 'down', label: '↓', x: 14, y: 88 },
-  { action: 'a', label: '⤒', x: 86, y: 80, size: 15 },
-];
-
 export const controlHints = [
   { action: 'up', label: 'Změna pruhu', keys: '↑ ↓' },
   { action: 'a', label: 'Přeskok', keys: 'mezerník' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['up', 'down'] },
+  right: [
+    { action: 'a', label: 'Přeskok', icon: '⤒', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'šipky', label: 'změna pruhu' },
 ];
 
 function drawObstacle(ctx: CanvasRenderingContext2D, obstacle: Obstacle, y: number): void {
@@ -282,5 +287,5 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 }
 
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, touchButtons, controlHints,
+  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints,
 };

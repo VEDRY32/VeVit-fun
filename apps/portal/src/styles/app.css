@@ -476,41 +476,6 @@
   gap: var(--s-sm);
 }
 
-.dotyk {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.dotyk__tlacitko {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  pointer-events: auto;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: rgba(24, 27, 33, 0.55);
-  color: var(--text);
-  font-size: 15px;
-  display: grid;
-  place-items: center;
-  /* Minimálně 48 px na dotek — menší se netrefí palcem. */
-  min-width: 48px;
-  min-height: 48px;
-  touch-action: none;
-  user-select: none;
-}
-
-.dotyk__tlacitko:active {
-  background: rgba(16, 185, 129, 0.35);
-}
-
-/* Na zařízení s myší dotykový overlay nepatří. */
-@media (hover: hover) and (pointer: fine) {
-  .dotyk {
-    display: none;
-  }
-}
-
 /* --- Překryvy ------------------------------------------------------------ */
 
 .prekryv {
@@ -932,8 +897,7 @@ input[type='checkbox'] {
     gap: var(--s-sm);
   }
 
-  /* Nápověda ovládání by na malém displeji překryla herní plochu.
-     Dotykové ovládání je samo o sobě čitelné, takže ji vypínáme. */
+  /* Nápověda ovládání by na malém displeji překryla herní plochu. */
   .napoveda {
     display: none;
   }
@@ -1174,4 +1138,271 @@ input[type='checkbox'] {
   border: 1px solid var(--linka);
   background: var(--noc);
   font-size: var(--fs-xs);
+}
+
+/* --- Hra na telefonu a tabletu --------------------------------------------
+   Hra dostane celou šířku (na výšku) nebo celou výšku (na šířku) displeje.
+   Tlačítka leží pod ní, respektive po stranách, a nikdy ji nezakrývají. */
+
+.hra__stul {
+  min-width: 0;
+}
+
+.hra--dotyk {
+  --lista: 48px;
+  --meritko: 1;
+  /* Výška pruhu s tlačítky na výšku a šířka okraje na šířku. */
+  --pruh: 0px;
+  --okraj: 52px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  /* Dvojité ťuknutí na tlačítko nesmí stránku přiblížit. */
+  touch-action: manipulation;
+}
+
+/* Okraje stránky by hru zmenšily a na šířku posunuly její spodek pod displej. */
+.obsah--hra:has(.hra--dotyk) { padding: 0; }
+
+.hra--tlacitka-mala { --meritko: 0.85; }
+.hra--tlacitka-velka { --meritko: 1.15; }
+
+.hra--dotyk.hra--s-tlacitky {
+  --pruh: calc(172px * var(--meritko));
+  --okraj: calc(140px * var(--meritko));
+}
+
+.hra--dotyk.hra--s-posuvnikem { --pruh: 92px; }
+
+.hra--dotyk .hra__lista {
+  height: var(--lista);
+  padding: 0 max(var(--s-sm), env(safe-area-inset-right)) 0 max(var(--s-sm), env(safe-area-inset-left));
+  gap: var(--s-sm);
+}
+
+.hra--dotyk .hra__zpet {
+  min-width: 40px;
+  height: 40px;
+  justify-content: center;
+  font-size: var(--fs-lg);
+}
+
+.hra--dotyk .hra__zpet-text { display: none; }
+.hra--dotyk .hra__ikona { width: 40px; height: 40px; }
+
+.hra--dotyk .hra__telo {
+  display: block;
+  padding: 0 0 env(safe-area-inset-bottom);
+}
+
+.hra--dotyk .hra__plocha {
+  grid-area: plocha;
+  width: min(100%, calc((100dvh - var(--lista) - var(--pruh) - 28px) * var(--pomer-w) / var(--pomer-h)));
+  border: 0;
+  border-radius: 0;
+}
+
+.hra--dotyk .hra__stul {
+  display: grid;
+  grid-template: 'plocha plocha' auto 'tip tip' auto 'posuvnik posuvnik' auto 'levy pravy' 1fr / 1fr 1fr;
+}
+
+/* Hra s tlačítky zabere první obrazovku celou, ať palce neleží u režimů. */
+.hra--dotyk.hra--s-tlacitky .hra__stul,
+.hra--dotyk.hra--s-posuvnikem .hra__stul {
+  min-height: calc(100dvh - var(--lista) - env(safe-area-inset-bottom));
+}
+
+.hra--dotyk .hra__panel {
+  border-width: 1px 0;
+  border-radius: 0;
+  margin-top: var(--s-sm);
+}
+
+.hra--dotyk .rezim { min-height: 40px; }
+
+.hra__zpet-do-hry {
+  position: sticky;
+  top: var(--s-sm);
+  z-index: 5;
+}
+
+.hra__tip {
+  grid-area: tip;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 2px var(--s-md);
+  min-height: 28px;
+  padding: 4px var(--s-sm);
+  font-size: var(--fs-xs);
+  color: var(--text-tlumeny);
+  text-align: center;
+}
+
+.hra__tip b { color: var(--text); font-weight: 600; }
+
+.posuvnik {
+  grid-area: posuvnik;
+  align-self: stretch;
+  min-height: 84px;
+  margin: 0 var(--s-sm) var(--s-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-md);
+  border: 1px dashed var(--linka-svetla);
+  border-radius: var(--r-tile);
+  color: var(--text-tlumeny);
+  font-size: var(--fs-xs);
+  touch-action: none;
+}
+
+.hra--s-posuvnikem .hra__stul { grid-template-rows: auto auto 1fr auto; }
+
+.dotyk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(12px * var(--meritko));
+  align-items: center;
+  align-content: center;
+  justify-content: center;
+  padding: var(--s-sm);
+  /* Tah mimo tlačítko nesmí posunout stránku uprostřed hry. */
+  touch-action: none;
+}
+
+.dotyk--levy { grid-area: levy; }
+.dotyk--pravy { grid-area: pravy; }
+
+.dotyk-tlacitko {
+  --prumer: calc(64px * var(--meritko));
+  width: var(--prumer);
+  height: var(--prumer);
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--linka-svetla);
+  background: var(--pult-svetly);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  touch-action: none;
+}
+
+.dotyk-tlacitko--hlavni {
+  --prumer: calc(80px * var(--meritko));
+  border-color: var(--akcent);
+}
+
+.dotyk-tlacitko__ikona { font-size: calc(20px * var(--meritko)); line-height: 1.1; }
+.dotyk-tlacitko__popis { font-size: 10px; line-height: 1.1; color: var(--text-tlumeny); max-width: 92%; }
+
+.dotyk-tlacitko.je-stisknuty,
+.kriz__smer.je-stisknuty {
+  background: color-mix(in srgb, var(--akcent) 45%, var(--pult));
+  border-color: var(--akcent);
+}
+
+.kriz-obal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.kriz__popis { font-size: var(--fs-xs); color: var(--text-tlumeny); }
+
+.kriz {
+  --dilek: calc(50px * var(--meritko));
+  display: grid;
+  gap: 2px;
+  touch-action: none;
+}
+
+.kriz--plny { grid-template: repeat(3, var(--dilek)) / repeat(3, var(--dilek)); }
+.kriz--vodorovny { --dilek: calc(70px * var(--meritko)); grid-template: var(--dilek) / repeat(2, var(--dilek)); }
+.kriz--svisly { --dilek: calc(70px * var(--meritko)); grid-template: repeat(2, var(--dilek)) / var(--dilek); }
+
+.kriz__smer {
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--linka-svetla);
+  border-radius: var(--r-tile);
+  background: var(--pult-svetly);
+  color: var(--text);
+  font-size: calc(17px * var(--meritko));
+  pointer-events: none;
+}
+
+.kriz--plny .kriz__smer--up { grid-area: 1 / 2; }
+.kriz--plny .kriz__smer--left { grid-area: 2 / 1; }
+.kriz--plny .kriz__smer--right { grid-area: 2 / 3; }
+.kriz--plny .kriz__smer--down { grid-area: 3 / 2; }
+
+/* Jediná strana tlačítek je na výšku uprostřed, kam dosáhnou oba palce. */
+@media (orientation: portrait) {
+  .hra--jedna-strana .dotyk { grid-column: 1 / -1; }
+}
+
+@media (orientation: landscape) {
+  .hra--dotyk .hra__lista {
+    position: absolute;
+    inset: 0 0 auto;
+    height: auto;
+    padding-top: 6px;
+    align-items: flex-start;
+    border: 0;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .hra--dotyk .hra__lista > a,
+  .hra--dotyk .hra__lista button { pointer-events: auto; }
+
+  .hra--dotyk .hra__nazev,
+  .hra--dotyk .hra__skore { display: none; }
+
+  .hra--dotyk .hra__nastroje {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    width: calc(var(--okraj) - 8px);
+  }
+
+  .hra--dotyk .hra__stul,
+  .hra--dotyk.hra--s-tlacitky .hra__stul,
+  .hra--dotyk.hra--s-posuvnikem .hra__stul {
+    grid-template: 'levy plocha pravy' 100dvh / minmax(var(--okraj), 1fr) auto minmax(var(--okraj), 1fr);
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    min-height: 0;
+  }
+
+  .hra--dotyk .hra__plocha {
+    align-self: center;
+    width: min(
+      calc(100vw - 2 * var(--okraj) - env(safe-area-inset-left) - env(safe-area-inset-right)),
+      calc(100dvh * var(--pomer-w) / var(--pomer-h))
+    );
+  }
+
+  .hra--dotyk .dotyk {
+    align-self: end;
+    align-content: flex-end;
+    padding: 0 4px max(14px, env(safe-area-inset-bottom));
+    gap: calc(8px * var(--meritko));
+  }
+
+  .hra--dotyk .kriz--plny { --dilek: calc(43px * var(--meritko)); }
+  .hra--dotyk .kriz--vodorovny { --dilek: calc(64px * var(--meritko)); }
+
+  .hra--dotyk .dotyk-tlacitko { --prumer: calc(58px * var(--meritko)); }
+  .hra--dotyk .dotyk-tlacitko--hlavni { --prumer: calc(70px * var(--meritko)); }
+
+  .hra__tip,
+  .posuvnik { display: none; }
 }

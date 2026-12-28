@@ -3,7 +3,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, createReplayRecorder, roundRect, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createPoulicniBitka, WORLD_W, WORLD_H, STREET_TOP, STREET_BOTTOM,
@@ -22,19 +22,22 @@ export const keymap: Partial<Keymap> = {
   b: ['KeyK'],
 };
 
-export const touchButtons = [
-  { action: 'left', label: '←', x: 10, y: 82 },
-  { action: 'right', label: '→', x: 28, y: 82 },
-  { action: 'up', label: '↑', x: 19, y: 62 },
-  { action: 'down', label: '↓', x: 19, y: 96 },
-  { action: 'a', label: '✊', x: 84, y: 82, size: 15 },
-  { action: 'b', label: '🦵', x: 95, y: 62 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Pohyb po ulici i do hloubky', keys: '← ↑ → ↓' },
   { action: 'a', label: 'Pěst', keys: 'mezerník' },
   { action: 'b', label: 'Kop', keys: 'K' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right', 'up', 'down'], diagonals: true },
+  right: [
+    { action: 'b', label: 'Kop', icon: '🦵' },
+    { action: 'a', label: 'Pěst', icon: '✊', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'přejeď palcem', label: 'po kříži = pohyb i do hloubky' },
 ];
 
 /** Postava: silueta s hlavou, rukou v úderu a stínem na zemi. */
@@ -294,5 +297,5 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 }
 
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, touchButtons, controlHints,
+  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints,
 };

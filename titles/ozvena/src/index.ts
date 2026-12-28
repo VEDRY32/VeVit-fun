@@ -6,7 +6,7 @@
 
 import {
   mountCanvasGame, drawHeader, drawButton, clickedButton, herniPaleta, withAlpha, starsFor,
-  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap,
+  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createOzvena, LEVELS, openDoors, cell, type Move, type Ozvena } from '@vevit-games/rules/ozvena';
 import { manifest } from './manifest.js';
@@ -24,6 +24,19 @@ export const controlHints = [
   { action: 'a', label: 'Počkat', keys: 'mezerník' },
   { action: 'x', label: 'Nová smyčka (nahrát ozvěnu)', keys: 'R' },
   { action: 'b', label: 'Smazat poslední ozvěnu', keys: 'Z' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right', 'up', 'down'] },
+  right: [
+    { action: 'b', label: 'Smazat', icon: '↶' },
+    { action: 'a', label: 'Počkat', icon: '…' },
+    { action: 'x', label: 'Nová smyčka', icon: '⟳', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na pole vedle sebe = krok' },
 ];
 
 const DOOR_COLORS: Record<string, string> = { A: herniPaleta.zluta, B: herniPaleta.modra, C: herniPaleta.fialova, D: herniPaleta.tyrkys };
@@ -211,4 +224,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

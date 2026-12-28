@@ -13,7 +13,7 @@ export const manifest: GameManifest = {
     { id: 'klasik', name: { cs: 'Klasik', en: 'Classic' }, ranked: true, scoring: 'high', unit: 'points' },
   ],
   players: { min: 1, max: 2, local: true, online: false },
-  controls: { keyboard: true, touch: false, gamepad: false, mouse: false },
+  controls: { keyboard: true, touch: true, gamepad: false, mouse: false },
   aspect: { width: 624, height: 338 },
   orientation: 'landscape',
   avgSessionMin: 8,

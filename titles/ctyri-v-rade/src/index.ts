@@ -9,7 +9,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, centerText, withAlpha, shade, easing, clamp01,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createCtyriVRade, CTYRI_COLS, CTYRI_ROWS, type Difficulty } from '@vevit-games/rules/ctyri-v-rade';
 import { manifest } from './manifest.js';
@@ -39,6 +39,16 @@ export const controlHints = [
   { action: 'left', label: 'Výběr sloupce', keys: '← →' },
   { action: 'a', label: 'Vhodit', keys: 'mezerník' },
   { action: 'b', label: 'Krok zpět', keys: 'Z' },
+];
+
+export const touchControls: TouchControls = {
+  right: [
+    { action: 'b', label: 'Zpět', icon: '↶' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'na sloupec = vhodit žeton' },
 ];
 
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
@@ -291,4 +301,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

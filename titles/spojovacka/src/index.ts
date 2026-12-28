@@ -21,6 +21,10 @@ export const COLORS = [
 
 export const controlHints = [{ action: 'pointer', label: 'Táhni od barevné tečky', keys: 'myš / prst' }];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni', label: 'od barevné tečky k druhé' },
+];
+
 const SIZES: Record<string, number> = { male: 5, stredni: 7, velke: 9, denni: 7 };
 
 function drawBoard(c: CanvasRenderingContext2D, g: SpojovackaGame, showSolution = false): void {
@@ -148,4 +152,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

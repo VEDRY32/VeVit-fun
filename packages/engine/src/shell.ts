@@ -156,9 +156,23 @@ export function drawButton(c: CanvasRenderingContext2D, b: CanvasButton, theme: 
 }
 
 /** Které tlačítko bylo v tomto kroku stisknuto (puštěním nad ním). */
-export function clickedButton(pointer: { x: number; y: number; released: boolean }, buttons: readonly CanvasButton[]): CanvasButton | null {
+export function clickedButton(
+  pointer: { x: number; y: number; released: boolean; slop?: number },
+  buttons: readonly CanvasButton[],
+): CanvasButton | null {
   if (!pointer.released) return null;
-  return buttons.find((b) => hitRect(pointer, b.x, b.y, b.w, b.h)) ?? null;
+  const exact = buttons.find((b) => hitRect(pointer, b.x, b.y, b.w, b.h));
+  if (exact || !pointer.slop) return exact ?? null;
+  // Prst smí tlačítko o kousek minout; když se zásahy překryjí, vyhrává bližší.
+  let best: CanvasButton | null = null;
+  let bestDistance = pointer.slop;
+  for (const b of buttons) {
+    const dx = Math.max(b.x - pointer.x, 0, pointer.x - (b.x + b.w));
+    const dy = Math.max(b.y - pointer.y, 0, pointer.y - (b.y + b.h));
+    const distance = Math.hypot(dx, dy);
+    if (distance <= bestDistance) { best = b; bestDistance = distance; }
+  }
+  return best;
 }
 
 /** Hlavička hry: text vlevo a vpravo nahoře. */

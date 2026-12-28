@@ -5,7 +5,7 @@
 
 import {
   box, compose, mat4, mount3DGame, hudText, withAttractRenderer, drawButton, clickedButton, hitRect, starsFor, herniPaleta, paleta,
-  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap, type Renderer3D, type Mesh, type Vec3,
+  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap, type Renderer3D, type Mesh, type Vec3, type TouchControls,
 } from '@vevit-games/engine';
 import { LEVEL_COUNT, puzzle, sameViews, views, type Puzzle, type Views } from '@vevit-games/rules/tri-pohledy';
 import { manifest } from './manifest.js';
@@ -21,6 +21,19 @@ export const controlHints = [
   { action: 'pointer', label: 'Přidat kostku (v režimu Ubírat ubrat)', keys: 'klik do půdorysu' },
   { action: 'left', label: 'Kurzor / přidat / ubrat', keys: 'šipky, mezerník, X' },
   { action: 'l', label: 'Otočit pohled', keys: 'Q / E' },
+];
+
+export const touchControls: TouchControls = {
+  left: [
+    { action: 'l', label: 'Otočit', icon: '⟲' },
+  ],
+  right: [
+    { action: 'r', label: 'Otočit', icon: '⟳' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni', label: 'do půdorysu = přidat kostku' },
 ];
 
 function drawStack(r: Renderer3D, cube: Mesh, heights: number[], size: number, ghost?: number[]): void {
@@ -199,4 +212,4 @@ export function renderAttract(canvas: HTMLCanvasElement, time: number): void {
   });
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

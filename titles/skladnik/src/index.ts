@@ -1,8 +1,8 @@
 /** Skladník — šipkami chodíš, do bedny se tlačí. Z = zpět, R = znovu. */
 
 import {
-  mountCanvasGame, drawHeader, drawButton, clickedButton, starsFor, herniPaleta, paleta, withAlpha,
-  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap,
+  createSwipe, mountCanvasGame, drawHeader, drawButton, clickedButton, starsFor, herniPaleta, paleta, withAlpha,
+  type CanvasButton, type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createSkladnik, LEVELS, type SkladnikGame } from '@vevit-games/rules/skladnik';
 import { manifest } from './manifest.js';
@@ -18,17 +18,22 @@ export const keymap: Partial<Keymap> = {
   b: ['KeyZ', 'Backspace'], x: ['KeyR'],
 };
 
-export const touchButtons = [
-  { action: 'left', label: '◀', x: 8, y: 82, size: 52 },
-  { action: 'right', label: '▶', x: 26, y: 82, size: 52 },
-  { action: 'up', label: '▲', x: 82, y: 70, size: 52 },
-  { action: 'down', label: '▼', x: 82, y: 88, size: 52 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Chůze a tlačení', keys: '← ↑ → ↓ / ťuknutí' },
   { action: 'b', label: 'Krok zpět', keys: 'Z' },
   { action: 'x', label: 'Znovu od začátku', keys: 'R' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right', 'up', 'down'] },
+  right: [
+    { action: 'b', label: 'Zpět', icon: '↶' },
+    { action: 'x', label: 'Znovu', icon: '⟲' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni nebo švihni', label: 'krok tím směrem' },
 ];
 
 function geometry(g: SkladnikGame): { cell: number; ox: number; oy: number } {
@@ -93,6 +98,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     const level = (ctx.startLevel ?? 0) % LEVELS.length;
     const game = createSkladnik(level);
     const { input } = ctx;
+    const swipe = createSwipe(el, (dir) => {
+      input.setVirtual(dir, true);
+      input.setVirtual(dir, false);
+    });
     const buttons: CanvasButton[] = [
       { id: 'zpet', label: '↶ Zpět', x: VW / 2 - 130, y: VH - 50, w: 120, h: 36 },
       { id: 'znovu', label: '⟲ Znovu', x: VW / 2 + 10, y: VH - 50, w: 120, h: 36 },
@@ -110,6 +119,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       }
     };
     return {
+      destroy: () => swipe.destroy(),
       update() {
         if (api.isFinished()) return;
         if (input.repeated('left')) step(-1, 0);
@@ -122,7 +132,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         const b = clickedButton(p, buttons);
         if (b?.id === 'zpet' && game.undo()) ctx.audio.play('click');
         else if (b?.id === 'znovu') { game.restart(); ctx.audio.play('click'); }
-        else if (p.released && p.y < VH - 60) {
+        else if (p.released && p.y < VH - 60 && !swipe.swiped()) {
           // Ťuknutí vedle skladníka = krok tím směrem.
           const { cell, ox, oy } = geometry(game);
           const { map, player } = game.state;
@@ -175,4 +185,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

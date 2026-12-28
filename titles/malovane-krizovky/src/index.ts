@@ -21,6 +21,10 @@ export const controlHints = [
   { action: 'pointer', label: 'Přepínač dole: křížek = tady nic není', keys: '' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni nebo táhni', label: 'vybarvit pole' },
+];
+
 interface Layout { cell: number; ox: number; oy: number; clueW: number; clueH: number }
 
 function layout(p: Nonogram): Layout {
@@ -163,4 +167,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

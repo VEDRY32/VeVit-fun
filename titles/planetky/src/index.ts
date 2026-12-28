@@ -5,7 +5,7 @@
 
 import {
   mountCanvasGame, drawHeader, createParticles, herniPaleta,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createRng, type Rng } from '@vevit-games/engine/core';
 import { manifest } from './manifest.js';
@@ -24,6 +24,18 @@ export const controlHints = [
   { action: 'up', label: 'Tah motoru', keys: '↑' },
   { action: 'a', label: 'Střelba', keys: 'mezerník' },
   { action: 'pointer', label: 'Drž prst: natočit, letět, střílet', keys: 'dotyk' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right'] },
+  right: [
+    { action: 'up', label: 'Tah', icon: '▲' },
+    { action: 'a', label: 'Střelba', icon: '●', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'nebo drž prst ve hře', label: 'loď tam letí a střílí sama' },
 ];
 
 interface Rock { x: number; y: number; vx: number; vy: number; size: number; spin: number; angle: number; shape: number[] }
@@ -215,4 +227,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

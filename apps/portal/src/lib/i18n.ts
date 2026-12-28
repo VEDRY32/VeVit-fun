@@ -65,6 +65,13 @@ const STRINGS: Record<string, LocalizedText> = {
     cs: 'Otoč telefon na šířku, hra se tak hraje líp.',
     en: 'Turn your phone sideways — the game plays better that way.',
   },
+  'game.rotatePortrait': {
+    cs: 'Otoč telefon na výšku, hra se tak hraje líp.',
+    en: 'Turn your phone upright — the game plays better that way.',
+  },
+  'game.menu': { cs: 'Režimy, úrovně a ovládání', en: 'Modes, levels and controls' },
+  'game.back': { cs: 'Zpět do hry', en: 'Back to the game' },
+  'game.fullscreen': { cs: 'Celá obrazovka', en: 'Full screen' },
   'game.gameOver': { cs: 'Konec hry', en: 'Game over' },
   'game.youWon': { cs: 'Dokázal jsi to', en: 'You did it' },
 
@@ -93,6 +100,16 @@ const STRINGS: Record<string, LocalizedText> = {
     en: 'Turns off particles and effects. Helps older phones.',
   },
   'settings.leftHanded': { cs: 'Ovládání pro leváky', en: 'Left-handed controls' },
+  'settings.touch': { cs: 'Ovládání na telefonu', en: 'Touch controls' },
+  'settings.haptics': { cs: 'Vibrace při stisku tlačítka', en: 'Vibrate on button press' },
+  'settings.hapticsHelp': {
+    cs: 'Funguje na telefonech s Androidem, iPhone to webu nedovolí.',
+    en: 'Works on Android phones; iPhones do not allow it on the web.',
+  },
+  'settings.touchSize': { cs: 'Velikost tlačítek', en: 'Button size' },
+  'settings.touchSize.mala': { cs: 'Menší', en: 'Smaller' },
+  'settings.touchSize.stredni': { cs: 'Střední', en: 'Medium' },
+  'settings.touchSize.velka': { cs: 'Větší', en: 'Larger' },
   'profile.title': { cs: 'Tvůj profil', en: 'Your profile' },
   'profile.localOnly': {
     cs: 'Zatím se všechno počítá jen u tebe v prohlížeči. S účtem se profil přenese mezi zařízeními.',

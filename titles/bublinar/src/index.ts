@@ -29,6 +29,10 @@ export const controlHints = [
   { action: 'a', label: 'Výstřel', keys: 'mezerník' },
 ];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni a pusť', label: 'míření a výstřel' },
+];
+
 const cellPos = (g: Grid, r: number, c: number): [number, number] => [X0 + R + c * D + (isShifted(g, r) ? R : 0), Y0 + R + r * RH];
 
 function drawBubble(c: CanvasRenderingContext2D, x: number, y: number, color: number, colorblind: boolean, alpha = 1): void {
@@ -217,4 +221,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

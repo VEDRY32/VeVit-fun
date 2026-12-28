@@ -2,14 +2,14 @@
 
 import {
   paleta, herniPaleta,
-  createLoop, createSurface, starsFor, centerText, withAlpha,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  createLoop, createSurface, isTouchDevice, starsFor, centerText, withAlpha,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createPruchody, TILE, type PruchodyGame,
 } from '@vevit-games/rules/pruchody';
 import { manifest } from './manifest.js';
-import { drawWorld } from './draw.js';
+import { drawWorld, placeByFinger, PORTAL_COLORS } from './draw.js';
 import { mountEditor } from './editor.js';
 
 const HEADER = 48;
@@ -26,6 +26,15 @@ export const keymap: Partial<Keymap> = {
 export const controlHints = [
   { action: 'pointer', label: 'Levý klik oranžový, pravý modrý', keys: 'myš' },
   { action: 'a', label: 'Pustit kuličku', keys: 'mezerník' },
+];
+
+export const touchControls = (mode: string): TouchControls | undefined => (mode === 'editor' ? undefined : {
+  left: [{ action: 'x', label: 'Barva', icon: '◐' }, { action: 'b', label: 'Znovu', icon: '⟲' }],
+  right: [{ action: 'a', label: 'Pustit', icon: '▶', primary: true }],
+});
+
+export const touchHints = [
+  { action: 'pointer', keys: 'ťukni na zeď', label: 'průchod, barvy se střídají samy' },
 ];
 
 export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
@@ -67,6 +76,9 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     ctx.emit({ type: 'level', index, stars: starsFor(seconds, 30, 90) });
     levelStartTick = tickCount;
   };
+  /** Barva, kterou položí další ťuknutí prstem; po položení se prohodí. */
+  let nextPortal: 0 | 1 = 0;
+  const touch = isTouchDevice();
   let finished = false;
   let lastScore = 0;
   let lastLevel = game.state.level;
@@ -113,6 +125,13 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     c.font = '500 12px system-ui, sans-serif';
     c.fillStyle = ctx.theme.textMuted;
     c.fillText(`Pokusů ${s.attempts}`, VIEW_W - 12, 38);
+    if (touch) {
+      c.fillText('Další průchod', VIEW_W - 124, 20);
+      c.fillStyle = PORTAL_COLORS[nextPortal];
+      c.beginPath();
+      c.arc(VIEW_W - 108, 20, 8, 0, Math.PI * 2);
+      c.fill();
+    }
 
     const { x, y, k } = offset();
     c.save();
@@ -139,9 +158,14 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     if (game.state.won) return;
     const local = surface.toLogical(e.clientX, e.clientY);
     const { x, y, k } = offset();
-    // Pravé tlačítko nebo dlouhý tap pokládá druhý průchod.
-    const index = e.button === 2 ? 1 : 0;
-    const placed = game.place(index, (local.x - x) / k, (local.y - y) / k);
+    // Myš má na každý průchod jedno tlačítko, prst pokládá střídavě.
+    const byFinger = e.pointerType === 'touch';
+    const wx = (local.x - x) / k;
+    const wy = (local.y - y) / k;
+    const placed = byFinger
+      ? placeByFinger(game, nextPortal, wx, wy)
+      : game.place(e.button === 2 ? 1 : 0, wx, wy);
+    if (placed && byFinger) nextPortal = nextPortal === 0 ? 1 : 0;
     ctx.audio.play(placed ? 'click' : 'error');
   };
   const onContextMenu = (e: Event): void => e.preventDefault();
@@ -158,6 +182,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           ctx.audio.play('move');
         }
         if (input.pressed('b')) game.reset();
+        if (input.pressed('x')) nextPortal = nextPortal === 0 ? 1 : 0;
 
         game.step();
         tickCount++;
@@ -169,6 +194,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (game.state.level !== lastLevel) {
           emitLevel(lastLevel);
           lastLevel = game.state.level;
+          nextPortal = 0;
           ctx.audio.play('levelUp');
         }
         if (game.state.won) {
@@ -200,4 +226,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

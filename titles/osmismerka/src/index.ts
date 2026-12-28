@@ -18,6 +18,10 @@ const COLORS = [herniPaleta.modra, herniPaleta.zelena, herniPaleta.ruzova, herni
 
 export const controlHints = [{ action: 'pointer', label: 'Táhni přes slovo', keys: 'myš / prst' }];
 
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni', label: 'přes celé slovo' },
+];
+
 const center = (size: number, i: number): [number, number] => [GX + (i % size + 0.5) * CELL, GY + (Math.floor(i / size) + 0.5) * CELL];
 
 function strokeCells(c: CanvasRenderingContext2D, size: number, cells: number[], color: string): void {
@@ -144,4 +148,4 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   c.restore();
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, controlHints, touchHints };

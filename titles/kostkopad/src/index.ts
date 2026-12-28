@@ -7,7 +7,7 @@
 
 import {
   createLoop, createSurface, createParticles, createRng, createReplayRecorder,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import { createKostkopad, PIECE_COLORS, type KostkopadMode } from '@vevit-games/rules/kostkopad';
 import { manifest } from './manifest.js';
@@ -39,27 +39,26 @@ export const keymap: Partial<Keymap> = {
 export { manifest };
 export { renderAttract };
 
-/**
- * Rozmístění respektuje hrací pole: to leží mezi 29 % a 76 % šířky a končí
- * na 89 % výšky. Tlačítka jsou proto v postranních pruzích a pod polem,
- * aby hráč viděl, kam tvar dopadá.
- */
-export const touchButtons = [
-  { action: 'left', label: '◀', x: 7, y: 84, size: 62 },
-  { action: 'right', label: '▶', x: 21, y: 84, size: 62 },
-  { action: 'down', label: '▼', x: 14, y: 95, size: 62 },
-  { action: 'b', label: '↺', x: 79, y: 84, size: 62 },
-  { action: 'x', label: '↻', x: 93, y: 84, size: 62 },
-  { action: 'a', label: '⤓', x: 86, y: 95, size: 62 },
-  { action: 'y', label: 'DRŽ', x: 93, y: 70, size: 54 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Posun do stran', keys: '← →' },
   { action: 'x', label: 'Otočení', keys: '↑ / X / Z' },
   { action: 'down', label: 'Měkký pád', keys: '↓' },
   { action: 'a', label: 'Tvrdý pád', keys: 'mezerník' },
   { action: 'y', label: 'Držení kusu', keys: 'C' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right', 'down'] },
+  right: [
+    { action: 'b', label: 'Doleva', icon: '↺' },
+    { action: 'x', label: 'Otočit', icon: '↻', primary: true },
+    { action: 'y', label: 'Držet', icon: '⇄' },
+    { action: 'a', label: 'Shodit', icon: '⤓' },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'drž šipku', label: 'posun po krocích, dolů = rychlejší pád' },
 ];
 
 export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
@@ -210,4 +209,4 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };

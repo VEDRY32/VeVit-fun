@@ -4,7 +4,7 @@ import {
   paleta, herniPaleta,
   createLoop, createSurface, starsFor, createReplayRecorder, roundRect, centerText, withAlpha,
   createGhostRecorder, createGhostStore, ghostAt, type GhostTrack,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createSuperSkokan, TILE, LEVEL_TICKS, LEVELS,
@@ -25,15 +25,20 @@ export const keymap: Partial<Keymap> = {
   a: ['Space', 'ArrowUp', 'KeyW'],
 };
 
-export const touchButtons = [
-  { action: 'left', label: '←', x: 12, y: 80 },
-  { action: 'right', label: '→', x: 32, y: 80 },
-  { action: 'a', label: '⤒', x: 86, y: 80, size: 15 },
-];
-
 export const controlHints = [
   { action: 'left', label: 'Pohyb', keys: '← →' },
   { action: 'a', label: 'Skok (držením výš)', keys: 'mezerník' },
+];
+
+export const touchControls: TouchControls = {
+  left: { dirs: ['left', 'right'] },
+  right: [
+    { action: 'a', label: 'Skok', icon: '⤒', primary: true },
+  ],
+};
+
+export const touchHints = [
+  { action: 'pointer', keys: 'podrž skok', label: 'vyskočíš výš' },
 ];
 
 function drawTileBlock(ctx: CanvasRenderingContext2D, x: number, y: number, char: string): void {
@@ -387,5 +392,5 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 }
 
 export const module_: GameModule = {
-  manifest, mount, renderAttract, keymap, touchButtons, controlHints,
+  manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints,
 };

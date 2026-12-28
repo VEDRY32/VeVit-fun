@@ -3,7 +3,7 @@
 import {
   paleta, herniPaleta,
   createLoop, createSurface, centerText, withAlpha, roundRect,
-  type GameContext, type GameInstance, type GameModule, type Keymap,
+  type GameContext, type GameInstance, type GameModule, type Keymap, type TouchControls,
 } from '@vevit-games/engine';
 import {
   createOdpal, FIELD_W, FIELD_H, BALL_RADIUS, WIN_SCORE,
@@ -35,16 +35,18 @@ export const keymap: Partial<Keymap> = {
   a: ['KeyL'],
 };
 
-export const touchButtons = [
-  { action: 'up', label: '▲', x: 8, y: 30, size: 58 },
-  { action: 'down', label: '▼', x: 8, y: 72, size: 58 },
-  { action: 'y', label: '▲', x: 92, y: 30, size: 58 },
-  { action: 'b', label: '▼', x: 92, y: 72, size: 58 },
-];
-
 export const controlHints = [
   { action: 'up', label: 'Levá pálka', keys: '↑ ↓' },
   { action: 'y', label: 'Pravá pálka', keys: 'W S' },
+];
+
+/** Pravou pálku drží druhý hráč jen v režimu pro dva; jinde ji hraje počítač. */
+export const touchControls = (mode: string): TouchControls => (mode === 'dva-hraci'
+  ? { left: { dirs: ['up', 'down'] }, right: { dirs: ['up', 'down'], actions: { up: 'y', down: 'b' } } }
+  : { right: { dirs: ['up', 'down'] } });
+
+export const touchHints = [
+  { action: 'pointer', keys: 'táhni po ploše', label: 'pálka jede za prstem' },
 ];
 
 function modeConfig(mode: string): { odpal: OdpalMode; difficulty: Difficulty } {
@@ -195,6 +197,8 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
 
   /** Kam má levá pálka dojet za myší nebo prstem; pohyb počítají pravidla. */
   let pointerTarget: number | null = null;
+  /** Totéž pro pravou pálku, když ji drží druhý hráč. */
+  let pointerTarget2: number | null = null;
 
   const loop = createLoop(
     {
@@ -215,7 +219,11 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         const beforeRallies = game.state.rallies;
         // Klávesnice má přednost; po jejím použití se čeká na nový pohyb ukazatele.
         if (inputs.vlevo) pointerTarget = null;
-        game.step(inputs, pointerTarget == null ? {} : { vlevo: pointerTarget });
+        if (inputs.vpravo) pointerTarget2 = null;
+        game.step(inputs, {
+          ...(pointerTarget == null ? {} : { vlevo: pointerTarget }),
+          ...(pointerTarget2 == null ? {} : { vpravo: pointerTarget2 }),
+        });
 
         if (game.state.rallies > beforeRallies) ctx.audio.play('click');
         if (game.state.paddles.map((p) => p.score).join(',') !== beforeScores) {
@@ -235,13 +243,17 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     { onAutoPause: () => ctx.emit({ type: 'paused' }) },
   );
 
-  // Na dotyku řídí levou pálku tažení prstem po levé polovině plochy.
+  // Ve dvou má každý svou půlku plochy. Kdo hraje sám, může prstem táhnout
+  // kdekoli, aby si pálku nezakrýval; myš řídí pálku jen na levé půlce.
   const onPointerMove = (e: PointerEvent): void => {
     const local = surface.toLogical(e.clientX, e.clientY);
-    if (local.x > FIELD_W / 2) return;
+    const right = local.x > FIELD_W / 2;
+    if (right && config.odpal === 'dva-hraci') { pointerTarget2 = local.y; return; }
+    if (right && e.pointerType !== 'touch') return;
     pointerTarget = local.y;
   };
   surface.canvas.addEventListener('pointermove', onPointerMove);
+  surface.canvas.addEventListener('pointerdown', onPointerMove);
 
   loop.start();
   ctx.emit({ type: 'ready' });
@@ -253,9 +265,10 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     destroy() {
       loop.stop();
       surface.canvas.removeEventListener('pointermove', onPointerMove);
+      surface.canvas.removeEventListener('pointerdown', onPointerMove);
       surface.destroy();
     },
   };
 }
 
-export const module_: GameModule = { manifest, mount, renderAttract, keymap, touchButtons, controlHints };
+export const module_: GameModule = { manifest, mount, renderAttract, keymap, controlHints, touchControls, touchHints };
