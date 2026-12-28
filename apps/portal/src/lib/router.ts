@@ -69,8 +69,11 @@ export const hrefFor = (route: Route): string => {
   }
 };
 
-export function navigate(href: string): void {
-  window.history.pushState(null, '', HASH_ROUTES ? `#${href}` : href);
+/** `replace` nepřidá krok do historie — hodí se pro hledání při psaní. */
+export function navigate(href: string, { replace = false } = {}): void {
+  const url = HASH_ROUTES ? `#${href}` : href;
+  if (replace) window.history.replaceState(null, '', url);
+  else window.history.pushState(null, '', url);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 

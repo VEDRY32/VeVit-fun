@@ -24,6 +24,22 @@ const STRINGS: Record<string, LocalizedText> = {
   'home.favorites': { cs: 'Oblíbené', en: 'Favorites' },
   'home.recent': { cs: 'Naposledy hrané', en: 'Recently played' },
   'home.streak': { cs: 'Série', en: 'Streak' },
+  'home.dailyDone': { cs: '{done}/{total} hotovo', en: '{done}/{total} done' },
+  'home.dailyEmpty': { cs: 'Dnes tu žádná výzva není.', en: 'No challenge today.' },
+
+  'menu.filters': { cs: 'Rychlé filtry', en: 'Quick filters' },
+  'menu.filter.kratke': { cs: 'Do 4 minut', en: 'Under 5 minutes' },
+  'menu.filter.vic-hracu': { cs: 'Pro víc hráčů', en: 'Multiplayer' },
+  'menu.filter.urovne': { cs: 'S úrovněmi', en: 'With levels' },
+  'menu.filter.denni': { cs: 'S denní výzvou', en: 'With a daily challenge' },
+  'menu.filter.oblibene': { cs: 'Oblíbené', en: 'Favorites' },
+  'menu.random': { cs: 'Náhodná hra', en: 'Random game' },
+  'menu.clear': { cs: 'Zrušit filtry', en: 'Clear filters' },
+  'menu.showAll': { cs: 'Zobrazit vše', en: 'Show all' },
+  'menu.empty': {
+    cs: 'Takovou hru tu nemáme. Zkus některý filtr vypnout.',
+    en: 'No game matches. Try turning a filter off.',
+  },
 
   'empty.favorites': {
     cs: 'Zatím nemáš oblíbené hry. Přidáš je srdíčkem na dlaždici.',

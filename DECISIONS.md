@@ -489,3 +489,13 @@ hrál nejlehčí. Režimy `skladnik/klasik`, `paprsek/klasik` a
 `malovane-krizovky/motivy` proto hodnotí jen hvězdičky. Seznam drží
 `hasLeaderboard` v `packages/rules/src/skore`. API do nich nezapisuje a nic
 z nich nevrací, dřívější výsledky zůstávají v databázi. XP se nemění.
+
+## D-029 — Menu stahuje hry až podle potřeby (2026-12-28)
+
+**Stav:** přijato
+
+- Ukázka hry se stáhne, až když je její dlaždice skoro na obrazovce. Zbytek her
+  se dotáhne na pozadí 4 s po otevření menu, aby šly hrát offline. Při zapnutém
+  šetření dat se na pozadí nestahuje nic.
+- Manifesty a engine mají ve Vite vlastní chunky (`katalog`, `engine`). Dřív
+  ležely v chunku některé hry a na startu se stahovaly všechny hry.

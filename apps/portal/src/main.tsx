@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@vevit-games/ui/styles.css';
 import './styles/app.css';
+import './styles/menu.css';
 import { App } from './App.js';
 
 const container = document.getElementById('root');

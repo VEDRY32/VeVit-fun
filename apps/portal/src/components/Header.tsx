@@ -6,17 +6,41 @@ import { nonEmptyCategories } from '../lib/catalog.js';
 import type { I18n } from '../lib/i18n.js';
 import { fetchXpMe } from '../lib/api.js';
 
-export function Header({ i18n, locale }: { i18n: I18n; locale: Locale }): JSX.Element {
-  const [query, setQuery] = useState('');
+export function Header({
+  i18n, locale, searchQuery,
+}: {
+  i18n: I18n;
+  locale: Locale;
+  /** Dotaz ze stránky hledání; jinde `null`. */
+  searchQuery: string | null;
+}): JSX.Element {
+  const [query, setQuery] = useState(searchQuery ?? '');
   const [menuOpen, setMenuOpen] = useState(false);
   // `null` = nepřihlášen; dokud se neví, tlačítko se neukazuje (neproblikne přihlášeným).
   const [signedIn, setSignedIn] = useState<boolean | undefined>(undefined);
   useEffect(() => { void fetchXpMe().then((me) => setSignedIn(me !== null)); }, []);
 
+  // Adresa je pravda (tlačítko zpět), ale rozepsanou mezeru na konci nemaže.
+  useEffect(() => {
+    setQuery((current) => (current.trim() === (searchQuery ?? '') ? current : searchQuery ?? ''));
+  }, [searchQuery]);
+
+  const searchHref = (text: string): string => `/${locale}/hledat?q=${encodeURIComponent(text)}`;
+
+  /** Výsledky se ukazují už při psaní; do historie se zapíše jen první písmeno. */
+  const type = (value: string): void => {
+    setQuery(value);
+    const text = value.trim();
+    const searching = searchQuery !== null;
+    if (text === (searchQuery ?? '')) return;
+    if (text.length > 0) navigate(searchHref(text), { replace: searching });
+    else if (searching) navigate(`/${locale}/`, { replace: true });
+  };
+
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    if (query.trim().length === 0) return;
-    navigate(`/${locale}/hledat?q=${encodeURIComponent(query.trim())}`);
+    // Výsledky už jsou na stránce; na telefonu stačí schovat klávesnici.
+    if (query.trim().length > 0) (document.activeElement as HTMLElement | null)?.blur();
   };
 
   return (
@@ -35,7 +59,7 @@ export function Header({ i18n, locale }: { i18n: I18n; locale: Locale }): JSX.El
           type="search"
           placeholder={i18n.t('nav.search')}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => type(e.target.value)}
         />
       </form>
 

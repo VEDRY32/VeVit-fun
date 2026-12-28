@@ -44,6 +44,10 @@ export default defineConfig({
         // Každá hra má vlastní chunk — portál se nesmí stahovat kvůli
         // jediné hře celý.
         manualChunks(id: string) {
+          // Manifesty a engine potřebuje portál hned. Kdyby ležely v chunku
+          // některé hry, stáhly by se na startu všechny hry s nimi.
+          if (id.endsWith('/src/manifest.ts')) return 'katalog';
+          if (id.includes('/packages/engine/')) return 'engine';
           if (id.includes('/titles/')) {
             const match = /\/titles\/([^/]+)\//.exec(id);
             if (match) return `hra-${match[1]}`;

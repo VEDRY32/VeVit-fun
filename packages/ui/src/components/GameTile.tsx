@@ -13,6 +13,28 @@ export interface GameTileProps {
   /** Vykreslí samohrající ukázku při najetí myší (desktop). */
   renderAttract?: (canvas: HTMLCanvasElement, t: number) => void;
   size?: 'normal' | 'large';
+  /** Název kategorie nad názvem hry — tam, kde se kategorie míchají. */
+  showCategory?: boolean;
+}
+
+/** „1 hráč", „1–2 hráči", „1–5 hráčů". */
+export function playersLabel({ players }: GameManifest, locale: Locale): string {
+  // Online souboje zatím nejsou spuštěné: bez hry u jedné obrazovky hraje jeden.
+  const max = players.local ? players.max : 1;
+  const min = Math.min(players.min, max);
+  const range = min === max ? `${max}` : `${min}–${max}`;
+  if (locale === 'en') return `${range} ${max === 1 ? 'player' : 'players'}`;
+  return `${range} ${max === 1 ? 'hráč' : max <= 4 ? 'hráči' : 'hráčů'}`;
+}
+
+function levelsLabel(count: number, locale: Locale): string {
+  if (locale === 'en') return `${count} ${count === 1 ? 'level' : 'levels'}`;
+  return `${count} ${count === 1 ? 'úroveň' : count <= 4 ? 'úrovně' : 'úrovní'}`;
+}
+
+function favoriteLabel(title: string, favorite: boolean, locale: Locale): string {
+  if (locale === 'en') return favorite ? `Remove ${title} from favorites` : `Add ${title} to favorites`;
+  return favorite ? `Odebrat ${title} z oblíbených` : `Přidat ${title} do oblíbených`;
 }
 
 /**
@@ -23,7 +45,7 @@ export interface GameTileProps {
  */
 export function GameTile({
   manifest, locale, href, onlineCount, favorite = false,
-  onToggleFavorite, renderAttract, size = 'normal',
+  onToggleFavorite, renderAttract, size = 'normal', showCategory = false,
 }: GameTileProps): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [hovered, setHovered] = useState(false);
@@ -68,23 +90,32 @@ export function GameTile({
     >
       <a className="dlazdice__odkaz" href={href}>
         <span className="dlazdice__plocha">
-          <canvas ref={canvasRef} width={320} height={200} aria-hidden="true" />
+          <canvas ref={canvasRef} width={480} height={300} aria-hidden="true" />
         </span>
         <span className="dlazdice__telo">
+          {showCategory && (
+            <span className="dlazdice__kategorie">{categoryNames[manifest.category][locale]}</span>
+          )}
           <span className="dlazdice__nazev">{manifest.title[locale]}</span>
           <span className="dlazdice__popis">{manifest.tagline[locale]}</span>
+          <span className="dlazdice__udaje tabular">
+            <span>{manifest.avgSessionMin} min</span>
+            {manifest.players.local && <span>{playersLabel(manifest, locale)}</span>}
+            {manifest.levels && (
+              <span>{levelsLabel(manifest.levels.count, locale)}</span>
+            )}
+            {!manifest.controls.touch && (
+              <span className="dlazdice__klavesnice">
+                {locale === 'cs' ? 'Jen s klávesnicí' : 'Keyboard only'}
+              </span>
+            )}
+            {onlineCount != null && (
+              <span className="dlazdice__online">{onlineCount} online</span>
+            )}
+          </span>
         </span>
         <span className="dlazdice__pruh" aria-hidden="true" />
       </a>
-
-      <p className="dlazdice__meta">
-        <span>{categoryNames[manifest.category][locale]}</span>
-        {onlineCount != null && (
-          <span className="dlazdice__online tabular">
-            {onlineCount} {locale === 'cs' ? 'online' : 'online'}
-          </span>
-        )}
-      </p>
 
       {onToggleFavorite && (
         <button
@@ -95,9 +126,7 @@ export function GameTile({
         >
           <span aria-hidden="true">{favorite ? '♥' : '♡'}</span>
           <span className="vizualne-skryte">
-            {favorite
-              ? `Odebrat ${manifest.title[locale]} z oblíbených`
-              : `Přidat ${manifest.title[locale]} do oblíbených`}
+            {favoriteLabel(manifest.title[locale], favorite, locale)}
           </span>
         </button>
       )}

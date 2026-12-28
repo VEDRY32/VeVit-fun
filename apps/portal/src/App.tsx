@@ -41,7 +41,13 @@ export function App(): JSX.Element {
   return (
     <>
       <a className="preskocit" href="#obsah">{i18n.t('app.skip')}</a>
-      {chrome && <Header i18n={i18n} locale={route.locale} />}
+      {chrome && (
+        <Header
+          i18n={i18n}
+          locale={route.locale}
+          searchQuery={route.name === 'search' ? route.query : null}
+        />
+      )}
       <main id="obsah" className={chrome ? 'obsah' : 'obsah obsah--hra'}>
         {route.name === 'home' && <HomePage i18n={i18n} settings={settings} />}
         {route.name === 'game' && (

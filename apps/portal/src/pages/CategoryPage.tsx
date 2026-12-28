@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { GameTile, categoryColors, categoryNames } from '@vevit-games/ui';
+import { categoryColors, categoryNames } from '@vevit-games/ui';
 import type { GameCategory } from '@vevit-games/engine';
 import { byCategory, categoriesInOrder } from '../lib/catalog.js';
 import { loadFavorites, toggleFavorite } from '../lib/settings.js';
+import { gameCount } from '../lib/menu.js';
+import { LazyTile } from '../components/LazyTile.js';
 import type { I18n } from '../lib/i18n.js';
 
 export function CategoryPage({ category, i18n }: { category: string; i18n: I18n }): JSX.Element {
@@ -25,15 +27,14 @@ export function CategoryPage({ category, i18n }: { category: string; i18n: I18n 
     <div className="vypis" style={{ ['--akcent' as string]: categoryColors[key] }}>
       <h1 className="vypis__nazev">{categoryNames[key][i18n.locale]}</h1>
       <p className="vypis__pocet tabular">
-        {entries.length} {i18n.locale === 'cs' ? 'her' : 'games'}
+        {gameCount(entries.length, i18n.locale)}
       </p>
       <div className="mrizka">
         {entries.map((entry) => (
-          <GameTile
+          <LazyTile
             key={entry.manifest.slug}
-            manifest={entry.manifest}
-            locale={i18n.locale}
-            href={`/${i18n.locale}/${entry.manifest.slug}`}
+            entry={entry}
+            i18n={i18n}
             favorite={favorites.includes(entry.manifest.slug)}
             onToggleFavorite={(slug) => setFavorites(toggleFavorite(slug))}
           />

@@ -1,0 +1,674 @@
+/* Úvodní stránka a výběr her. Tokeny přicházejí z @vevit-games/ui. */
+
+/* --- Hra dne a denní výzvy ----------------------------------------------- */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--s-md);
+  margin-bottom: var(--s-xl);
+}
+
+.hero__plocha {
+  display: grid;
+  grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr);
+  border-radius: var(--r-xl);
+  overflow: hidden;
+  border: 1px solid var(--linka);
+  background:
+    radial-gradient(
+      circle at 0% 100%,
+      color-mix(in srgb, var(--akcent) 26%, transparent),
+      transparent 65%
+    ),
+    var(--pult);
+  transition: border-color var(--prechod);
+}
+
+.hero__plocha:hover,
+.hero__plocha:focus-visible {
+  border-color: var(--akcent);
+}
+
+.hero__ukazka {
+  display: block;
+  min-height: 0;
+  background: var(--noc);
+}
+
+.hero__ukazka canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.hero__popisek {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s-sm);
+  padding: var(--s-lg);
+}
+
+.hero__stitek {
+  color: var(--zelena);
+  font-weight: 600;
+}
+
+.hero__nazev {
+  font-size: clamp(1.75rem, 3.2vw, 2.75rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.hero__text {
+  color: var(--text-tlumeny);
+  font-size: var(--fs-md);
+  max-width: 34ch;
+}
+
+.hero__udaje,
+.dlazdice__udaje {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-md);
+  color: var(--text-tlumeny);
+  font-size: var(--fs-xs);
+}
+
+.hero__akce {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-sm) var(--s-md);
+  margin-top: var(--s-sm);
+}
+
+.hero__hrat {
+  min-width: 120px;
+}
+
+.hero__vyzva {
+  color: var(--text-tlumeny);
+  font-size: var(--fs-xs);
+}
+
+.vyzvy {
+  display: flex;
+  flex-direction: column;
+  background: var(--pult);
+  border: 1px solid var(--linka);
+  border-radius: var(--r-xl);
+  padding: var(--s-md);
+}
+
+.vyzvy__hlavicka {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-sm);
+}
+
+.vyzvy__nazev {
+  font-size: var(--fs-md);
+}
+
+.vyzvy__cislo {
+  color: var(--zelena);
+  font-size: var(--fs-xs);
+}
+
+.vyzvy__popis {
+  color: var(--text-tlumeny);
+  font-size: var(--fs-xs);
+  margin: var(--s-xs) 0 var(--s-md);
+}
+
+.vyzvy__seznam {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-sm);
+}
+
+.vyzvy__seznam a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px 6px 6px;
+  background: var(--noc);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--linka);
+  transition: border-color var(--prechod);
+}
+
+.vyzvy__seznam a:hover {
+  border-color: var(--zelena);
+}
+
+.vyzvy__obrazek {
+  width: 80px;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--r-sm);
+  background: var(--pult);
+}
+
+.vyzvy__hra {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.vyzvy__skore {
+  color: var(--text-tlumeny);
+  font-size: var(--fs-xs);
+}
+
+.vyzvy__stav {
+  color: var(--zelena);
+  font-weight: 700;
+}
+
+.vyzvy__seznam a.je-hotovo {
+  border-color: color-mix(in srgb, var(--zelena) 50%, var(--linka));
+}
+
+.vyzvy__pata {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-sm);
+  margin-top: auto;
+  padding-top: var(--s-md);
+  font-size: var(--fs-xs);
+  color: var(--text-tlumeny);
+}
+
+.vyzvy__serie {
+  color: var(--kat-arkady);
+}
+
+/* --- Filtry -------------------------------------------------------------- */
+
+.katalog {
+  /* Aby lepivá hlavička po skoku na katalog nezakryla filtry. */
+  scroll-margin-top: 88px;
+}
+
+.filtry {
+  display: grid;
+  gap: var(--s-sm);
+  margin-bottom: var(--s-lg);
+}
+
+.filtry__rada {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-sm);
+}
+
+.filtr {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-sm);
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--linka);
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-tlumeny);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  transition: border-color var(--prechod), background var(--prechod), color var(--prechod);
+}
+
+.filtr:hover {
+  border-color: var(--linka-svetla);
+  color: var(--text);
+}
+
+.filtr[aria-pressed='true'] {
+  border-color: var(--akcent);
+  background: color-mix(in srgb, var(--akcent) 16%, var(--noc));
+  color: var(--text);
+}
+
+.filtr--kategorie {
+  min-height: 44px;
+  background: var(--pult);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.filtr--kategorie[aria-pressed='true'] {
+  background: var(--akcent);
+  color: var(--noc);
+}
+
+.filtr__pocet {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+.filtr--nahodna {
+  border-color: var(--oranzova);
+  color: var(--oranzova);
+}
+
+.filtr--nahodna:hover {
+  border-color: var(--oranzova);
+  background: color-mix(in srgb, var(--oranzova) 14%, transparent);
+}
+
+.filtr--zrusit {
+  border-color: transparent;
+  color: var(--zelena);
+}
+
+.katalog__prazdno {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-md);
+  padding: var(--s-xxl) var(--s-md);
+  color: var(--text-tlumeny);
+  text-align: center;
+}
+
+/* --- Police a mřížka ----------------------------------------------------- */
+
+.police {
+  margin-bottom: var(--s-xl);
+}
+
+.police__hlavicka {
+  display: flex;
+  align-items: center;
+  gap: var(--s-md);
+  margin-bottom: var(--s-md);
+}
+
+.police__nazev {
+  font-size: var(--fs-lg);
+}
+
+.police__ovladani {
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+  margin-left: auto;
+}
+
+.police__vice {
+  padding: var(--s-sm);
+  font-size: var(--fs-xs);
+  color: var(--zelena);
+}
+
+.police__vice:hover {
+  text-decoration: underline;
+}
+
+.police__sipka {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--linka);
+  background: var(--pult);
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.police__sipka:hover {
+  border-color: var(--akcent);
+}
+
+.police__pas {
+  --sirka: 240px;
+  display: flex;
+  gap: var(--s-md);
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  /* Místo pro posun dlaždice při najetí, jinak by ji pás ořízl. */
+  padding: 4px 0 var(--s-sm);
+  scrollbar-width: thin;
+  scrollbar-color: var(--linka) transparent;
+}
+
+.police__pas > * {
+  scroll-snap-align: start;
+  flex: 0 0 var(--sirka);
+}
+
+.mrizka {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--s-md);
+}
+
+/* --- Dlaždice ------------------------------------------------------------ */
+
+.lina-dlazdice {
+  display: grid;
+  min-width: 0;
+}
+
+.dlazdice {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.dlazdice__odkaz {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-tile);
+  overflow: hidden;
+  background: var(--pult);
+  border: 1px solid var(--linka);
+  transition: border-color var(--prechod), transform var(--prechod), background var(--prechod);
+}
+
+.dlazdice__odkaz:hover,
+.dlazdice__odkaz:focus-visible {
+  border-color: var(--akcent);
+  background: var(--pult-svetly);
+  transform: translateY(-3px);
+}
+
+.dlazdice__plocha {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  background: var(--noc);
+}
+
+/* Většina ukázek má tmavé pozadí; světlo v barvě kategorie je od sebe odliší. */
+.dlazdice__plocha::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at 50% 110%,
+    color-mix(in srgb, var(--akcent) 42%, transparent),
+    transparent 70%
+  );
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+.dlazdice__plocha canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.dlazdice__telo {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+  padding: 12px var(--s-md) var(--s-md);
+}
+
+.dlazdice__kategorie {
+  color: var(--akcent);
+  font-size: var(--fs-xs);
+}
+
+.dlazdice__nazev {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.dlazdice__popis {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: var(--text-tlumeny);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.dlazdice__udaje {
+  margin-top: auto;
+  padding-top: var(--s-xs);
+  color: var(--text);
+}
+
+.dlazdice__klavesnice {
+  display: none;
+  color: var(--varovani);
+}
+
+.dlazdice__pruh {
+  height: 3px;
+  background: var(--akcent);
+}
+
+.dlazdice__online::before {
+  content: '●';
+  color: var(--kat-spolu);
+  margin-right: 4px;
+}
+
+.dlazdice__srdce {
+  position: absolute;
+  top: var(--s-sm);
+  right: var(--s-sm);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(8, 9, 12, 0.7);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+}
+
+.dlazdice__srdce[aria-pressed='true'] {
+  color: var(--kat-akce);
+}
+
+.dlazdice--velka .dlazdice__plocha {
+  aspect-ratio: 16 / 9;
+}
+
+/* --- Dotyk a malý displej ------------------------------------------------ */
+
+@media (hover: none) and (pointer: coarse) {
+  /* Mezerník na telefonu není a pás se posouvá prstem. */
+  .hero__vyzva,
+  .police__sipka {
+    display: none;
+  }
+
+  .dlazdice__klavesnice {
+    display: inline;
+  }
+
+  .filtr {
+    min-height: 44px;
+  }
+
+  .dlazdice__srdce {
+    width: 44px;
+    height: 44px;
+    top: 0;
+    right: 0;
+    background: none;
+    text-shadow: 0 0 6px var(--noc), 0 0 2px var(--noc);
+  }
+}
+
+@media (max-width: 1100px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Výzvy vedle sebe: jeden nízký pás místo dlouhého sloupce. */
+  .vyzvy__seznam {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .hero {
+    margin-bottom: var(--s-lg);
+  }
+
+  .katalog {
+    scroll-margin-top: 116px;
+  }
+
+  /* Na telefonu se filtry posouvají do strany až k okraji displeje. */
+  .filtry__rada {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-inline: calc(-1 * var(--s-md));
+    padding: 2px var(--s-md);
+    scrollbar-width: none;
+  }
+
+  .police__pas {
+    --sirka: 168px;
+    gap: 12px;
+    margin-right: calc(-1 * var(--s-md));
+    scrollbar-width: none;
+  }
+
+  .police__pas > * {
+    flex-basis: var(--sirka);
+  }
+
+  .mrizka {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+  }
+
+  .dlazdice__telo {
+    padding: 10px 12px 12px;
+  }
+
+  .dlazdice__popis {
+    -webkit-line-clamp: 2;
+  }
+
+  /* Jeden řádek údajů: co se nevejde, se zalomí mimo a skryje celé. */
+  .dlazdice__udaje {
+    column-gap: 12px;
+    box-sizing: content-box;
+    height: 1.55em;
+    overflow: hidden;
+  }
+
+  .dlazdice__klavesnice {
+    order: -1;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Kategorie jsou na úvodní stránce hned pod výzvami; bez nich se
+     hlavička i s přihlášením vejde na jeden řádek. */
+  .hlavicka__kategorie {
+    display: none;
+  }
+
+  .hlavicka__nav {
+    gap: 12px;
+  }
+
+  .hero__plocha {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero__ukazka {
+    order: -1;
+  }
+
+  .hero__ukazka canvas {
+    aspect-ratio: 2 / 1;
+  }
+
+  .hero__popisek {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--s-md);
+    padding: 12px var(--s-md) var(--s-md);
+  }
+
+  .hero__text {
+    grid-column: 1 / -1;
+    margin-top: var(--s-xs);
+    max-width: none;
+    font-size: var(--fs-sm);
+  }
+
+  .hero__udaje {
+    display: none;
+  }
+
+  .hero__akce {
+    grid-area: 1 / 2 / span 2;
+    margin: 0;
+  }
+
+  .hero__hrat {
+    min-width: 96px;
+    min-height: 44px;
+  }
+
+  .vyzvy__popis {
+    display: none;
+  }
+
+  .vyzvy__seznam {
+    margin-top: var(--s-sm);
+  }
+
+  .vyzvy__seznam a {
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s-xs);
+    padding: 6px;
+    height: 100%;
+  }
+
+  .vyzvy__obrazek {
+    width: 100%;
+  }
+
+  .vyzvy__hra {
+    overflow: hidden;
+    font-size: var(--fs-xs);
+    text-align: center;
+    text-overflow: ellipsis;
+  }
+
+  .vyzvy__skore {
+    text-align: center;
+  }
+
+  .vyzvy__stav {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+  }
+
+  .vyzvy__pata {
+    padding-top: var(--s-sm);
+  }
+}
+
+/* Stránka hledání nemá pod nadpisem počet, mřížka by se na něj lepila. */
+.vypis__nazev + .mrizka {
+  margin-top: var(--s-md);
+}

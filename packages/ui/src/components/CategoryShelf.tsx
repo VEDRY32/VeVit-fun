@@ -1,4 +1,5 @@
 import { useRef, type ReactNode } from 'react';
+import type { Locale } from '@vevit-games/engine';
 
 export interface CategoryShelfProps {
   title: string;
@@ -7,6 +8,7 @@ export interface CategoryShelfProps {
   /** Odkaz na výpis celé kategorie. */
   moreHref?: string;
   moreLabel?: string;
+  locale?: Locale;
 }
 
 /**
@@ -15,7 +17,7 @@ export interface CategoryShelfProps {
  * fokus posune polici sám díky `scroll-snap` a `scroll-margin`.
  */
 export function CategoryShelf({
-  title, accent, children, moreHref, moreLabel,
+  title, accent, children, moreHref, moreLabel, locale = 'cs',
 }: CategoryShelfProps): JSX.Element {
   const trackRef = useRef<HTMLDivElement>(null);
 
@@ -37,11 +39,11 @@ export function CategoryShelf({
           )}
           <button type="button" className="police__sipka" onClick={() => scrollBy(-1)}>
             <span aria-hidden="true">‹</span>
-            <span className="vizualne-skryte">Posunout doleva</span>
+            <span className="vizualne-skryte">{locale === 'cs' ? 'Posunout doleva' : 'Scroll left'}</span>
           </button>
           <button type="button" className="police__sipka" onClick={() => scrollBy(1)}>
             <span aria-hidden="true">›</span>
-            <span className="vizualne-skryte">Posunout doprava</span>
+            <span className="vizualne-skryte">{locale === 'cs' ? 'Posunout doprava' : 'Scroll right'}</span>
           </button>
         </div>
       </header>
