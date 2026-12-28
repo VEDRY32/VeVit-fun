@@ -34429,7 +34429,7 @@ var require_parse_url = __commonJS({
 var require_form_data = __commonJS({
   "node_modules/.pnpm/light-my-request@6.6.0/node_modules/light-my-request/lib/form-data.js"(exports2, module2) {
     "use strict";
-    var { randomUUID: randomUUID3 } = require("node:crypto");
+    var { randomUUID: randomUUID4 } = require("node:crypto");
     var { Readable } = require("node:stream");
     var textEncoder;
     function isFormDataLike(payload) {
@@ -34437,7 +34437,7 @@ var require_form_data = __commonJS({
     }
     function formDataToStream(formdata) {
       textEncoder = textEncoder ?? new TextEncoder();
-      const boundary = `----formdata-${randomUUID3()}`;
+      const boundary = `----formdata-${randomUUID4()}`;
       const prefix = `--${boundary}\r
 Content-Disposition: form-data`;
       const escape2 = (str) => str.replace(/\n/g, "%0A").replace(/\r/g, "%0D").replace(/"/g, "%22");
@@ -40320,7 +40320,7 @@ var require_helper = __commonJS({
     var split = require_split2();
     var util = require("util");
     var defaultPort = 5432;
-    var isWin = process.platform === "win32";
+    var isWin2 = process.platform === "win32";
     var warnStream = process.stderr;
     var S_IRWXG = 56;
     var S_IRWXO = 7;
@@ -40341,10 +40341,10 @@ var require_helper = __commonJS({
     }
     Object.defineProperty(module2.exports, "isWin", {
       get: function() {
-        return isWin;
+        return isWin2;
       },
       set: function(val) {
-        isWin = val;
+        isWin2 = val;
       }
     });
     module2.exports.warnTo = function(stream) {
@@ -40354,14 +40354,14 @@ var require_helper = __commonJS({
     };
     module2.exports.getFileName = function(rawEnv) {
       var env = rawEnv || process.env;
-      var file = env.PGPASSFILE || (isWin ? path.join(env.APPDATA || "./", "postgresql", "pgpass.conf") : path.join(env.HOME || "./", ".pgpass"));
+      var file = env.PGPASSFILE || (isWin2 ? path.join(env.APPDATA || "./", "postgresql", "pgpass.conf") : path.join(env.HOME || "./", ".pgpass"));
       return file;
     };
     module2.exports.usePgPass = function(stats, fname) {
       if (Object.prototype.hasOwnProperty.call(process.env, "PGPASSWORD")) {
         return false;
       }
-      if (isWin) {
+      if (isWin2) {
         return true;
       }
       fname = fname || "<unkn>";
@@ -42376,6 +42376,8 @@ var config = {
   sessionSecret: isProduction ? required("SESSION_SECRET") : process.env.SESSION_SECRET ?? "vyvojove-tajemstvi",
   sessionCookie: process.env.SESSION_COOKIE ?? "__Host-vvfsession",
   ssoStateCookie: "__Host-vvfstate",
+  /** Nepřihlášený hráč denní slovní hry; platí jen pro jeden den. */
+  guestCookie: "__Host-vvfguest",
   /** Sdílené tajemství s vevit.cz: jím se podepisují přihlašovací tickety. */
   ssoSecret: process.env.GAMES_SSO_SECRET ?? "",
   /** Kde vevit.cz vydává tickety. */
@@ -42391,6 +42393,26 @@ var config = {
   timezone: "Europe/Prague"
 };
 
+// apps/api/src/db/daily-guesses.ts
+var isWin = (guess) => guess.results.every((r) => r === "correct");
+var isFinished = (guesses, max) => guesses.length >= max || guesses.some(isWin);
+function planDaily(input) {
+  const { isUser, guest, next, max } = input;
+  const moved = guest.some((g) => g.movedTo !== null);
+  if (!isUser && moved) return { guesses: [], status: "prevedeno", append: 0, claimGuest: false };
+  const guesses = [...isUser ? input.user : guest];
+  const before = guesses.length;
+  const add = (g) => {
+    if (isFinished(guesses, max) || guesses.some((old) => old.guess === g.guess)) return;
+    guesses.push({ guess: g.guess, results: g.results, at: g.at });
+  };
+  const claimGuest = isUser && guest.length > 0 && !moved;
+  if (claimGuest) guest.forEach(add);
+  if (next) add(next);
+  const stored = !next || guesses.some((g) => g.guess === next.guess);
+  return { guesses, status: stored ? "ok" : "konec", append: guesses.length - before, claimGuest };
+}
+
 // apps/api/src/db/store.ts
 var RUN_IDLE_MS = 20 * 6e4;
 var lastActivity = (run) => run.lastSeenAt ?? run.createdAt;
@@ -42402,6 +42424,7 @@ function createMemoryStore() {
   const runs = /* @__PURE__ */ new Map();
   const boards = /* @__PURE__ */ new Map();
   const answers = /* @__PURE__ */ new Map();
+  const guesses = /* @__PURE__ */ new Map();
   const quizzes = /* @__PURE__ */ new Map();
   const rankedQuizzes = /* @__PURE__ */ new Set();
   const boardKey = (slug, mode) => `${slug}:${mode}`;
@@ -42483,6 +42506,18 @@ function createMemoryStore() {
       const key = `${gameSlug}:${date}`;
       if (!answers.has(key)) answers.set(key, answer);
       return answers.get(key);
+    },
+    async dailyPlay(gameSlug, date, player, max, next) {
+      const userKey = `${gameSlug}:${date}:u:${player.userId}`;
+      const guestKey = `${gameSlug}:${date}:h:${player.guestId}`;
+      const guest = player.guestId ? guesses.get(guestKey) ?? [] : [];
+      const isUser = player.userId !== null;
+      const plan = planDaily({ isUser, user: guesses.get(userKey) ?? [], guest, next, max });
+      if (plan.append > 0) {
+        guesses.set(isUser ? userKey : guestKey, plan.guesses.map((g) => ({ ...g, movedTo: null })));
+      }
+      if (plan.claimGuest) guesses.set(guestKey, guest.map((g) => ({ ...g, movedTo: player.userId })));
+      return { guesses: plan.guesses, status: plan.status };
     },
     async awardXp(userId, scope, decide) {
       const account = xp.get(userId) ?? {
@@ -42718,8 +42753,8 @@ function computeRunXp(input, state) {
   }
   if (input.claimedMs < profile.minSeconds * 1e3) return reject("kratky-beh");
   if (profile.minScore > 0 && input.score < profile.minScore) return reject("bez-bodu");
-  const playedMs = Math.min(input.claimedMs, input.elapsedMs + TIME_TOLERANCE_MS, profile.maxRunMinutes * 6e4);
-  const creditedMs = Math.max(0, playedMs - input.overlapMs);
+  const playedMs2 = Math.min(input.claimedMs, input.elapsedMs + TIME_TOLERANCE_MS, profile.maxRunMinutes * 6e4);
+  const creditedMs = Math.max(0, playedMs2 - input.overlapMs);
   const parts = {
     time: profile.weight * BASE_XP_PER_MINUTE * (creditedMs / 6e4),
     firstPlay: state.firstPlayDone ? 0 : FIRST_PLAY_BONUS,
@@ -42941,6 +42976,44 @@ function createPostgresStore(options) {
         [gameSlug, date]
       );
       return rows[0].answer;
+    },
+    async dailyPlay(gameSlug, date, player, max, next) {
+      const userKey = player.userId === null ? null : `u:${player.userId}`;
+      const guestKey = player.guestId === null ? null : `h:${player.guestId}`;
+      const keys = [userKey, guestKey].filter((k) => k !== null).sort();
+      if (keys.length === 0) throw new Error("dailyPlay: chyb\xED hr\xE1\u010D");
+      return tx(async (client) => {
+        for (const key of keys) {
+          await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${gameSlug}:${date}:${key}`]);
+        }
+        const { rows } = await client.query(
+          `select player_key, guess, results, moved_to, extract(epoch from created_at) * 1000 as at
+             from ${S}.daily_guesses
+            where challenge_date = $1 and game_slug = $2 and player_key = any($3) order by slot`,
+          [date, gameSlug, keys]
+        );
+        const of = (key) => rows.filter((r) => r.player_key === key).map((r) => ({ guess: r.guess, results: r.results, at: Number(r.at), movedTo: r.moved_to }));
+        const plan = planDaily({ isUser: userKey !== null, user: of(userKey), guest: of(guestKey), next, max });
+        const first = plan.guesses.length - plan.append;
+        if (first === 0 && plan.append > 0) {
+          await client.query(`delete from ${S}.daily_guesses where challenge_date < $1::date - 7`, [date]);
+        }
+        for (const [i, g] of plan.guesses.slice(first).entries()) {
+          await client.query(
+            `insert into ${S}.daily_guesses (challenge_date, game_slug, player_key, slot, guess, results, created_at)
+             values ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0))`,
+            [date, gameSlug, userKey ?? guestKey, first + i + 1, g.guess, JSON.stringify(g.results), g.at]
+          );
+        }
+        if (plan.claimGuest) {
+          await client.query(
+            `update ${S}.daily_guesses set moved_to = $4
+              where challenge_date = $1 and game_slug = $2 and player_key = $3`,
+            [date, gameSlug, guestKey, player.userId]
+          );
+        }
+        return { guesses: plan.guesses, status: plan.status };
+      });
     },
     async awardXp(userId, scope, decide) {
       return tx(async (client) => {
@@ -44045,6 +44118,7 @@ var SANITY = {
   "hledac-min": { maxPointsPerSecond: Number.POSITIVE_INFINITY, minDurationMs: 1e3 },
   petipismenka: { maxPointsPerSecond: Number.POSITIVE_INFINITY, minDurationMs: 2e3 }
 };
+var isServerScored = (slug, mode) => slug === "petipismenka" && mode === "denni";
 function registerRunRoutes(app2, store, now = Date.now) {
   const award = async (user, run, score, durationMs) => {
     try {
@@ -44064,6 +44138,9 @@ function registerRunRoutes(app2, store, now = Date.now) {
     }
     if (KVIZ_GAMES.has(body.gameSlug)) {
       return reply.code(400).send({ error: "Tuhle hru vyhodnocuje server p\u0159es /api/kviz." });
+    }
+    if (isServerScored(body.gameSlug, body.mode)) {
+      return reply.code(400).send({ error: "Denn\xED slovo vyhodnocuje server p\u0159es /api/daily." });
     }
     const user = await userFromRequest(store, request.headers.cookie);
     if (!user) {
@@ -44141,7 +44218,7 @@ function registerRunRoutes(app2, store, now = Date.now) {
     if (run.status !== "pending") {
       return reply.code(409).send({ error: "Tenhle b\u011Bh je u\u017E uzav\u0159en\xFD." });
     }
-    if (KVIZ_GAMES.has(run.gameSlug)) {
+    if (KVIZ_GAMES.has(run.gameSlug) || isServerScored(run.gameSlug, run.mode)) {
       return reply.code(409).send({ error: "Tuhle hru vyhodnocuje server." });
     }
     if (now() - lastActivity(run) > RUN_IDLE_MS) {
@@ -44220,7 +44297,7 @@ function registerRunRoutes(app2, store, now = Date.now) {
         return reply.send({ accepted: true, personalBest: true, rank, xp: xp2 });
       }
     }
-    if (scoring === "low" && body.score <= 0) {
+    if (scoring === "low" && Math.round(body.score) < 1) {
       await store.finishRun(run.id, {
         score: 0,
         durationMs: body.durationMs,
@@ -45202,15 +45279,38 @@ var EXTRA_GUESSES = [
 var ALLOWED = /* @__PURE__ */ new Set([...ANSWERS, ...EXTRA_GUESSES]);
 
 // apps/api/src/routes/daily.ts
+var SLUG = "petipismenka";
+var MODE = "denni";
+var MAX_GAP_MS = 5 * 6e4;
 function pragueDate(now = /* @__PURE__ */ new Date()) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: config.timezone }).format(now);
 }
 async function todaysWord(store, date) {
-  return await store.dailyAnswer("petipismenka", date) ?? store.ensureDailyAnswer("petipismenka", date, ANSWERS[(0, import_node_crypto4.randomInt)(ANSWERS.length)]);
+  return await store.dailyAnswer(SLUG, date) ?? store.ensureDailyAnswer(SLUG, date, ANSWERS[(0, import_node_crypto4.randomInt)(ANSWERS.length)]);
 }
-function registerDailyRoutes(app2, store) {
+var guestPayload = (date, id) => `denni-host:${date}:${id}`;
+function readGuest(cookie, date) {
+  const [id, signature] = (parseCookie(cookie, config.guestCookie) ?? "").split(".");
+  if (!id || !signature) return null;
+  return verifySignature(guestPayload(date, id), signature, config.sessionSecret) ? id : null;
+}
+function guestCookieHeader(date, id) {
+  const value = `${id}.${sign(guestPayload(date, id), config.sessionSecret)}`;
+  return `${config.guestCookie}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${2 * 86400}`;
+}
+function dailyRunId(userId, date) {
+  const h2 = (0, import_node_crypto4.createHash)("sha256").update(`${SLUG}:${MODE}:${date}:${userId}`).digest("hex");
+  return `${h2.slice(0, 8)}-${h2.slice(8, 12)}-4${h2.slice(13, 16)}-8${h2.slice(17, 20)}-${h2.slice(20, 32)}`;
+}
+function playedMs(guesses) {
+  const times = guesses.map((g) => g.at).sort((a, b) => a - b);
+  let total2 = GAME_XP[SLUG].minSeconds * 1e3;
+  for (let i = 1; i < times.length; i++) total2 += Math.min(MAX_GAP_MS, times[i] - times[i - 1]);
+  return Math.round(total2);
+}
+function registerDailyRoutes(app2, store, now = Date.now) {
   app2.get("/api/daily", async () => {
-    const date = pragueDate();
+    const date = pragueDate(now());
     return {
       date,
       games: ["kostkopad", "petipismenka", "zdvojka"].map((slug) => ({
@@ -45219,24 +45319,92 @@ function registerDailyRoutes(app2, store) {
       }))
     };
   });
+  const identify = async (request, reply, date) => {
+    const user = await userFromRequest(store, request.headers.cookie);
+    let guestId = readGuest(request.headers.cookie, date);
+    if (!user && !guestId) {
+      guestId = (0, import_node_crypto4.randomUUID)();
+      reply.header("set-cookie", guestCookieHeader(date, guestId));
+    }
+    return { user, player: { userId: user?.id ?? null, guestId } };
+  };
+  const settle = async (user, date, guesses) => {
+    const at = now();
+    const won = guesses.some(isWin);
+    const score = won ? guesses.length : 0;
+    const durationMs = playedMs(guesses);
+    const run = {
+      id: dailyRunId(user.id, date),
+      userId: user.id,
+      gameSlug: SLUG,
+      mode: MODE,
+      seed: `daily:${SLUG}:${date}:${user.id}`,
+      score,
+      durationMs,
+      status: "validated",
+      createdAt: at - durationMs
+    };
+    try {
+      await store.createRun(run);
+    } catch (error) {
+      if (error.code !== "23505") throw error;
+    }
+    const out = {};
+    if (won) {
+      const scoring = scoringFor(SLUG, MODE);
+      await store.recordLeaderboardEntry(SLUG, MODE, user.id, user.nickname, score, scoring);
+      const board = await store.leaderboard(SLUG, MODE, "dnes", 100, scoring);
+      out.rank = board.find((row) => row.userId === user.id)?.rank;
+    }
+    const xp = await grantRunXp(store, user, run, { score, durationMs }, at);
+    if (xp.awarded > 0) out.xp = xp;
+    return out;
+  };
+  const present = async (request, user, date, play) => {
+    const finished = isFinished(play.guesses, MAX_GUESSES);
+    let outcome = {};
+    if (finished && user) {
+      try {
+        outcome = await settle(user, date, play.guesses);
+      } catch (error) {
+        request.log.error({ err: error }, "denn\xED slovo: v\xFDsledek se nepoda\u0159ilo zapsat");
+      }
+    }
+    const last = play.guesses.find(isWin);
+    return {
+      date,
+      guesses: play.guesses.map(({ guess, results }) => ({ guess, results })),
+      won: Boolean(last),
+      finished,
+      loggedIn: Boolean(user),
+      ...last ? { answer: last.guess } : {},
+      ...outcome
+    };
+  };
+  const MOVED = { error: "Dne\u0161n\xED tipy u\u017E jsou na tv\xE9m \xFA\u010Dtu. P\u0159ihlas se a pokra\u010Duj." };
+  app2.get("/api/daily/petipismenka", async (request, reply) => {
+    const date = pragueDate(now());
+    const { user, player } = await identify(request, reply, date);
+    const play = await store.dailyPlay(SLUG, date, player, MAX_GUESSES);
+    reply.header("cache-control", "no-store");
+    if (play.status === "prevedeno") return reply.code(409).send(MOVED);
+    return reply.send(await present(request, user, date, play));
+  });
   app2.post("/api/daily/petipismenka/guess", async (request, reply) => {
-    const body = request.body ?? {};
-    const guess = (body.guess ?? "").trim().toLowerCase();
+    const raw = (request.body ?? {}).guess;
+    const guess = normalizeWord(typeof raw === "string" ? raw : "").normalize("NFC");
     if ([...guess].length !== WORD_LENGTH) {
       return reply.code(400).send({ error: `Tip mus\xED m\xEDt ${WORD_LENGTH} znak\u016F.` });
     }
-    if (typeof body.attempt !== "number" || body.attempt < 0 || body.attempt >= MAX_GUESSES) {
-      return reply.code(400).send({ error: "Neplatn\xE9 po\u0159ad\xED pokusu." });
-    }
-    const date = pragueDate();
-    const answer = await todaysWord(store, date);
-    const results = evaluateGuess(guess, answer);
-    const won = results.every((r) => r === "correct");
-    return reply.send({
-      results,
-      won,
-      answer: won ? answer : void 0
-    });
+    const at = now();
+    const date = pragueDate(at);
+    const { user, player } = await identify(request, reply, date);
+    const results = evaluateGuess(guess, await todaysWord(store, date));
+    const play = await store.dailyPlay(SLUG, date, player, MAX_GUESSES, { guess, results, at });
+    if (play.status === "prevedeno") return reply.code(409).send(MOVED);
+    const state = await present(request, user, date, play);
+    if (play.status === "konec") return reply.code(409).send({ error: "Dne\u0161n\xED hra u\u017E skon\u010Dila.", ...state });
+    return reply.send({ results, ...state });
   });
 }
 
@@ -47023,7 +47191,7 @@ function buildServer(store = defaultStore(), options = {}) {
   registerRunRoutes(app2, store, now);
   registerXpRoutes(app2, store, now);
   registerAuthRoutes(app2, store, now);
-  registerDailyRoutes(app2, store);
+  registerDailyRoutes(app2, store, now);
   registerLeaderboardRoutes(app2, store);
   registerQuizRoutes(app2, store, now);
   app2.post("/api/rt-ticket", async (request, reply) => {

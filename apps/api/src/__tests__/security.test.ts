@@ -229,16 +229,6 @@ describe('API — denní slovní hra', () => {
     expect(await store.dailyAnswer('petipismenka', pragueDate())).toBeNull();
   });
 
-  it('pokus mimo povolený rozsah se odmítne', async () => {
-    const { store, cookie } = storeWithUser();
-    const app = buildServer(store);
-    const response = await app.inject({
-      method: 'POST', url: '/api/daily/petipismenka/guess', headers: { cookie },
-      payload: { guess: 'barva', attempt: 99 },
-    });
-    expect(response.statusCode).toBe(400);
-  });
-
   it('tip jiné délky se odmítne', async () => {
     const { store, cookie } = storeWithUser();
     const app = buildServer(store);

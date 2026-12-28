@@ -7,6 +7,7 @@
  */
 
 import type { Scoring } from '@vevit-games/rules/skore';
+import { planDaily, type DailyGuess, type DailyPlay, type DailyPlayer, type GuestGuess } from './daily-guesses.js';
 
 export interface UserRecord {
   id: string;
@@ -160,6 +161,12 @@ export interface Store {
   dailyAnswer(gameSlug: string, date: string): Promise<string | null>;
   /** Uloží odpověď, jen když pro ten den žádná není. Vrací tu, která platí. */
   ensureDailyAnswer(gameSlug: string, date: string, answer: string): Promise<string>;
+  /**
+   * Tipy hráče v denní slovní hře; s `next` se pokusí přidat další.
+   * Běží pod zámkem hráče, takže souběžné tipy nepřekročí `max`. Stejné
+   * slovo podruhé nic nepřidá. Přihlášenému převezme tipy z cookie hosta.
+   */
+  dailyPlay(gameSlug: string, date: string, player: DailyPlayer, max: number, next?: DailyGuess): Promise<DailyPlay>;
 
   /**
    * Připíše XP za běh. Celé běží pod zámkem hráče (v Postgresu transakce
@@ -207,6 +214,7 @@ export function createMemoryStore(): Store {
   const runs = new Map<string, RunRecord>();
   const boards = new Map<string, BoardEntry[]>();
   const answers = new Map<string, string>();
+  const guesses = new Map<string, GuestGuess[]>();
   const quizzes = new Map<string, QuizSession>();
   const rankedQuizzes = new Set<string>();
 
@@ -313,6 +321,20 @@ export function createMemoryStore(): Store {
       const key = `${gameSlug}:${date}`;
       if (!answers.has(key)) answers.set(key, answer);
       return answers.get(key)!;
+    },
+
+    async dailyPlay(gameSlug, date, player, max, next) {
+      // Bez `await` uvnitř, takže se souběžné požadavky neproloží.
+      const userKey = `${gameSlug}:${date}:u:${player.userId}`;
+      const guestKey = `${gameSlug}:${date}:h:${player.guestId}`;
+      const guest = player.guestId ? guesses.get(guestKey) ?? [] : [];
+      const isUser = player.userId !== null;
+      const plan = planDaily({ isUser, user: guesses.get(userKey) ?? [], guest, next, max });
+      if (plan.append > 0) {
+        guesses.set(isUser ? userKey : guestKey, plan.guesses.map((g) => ({ ...g, movedTo: null })));
+      }
+      if (plan.claimGuest) guesses.set(guestKey, guest.map((g) => ({ ...g, movedTo: player.userId })));
+      return { guesses: plan.guesses, status: plan.status };
     },
 
     async awardXp(userId, scope, decide) {

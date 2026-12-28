@@ -28,22 +28,18 @@ const { catalog } = (await import(catalogPath)) as {
 
 const MODES = catalog
   .filter(({ manifest }) => !KVIZ_GAMES.has(manifest.slug))
-  .flatMap(({ manifest }) => manifest.modes.map((m) => ({ slug: manifest.slug, mode: m.id, scoring: m.scoring })));
+  .flatMap(({ manifest }) => manifest.modes.map((m) => ({ slug: manifest.slug, mode: m.id, scoring: m.scoring })))
+  // Denní slovo zapisuje server sám, viz denni-slovo.test.ts.
+  .filter(({ slug, mode }) => !(slug === 'petipismenka' && mode === 'denni'));
 
 const PLAYERS = ['ada', 'bob'] as const;
 
-type Harness = { store: Store; close: () => Promise<void> };
-const stores: [string, () => Harness][] = [
-  ['paměť', () => ({ store: createMemoryStore(), close: async () => {} })],
-];
+const stores: [string, () => Store][] = [['paměť', createMemoryStore]];
 const url = process.env.TEST_DATABASE_URL;
-if (url) stores.push(['Postgres', () => {
-  const store = createPostgresStore({ connectionString: url });
-  return { store, close: () => store.close() };
-}]);
+if (url) stores.push(['Postgres', () => createPostgresStore({ connectionString: url })]);
 
 describe.each(stores)('směr žebříčků — %s', (_name, make) => {
-  const { store, close } = make();
+  const store = make();
   const app = buildServer(store);
   const cookies = {} as Record<(typeof PLAYERS)[number], string>;
   const ready = (async () => {
@@ -54,7 +50,7 @@ describe.each(stores)('směr žebříčků — %s', (_name, make) => {
       cookies[id] = `${config.sessionCookie}=${token}`;
     }
   })();
-  afterAll(async () => { await app.close(); await close(); });
+  afterAll(() => app.close()); // zavře i úložiště
 
   // Každý požadavek z jiné adresy, ať test nenarazí na omezení počtu požadavků.
   let ip = 0;
@@ -97,7 +93,7 @@ describe.each(stores)('směr žebříčků — %s', (_name, make) => {
 
   it('nulový nebo záporný čas se do žebříčku nedostane', async () => {
     await ready;
-    for (const score of [0, -5]) expect((await play('bob', 'okruh', 'lesni', score)).accepted).toBe(false);
+    for (const score of [0, -5, 0.4]) expect((await play('bob', 'okruh', 'lesni', score)).accepted).toBe(false);
     expect((await board('okruh', 'lesni')).navzdy.every((r) => r.score > 0)).toBe(true);
   });
 });

@@ -106,7 +106,7 @@ export function buildServer(store: Store = defaultStore(), options: ServerOption
   registerRunRoutes(app, store, now);
   registerXpRoutes(app, store, now);
   registerAuthRoutes(app, store, now);
-  registerDailyRoutes(app, store);
+  registerDailyRoutes(app, store, now);
   registerLeaderboardRoutes(app, store);
   registerQuizRoutes(app, store, now);
 

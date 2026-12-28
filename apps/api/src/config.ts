@@ -26,6 +26,8 @@ export const config = {
   sessionSecret: isProduction ? required('SESSION_SECRET') : (process.env.SESSION_SECRET ?? 'vyvojove-tajemstvi'),
   sessionCookie: process.env.SESSION_COOKIE ?? '__Host-vvfsession',
   ssoStateCookie: '__Host-vvfstate',
+  /** Nepřihlášený hráč denní slovní hry; platí jen pro jeden den. */
+  guestCookie: '__Host-vvfguest',
   /** Sdílené tajemství s vevit.cz: jím se podepisují přihlašovací tickety. */
   ssoSecret: process.env.GAMES_SSO_SECRET ?? '',
   /** Kde vevit.cz vydává tickety. */

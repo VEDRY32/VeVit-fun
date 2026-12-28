@@ -29,6 +29,9 @@ const SANITY: Record<string, { maxPointsPerSecond: number; minDurationMs: number
   petipismenka: { maxPointsPerSecond: Number.POSITIVE_INFINITY, minDurationMs: 2_000 },
 };
 
+/** Denní slovo: počet tipů zná server, výsledek od klienta by šlo vymyslet (D-027). */
+const isServerScored = (slug: string, mode: string): boolean => slug === 'petipismenka' && mode === 'denni';
+
 interface StartBody {
   gameSlug?: string;
   mode?: string;
@@ -78,6 +81,10 @@ export function registerRunRoutes(app: FastifyInstance, store: Store, now: () =>
     // Odhadovací hry boduje server kolo po kole (`/api/kviz`); skóre od klienta by šlo vymyslet.
     if (KVIZ_GAMES.has(body.gameSlug)) {
       return reply.code(400).send({ error: 'Tuhle hru vyhodnocuje server přes /api/kviz.' });
+    }
+
+    if (isServerScored(body.gameSlug, body.mode)) {
+      return reply.code(400).send({ error: 'Denní slovo vyhodnocuje server přes /api/daily.' });
     }
 
     const user = await userFromRequest(store, request.headers.cookie);
@@ -174,7 +181,7 @@ export function registerRunRoutes(app: FastifyInstance, store: Store, now: () =>
       return reply.code(409).send({ error: 'Tenhle běh je už uzavřený.' });
     }
     // Běh odhadovací hry uzavírá jen server po posledním tipu.
-    if (KVIZ_GAMES.has(run.gameSlug)) {
+    if (KVIZ_GAMES.has(run.gameSlug) || isServerScored(run.gameSlug, run.mode)) {
       return reply.code(409).send({ error: 'Tuhle hru vyhodnocuje server.' });
     }
 
@@ -248,7 +255,8 @@ export function registerRunRoutes(app: FastifyInstance, store: Store, now: () =>
 
     // 2) Ostatní hry — sanity limity a označení odlehlých hodnot k ruční kontrole.
     // Kde vede nejnižší číslo, by nula nebo záporné skóre obsadily první místo.
-    if (scoring === 'low' && body.score <= 0) {
+    // Databáze skóre zaokrouhluje, proto se posuzuje zaokrouhlené.
+    if (scoring === 'low' && Math.round(body.score) < 1) {
       await store.finishRun(run.id, {
         score: 0, durationMs: body.durationMs, status: 'rejected', rejectReason: 'Čas ani tahy nemůžou být nula.',
       });

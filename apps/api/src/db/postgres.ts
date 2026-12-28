@@ -9,6 +9,7 @@
 
 import pg from 'pg';
 import { GAME_XP } from '@vevit-games/rules/xp';
+import { planDaily, type GuestGuess } from './daily-guesses.js';
 import {
   QUIZ_TTL_MS, RUN_IDLE_MS,
   type LeaderboardRow, type Period, type QuizSession, type RunRecord, type Store, type UserRecord,
@@ -246,6 +247,50 @@ export function createPostgresStore(options: { connectionString: string; schema?
         [gameSlug, date],
       );
       return rows[0].answer;
+    },
+
+    async dailyPlay(gameSlug, date, player, max, next) {
+      const userKey = player.userId === null ? null : `u:${player.userId}`;
+      const guestKey = player.guestId === null ? null : `h:${player.guestId}`;
+      const keys = [userKey, guestKey].filter((k): k is string => k !== null).sort();
+      if (keys.length === 0) throw new Error('dailyPlay: chybí hráč');
+      return tx(async (client) => {
+        // Zámek i pro hráče, který ještě žádný řádek nemá. Klíče jsou seřazené,
+        // aby se dva požadavky nezamkly navzájem.
+        for (const key of keys) {
+          await client.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`${gameSlug}:${date}:${key}`]);
+        }
+        const { rows } = await client.query(
+          `select player_key, guess, results, moved_to, extract(epoch from created_at) * 1000 as at
+             from ${S}.daily_guesses
+            where challenge_date = $1 and game_slug = $2 and player_key = any($3) order by slot`,
+          [date, gameSlug, keys],
+        );
+        const of = (key: string | null): GuestGuess[] => rows.filter((r) => r.player_key === key)
+          .map((r) => ({ guess: r.guess, results: r.results, at: Number(r.at), movedTo: r.moved_to }));
+        const plan = planDaily({ isUser: userKey !== null, user: of(userKey), guest: of(guestKey), next, max });
+
+        const first = plan.guesses.length - plan.append;
+        if (first === 0 && plan.append > 0) {
+          // Staré tipy už nikdo nepotřebuje; výsledky jsou v žebříčku a bězích.
+          await client.query(`delete from ${S}.daily_guesses where challenge_date < $1::date - 7`, [date]);
+        }
+        for (const [i, g] of plan.guesses.slice(first).entries()) {
+          await client.query(
+            `insert into ${S}.daily_guesses (challenge_date, game_slug, player_key, slot, guess, results, created_at)
+             values ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0))`,
+            [date, gameSlug, userKey ?? guestKey, first + i + 1, g.guess, JSON.stringify(g.results), g.at],
+          );
+        }
+        if (plan.claimGuest) {
+          await client.query(
+            `update ${S}.daily_guesses set moved_to = $4
+              where challenge_date = $1 and game_slug = $2 and player_key = $3`,
+            [date, gameSlug, guestKey, player.userId],
+          );
+        }
+        return { guesses: plan.guesses, status: plan.status };
+      });
     },
 
     async awardXp(userId, scope: XpScope, decide: (state: XpState) => XpGrant | null): Promise<XpOutcome> {

@@ -11,7 +11,7 @@ import {
   paleta, herniPaleta,
   createLoop, createSurface, roundRect, centerText, withAlpha, createRng,
   easing, clamp01,
-  type GameContext, type GameInstance, type GameModule,
+  type GameContext, type GameInstance, type GameModule, type SubmitResponse, type XpAward,
 } from '@vevit-games/engine';
 import {
   evaluateGuess, mergeKeyboardState, checkHardMode, shareGrid,
@@ -90,6 +90,16 @@ export function renderAttract(canvas: HTMLCanvasElement, t: number): void {
   }
 }
 
+/** Odpověď serveru na denní tip i na načtení rozehrané hry. */
+interface DailyState {
+  guesses: { guess: string; results: LetterResult[] }[];
+  won: boolean;
+  finished: boolean;
+  loggedIn: boolean;
+  rank?: number;
+  xp?: XpAward;
+}
+
 interface Row {
   letters: string[];
   results: LetterResult[] | null;
@@ -131,8 +141,61 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     messageTicks = 140;
   };
 
+  let destroyed = false;
+  /** Čeká se na server; druhý Enter by poslal stejný tip znovu. */
+  let busy = false;
+
+  const callDaily = async (guess?: string): Promise<{ state: DailyState | null; error?: string }> => {
+    try {
+      const response = await fetch(`/api/daily/petipismenka${guess ? '/guess' : ''}`, {
+        credentials: 'same-origin',
+        ...(guess ? {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ guess }),
+        } : {}),
+      });
+      const body = (await response.json()) as Partial<DailyState> & { error?: string };
+      return { state: Array.isArray(body.guesses) ? body as DailyState : null, error: body.error };
+    } catch {
+      return { state: null };
+    }
+  };
+
+  /**
+   * Řádky denní hry vždy podle serveru: tip, na který nedorazila odpověď,
+   * hra z jiného zařízení i nový den se tak srovnají samy.
+   */
+  const syncDaily = (state: DailyState): void => {
+    rows = state.guesses.map(({ guess, results }, i) => {
+      const old = rows[i];
+      return old && old.letters.join('') === guess ? old : { letters: [...guess], results, flip: 0, shake: 0 };
+    });
+    keyboard = new Map();
+    for (const { guess, results } of state.guesses) keyboard = mergeKeyboardState(keyboard, guess, results);
+    won = state.won;
+  };
+
+  const loadDaily = async (): Promise<void> => {
+    busy = true;
+    const { state, error } = await callDaily();
+    busy = false;
+    if (destroyed) return;
+    if (!state) {
+      if (error) notify(error);
+      return;
+    }
+    syncDaily(state);
+    for (const row of rows) row.flip = 40;
+    if (state.finished) {
+      // Bez `win`/`gameover`: partie se už počítala, když skončila.
+      finished = true;
+      notify(won ? 'Dnešní slovo už máš. Zítra bude nové.' : 'Dnešní pokusy jsou pryč. Zítra bude nové slovo.');
+    }
+  };
+
   const submitGuess = async (): Promise<void> => {
-    if (finished || current.length !== WORD_LENGTH) return;
+    if (finished || busy || current.length !== WORD_LENGTH) return;
     const guess = normalizeWord(current.join(''));
 
     if (!ALLOWED.has(guess) && !ANSWERS.includes(guess)) {
@@ -160,42 +223,52 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       }
     }
 
-    let results: LetterResult[];
+    let submission: SubmitResponse | undefined;
+    let over: boolean;
     if (isDaily) {
-      // Server vrátí jen barvy, nikdy odpověď.
-      const response = await fetch('/api/daily/petipismenka/guess', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ guess, attempt: rows.length }),
-      }).then((r) => (r.ok ? (r.json() as Promise<{ results: LetterResult[]; won: boolean }>) : null))
-        .catch(() => null);
-
-      if (!response) {
-        notify('Server neodpovídá. Zkus to za chvíli.');
+      // Server vrátí jen barvy, nikdy odpověď, a sám počítá pokusy.
+      busy = true;
+      const { state, error } = await callDaily(guess);
+      busy = false;
+      if (destroyed) return;
+      if (!state) {
+        notify(error ?? 'Server neodpovídá. Zkus to za chvíli.');
         return;
       }
-      results = response.results;
-      won = response.won;
+      if (rows.some((r) => r.letters.join('') === guess) && state.guesses.length === rows.length) {
+        notify('Tohle slovo už jsi zkusil.');
+        shakeCurrent();
+        ctx.audio.play('error');
+        return;
+      }
+      syncDaily(state);
+      over = state.finished;
+      if (state.loggedIn && over) {
+        submission = { accepted: true, personalBest: false, rank: state.rank, xp: state.xp };
+      }
     } else {
-      results = evaluateGuess(guess, answer!);
+      const results = evaluateGuess(guess, answer!);
       won = results.every((r) => r === 'correct');
+      rows.push({ letters: [...current], results, flip: 0, shake: 0 });
+      keyboard = mergeKeyboardState(keyboard, guess, results);
+      over = won || rows.length >= MAX_GUESSES;
     }
-
-    rows.push({ letters: [...current], results, flip: 0, shake: 0 });
-    keyboard = mergeKeyboardState(keyboard, guess, results);
     current = [];
 
     if (won) {
       finished = true;
       ctx.audio.play('win');
       const durationMs = Math.round((tick * 1000) / 60);
+      // U denní hry tohle uloží jen místní rekord, výsledek zapsal server.
       void ctx.scores.submit({
         runId: null, mode, score: rows.length, durationMs,
         stats: { pokusy: rows.length },
       });
-      ctx.emit({ type: 'win', score: rows.length, durationMs, stats: { pokusy: rows.length } });
-    } else if (rows.length >= MAX_GUESSES) {
+      ctx.emit({
+        type: 'win', score: rows.length, durationMs, stats: { pokusy: rows.length },
+        ...(submission ? { submission } : {}),
+      });
+    } else if (over) {
       finished = true;
       ctx.audio.play('lose');
       if (answer) notify(`Slovo bylo ${answer.toUpperCase()}.`);
@@ -203,6 +276,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         type: 'gameover',
         score: MAX_GUESSES + 1,
         durationMs: Math.round((tick * 1000) / 60),
+        ...(submission ? { submission } : {}),
       });
     } else {
       ctx.audio.play('click');
@@ -406,6 +480,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
   );
 
   loop.start();
+  if (isDaily) void loadDaily();
   ctx.emit({ type: 'ready' });
   ctx.emit({ type: 'started' });
 
@@ -413,6 +488,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
     pause: () => loop.pause(),
     resume: () => loop.resume(),
     destroy() {
+      destroyed = true;
       loop.stop();
       window.removeEventListener('keydown', onKeyDown);
       surface.canvas.removeEventListener('pointerup', onPointerUp);
