@@ -113,8 +113,8 @@ PWA/offline, odznaky, admin a tvrdé QA. Plán a pořadí jsou v PLAN.md.
 - **Úložiště API je zatím v paměti.** Rozhraní `Store` je připravené,
   implementace nad Postgresem čeká na přístupové údaje (PLAN.md §6).
   Restart serveru teď smaže žebříčky.
-- **Denní odpověď Pětipísmenky** se musí do úložiště dostat přes
-  `POST /api/daily/prepare`; cron ve workeru zatím neběží.
+- **Denní odpověď Pětipísmenky** vybere a uloží API při prvním tipu dne
+  (D-025), worker k tomu není potřeba.
 - **Realtime server** zatím neexistuje, `/api/rt-ticket` vydává tickety
   „do prázdna".
 

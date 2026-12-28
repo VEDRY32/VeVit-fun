@@ -11,6 +11,7 @@ import { validateRun, REPLAYABLE } from '@vevit-games/rules';
 import { RUN_IDLE_MS, lastActivity, type RunRecord, type Store, type UserRecord } from '../db/store.js';
 import { userFromRequest } from '../auth/session.js';
 import { KNOWN_GAMES } from '@vevit-games/rules/xp';
+import { scoringFor } from '@vevit-games/rules/skore';
 import { KVIZ_GAMES } from '@vevit-games/rules/kviz';
 import { grantRunXp, type XpAward } from './xp.js';
 
@@ -41,6 +42,8 @@ interface SubmitBody {
   durationMs?: number;
   replay?: string;
   stats?: Record<string, number>;
+  /** `false`: prohra nebo hra od pozdější úrovně. XP ano, žebříček ne. */
+  leaderboard?: boolean;
 }
 
 export function registerRunRoutes(app: FastifyInstance, store: Store, now: () => number = Date.now): void {
@@ -186,6 +189,8 @@ export function registerRunRoutes(app: FastifyInstance, store: Store, now: () =>
       });
     }
 
+    const scoring = scoringFor(run.gameSlug, run.mode);
+
     let replay: Uint8Array | undefined;
     if (body.replay) {
       const buffer = Buffer.from(body.replay, 'base64');
@@ -232,9 +237,9 @@ export function registerRunRoutes(app: FastifyInstance, store: Store, now: () =>
           score: verdict.score, durationMs: body.durationMs, status: 'validated',
         });
         await store.recordLeaderboardEntry(
-          run.gameSlug, run.mode, user.id, user.nickname, verdict.score, 'high',
+          run.gameSlug, run.mode, user.id, user.nickname, verdict.score, scoring,
         );
-        const board = await store.leaderboard(run.gameSlug, run.mode, 'dnes', 100);
+        const board = await store.leaderboard(run.gameSlug, run.mode, 'dnes', 100, scoring);
         const rank = board.find((row) => row.userId === user.id)?.rank;
         const xp = await award(user, run, verdict.score, body.durationMs);
         return reply.send({ accepted: true, personalBest: true, rank, xp });
@@ -242,6 +247,14 @@ export function registerRunRoutes(app: FastifyInstance, store: Store, now: () =>
     }
 
     // 2) Ostatní hry — sanity limity a označení odlehlých hodnot k ruční kontrole.
+    // Kde vede nejnižší číslo, by nula nebo záporné skóre obsadily první místo.
+    if (scoring === 'low' && body.score <= 0) {
+      await store.finishRun(run.id, {
+        score: 0, durationMs: body.durationMs, status: 'rejected', rejectReason: 'Čas ani tahy nemůžou být nula.',
+      });
+      return reply.send({ accepted: false, personalBest: false, reason: 'Skóre se nepodařilo ověřit.' });
+    }
+
     const limits = SANITY[run.gameSlug];
     const seconds = Math.max(1, body.durationMs / 1000);
     const suspicious =
@@ -263,10 +276,15 @@ export function registerRunRoutes(app: FastifyInstance, store: Store, now: () =>
       });
     }
 
+    if (body.leaderboard === false) {
+      const xp = await award(user, run, body.score, body.durationMs);
+      return reply.send({ accepted: true, personalBest: false, xp });
+    }
+
     await store.recordLeaderboardEntry(
-      run.gameSlug, run.mode, user.id, user.nickname, body.score, 'high',
+      run.gameSlug, run.mode, user.id, user.nickname, body.score, scoring,
     );
-    const board = await store.leaderboard(run.gameSlug, run.mode, 'dnes', 100);
+    const board = await store.leaderboard(run.gameSlug, run.mode, 'dnes', 100, scoring);
     const xp = await award(user, run, body.score, body.durationMs);
     return reply.send({
       accepted: true,

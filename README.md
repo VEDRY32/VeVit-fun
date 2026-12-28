@@ -21,7 +21,7 @@ pnpm typecheck
 | `apps/portal` | React shell portálu (Vite) |
 | `apps/api` | Fastify API — skóre, denní výzvy, tickety, admin |
 | `apps/realtime` | WebSocket server pro multiplayer |
-| `apps/worker` | cron: denní výzvy, přepočty, slovníky, zálohy |
+| `apps/worker` | cron: přepočty, slovníky, zálohy |
 | `packages/engine` | herní smyčka, vstup, audio, RNG, render utility |
 | `packages/rules` | čistá deterministická logika sdílená klientem a serverem |
 | `packages/rules/platform` | plošinovková fyzika sdílená hrami z boku |

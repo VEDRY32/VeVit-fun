@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createScheduler, pragueTime, type Job } from '../schedule.js';
-import { allJobs, dailyChallengeJob } from '../jobs.js';
+import { allJobs } from '../jobs.js';
 
 const silent = { log: () => {}, error: () => {} } as unknown as Console;
 
@@ -68,53 +68,8 @@ describe('createScheduler', () => {
 });
 
 describe('úlohy', () => {
-  it('denní výzvy připravují zítřek, ne dnešek', async () => {
-    const calls: { path: string; body?: unknown }[] = [];
-    const job = dailyChallengeJob({
-      api: async (path, body) => {
-        calls.push({ path, body });
-        return null;
-      },
-      answers: ['kniha', 'barva'],
-    });
-
-    await job.run();
-
-    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date());
-    const dates = calls.map((c) => (c.body as { date: string }).date);
-    expect(dates.every((d) => d > today)).toBe(true);
-  });
-
-  it('denní odpověď se vybírá ze seedu, takže je po výpadku zopakovatelná', async () => {
-    const pick = async (): Promise<string> => {
-      let answer = '';
-      await dailyChallengeJob({
-        api: async (path, body) => {
-          if (path === '/api/daily/answer') answer = (body as { answer: string }).answer;
-          return null;
-        },
-        answers: ['kniha', 'barva', 'stolek'.slice(0, 5), 'lampa'],
-      }).run();
-      return answer;
-    };
-    expect(await pick()).toBe(await pick());
-  });
-
-  it('denní odpověď pochází ze zadaného slovníku', async () => {
-    const answers = ['kniha', 'barva', 'lampa'];
-    let chosen = '';
-    await dailyChallengeJob({
-      api: async (path, body) => {
-        if (path === '/api/daily/answer') chosen = (body as { answer: string }).answer;
-        return null;
-      },
-      answers,
-    }).run();
-    expect(answers).toContain(chosen);
-  });
-
   it('všechny úlohy mají jedinečný název a platný čas', () => {
-    const jobs = allJobs({ api: async () => null, answers: ['kniha'] });
+    const jobs = allJobs({ api: async () => null });
     expect(new Set(jobs.map((j) => j.name)).size).toBe(jobs.length);
     for (const job of jobs) {
       expect(job.at.hour).toBeGreaterThanOrEqual(0);
@@ -125,7 +80,7 @@ describe('úlohy', () => {
   });
 
   it('zálohy běží po přepočtu žebříčků', () => {
-    const jobs = allJobs({ api: async () => null, answers: ['kniha'] });
+    const jobs = allJobs({ api: async () => null });
     const minutes = (name: string): number => {
       const job = jobs.find((j) => j.name === name)!;
       return job.at.hour * 60 + job.at.minute;

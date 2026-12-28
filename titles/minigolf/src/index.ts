@@ -108,7 +108,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
           if (--holeDone === 0) {
             total += s.card[s.hole] ?? 0;
             if (!golf.nextHole()) {
-              api.finish({ win: true, score: total, stats: { rany: total } });
+              api.finish({ win: true, score: total, stats: { rany: total }, leaderboard: !ctx.startLevel });
               return;
             }
             angle = -Math.PI / 2;

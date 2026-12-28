@@ -27,7 +27,7 @@ export const SADY: readonly SpojkySet[] = [
   s('s01', [
     ['Květiny', ['růže', 'tulipán', 'kopretina', 'pivoňka']],
     ['Sladkovodní ryby', ['kapr', 'štika', 'candát', 'okoun']],
-    ['Části auta', ['volant', 'kapota', 'blatník', 'výfuk']],
+    ['Části auta', ['nárazník', 'kapota', 'blatník', 'výfuk']],
     ['Schované zvíře', ['levandule', 'raketa', 'kosmonaut', 'pesimista']],
   ], 'levandule'),
   s('s02', [
@@ -64,7 +64,7 @@ export const SADY: readonly SpojkySet[] = [
     ['Barvy', ['červená', 'modrá', 'zelená', 'hnědá']],
     ['Kovy', ['železo', 'měď', 'zinek', 'cín']],
     ['Psací potřeby', ['tužka', 'fix', 'křída', 'propiska']],
-    ['Má je pták', ['zobák', 'křídlo', 'pařát', 'pero']],
+    ['Co má pták', ['zobák', 'křídlo', 'pařát', 'pero']],
   ], 'pero'),
   s('s08', [
     ['Části těla', ['ruka', 'noha', 'hlava', 'koleno']],
@@ -79,13 +79,13 @@ export const SADY: readonly SpojkySet[] = [
     ['Sportovci', ['plavec', 'běžec', 'šermíř', 'boxer']],
   ], 'boxer'),
   s('s10', [
-    ['Tropické ovoce', ['banán', 'ananas', 'mango', 'kokos']],
+    ['Tropické ovoce', ['banán', 'ananas', 'mango', 'papája']],
     ['Ořechy', ['pistácie', 'kešu', 'arašíd', 'lískáč']],
     ['Obilí', ['pšenice', 'žito', 'ječmen', 'oves']],
     ['V krku', ['hrtan', 'hlasivky', 'čípek', 'mandle']],
   ], 'mandle'),
   s('s11', [
-    ['Kuchyňské nádobí', ['hrnec', 'cedník', 'naběračka', 'vařečka']],
+    ['Kuchyňské vybavení', ['hrnec', 'cedník', 'naběračka', 'vařečka']],
     ['Hudební styly', ['rock', 'jazz', 'blues', 'rap']],
     ['Drahokamy', ['rubín', 'safír', 'smaragd', 'diamant']],
     ['Kosti', ['lebka', 'žebro', 'obratel', 'pánev']],
@@ -113,7 +113,7 @@ export const SADY: readonly SpojkySet[] = [
     ['Dechové nástroje', ['pozoun', 'klarinet', 'fagot', 'hoboj']],
     ['Zahradní nářadí', ['hrábě', 'motyka', 'rýč', 'konev']],
     ['Instalatér', ['sifon', 'těsnění', 'trubka', 'kohoutek']],
-  ], 'kohoutek'),
+  ], 'trubka'),
   s('s16', [
     ['Planety', ['Merkur', 'Venuše', 'Mars', 'Jupiter']],
     ['Čeští spisovatelé', ['Čapek', 'Hašek', 'Němcová', 'Neruda']],
@@ -133,7 +133,7 @@ export const SADY: readonly SpojkySet[] = [
     ['Jednotky času', ['týden', 'rok', 'den', 'měsíc']],
   ], 'měsíc'),
   s('s19', [
-    ['Sladké pečivo', ['koláč', 'buchta', 'štrůdl', 'bábovka']],
+    ['Sladké pečivo', ['koláč', 'buchta', 'závin', 'bábovka']],
     ['Na hřišti', ['houpačka', 'skluzavka', 'pískoviště', 'prolézačka']],
     ['Tance', ['valčík', 'polka', 'tango', 'čardáš']],
     ['Omáčky', ['kečup', 'majonéza', 'tatarka', 'salsa']],
@@ -154,7 +154,7 @@ export const SADY: readonly SpojkySet[] = [
     ['Polévky', ['česnečka', 'bramboračka', 'kulajda', 'dršťková']],
     ['Přílohy', ['knedlík', 'rýže', 'hranolky', 'kaše']],
     ['Hlavní jídla', ['svíčková', 'guláš', 'smažák', 'sekaná']],
-    ['Tím se rostliny množí', ['sazenice', 'semínko', 'cibulka', 'řízek']],
+    ['Tím se rostliny množí', ['šlahoun', 'semínko', 'cibulka', 'řízek']],
   ], 'řízek'),
   s('s23', [
     ['V nemocnici', ['lékař', 'sanitář', 'primář', 'sestra']],
@@ -169,8 +169,8 @@ export const SADY: readonly SpojkySet[] = [
     ['K počítači', ['klávesnice', 'monitor', 'tiskárna', 'reproduktor']],
   ], 'myš'),
   s('s25', [
-    ['Divadlo', ['herec', 'opona', 'jeviště', 'kulisy']],
-    ['Film', ['režisér', 'kamera', 'scénář', 'klapka']],
+    ['Divadlo', ['opona', 'jeviště', 'kulisy', 'nápověda']],
+    ['Film', ['titulky', 'kamera', 'klapka', 'dabing']],
     ['Kadeřnictví', ['fén', 'hřeben', 'lak', 'střih']],
     ['Okno', ['parapet', 'rám', 'žaluzie', 'záclona']],
   ], 'střih'),
@@ -181,7 +181,7 @@ export const SADY: readonly SpojkySet[] = [
     ['Interpunkce', ['tečka', 'čárka', 'otazník', 'vykřičník']],
   ], 'kukačka'),
   s('s27', [
-    ['Bobule', ['jahoda', 'malina', 'borůvka', 'rybíz']],
+    ['Drobné ovoce', ['jahoda', 'malina', 'borůvka', 'rybíz']],
     ['Jehličnany', ['smrk', 'borovice', 'jedle', 'modřín']],
     ['Vánoční ozdoby', ['řetěz', 'hvězda', 'andílek', 'špička']],
     ['Laboratoř', ['zkumavka', 'kádinka', 'pipeta', 'baňka']],
@@ -199,20 +199,20 @@ export const SADY: readonly SpojkySet[] = [
     ['Domácí práce', ['luxování', 'žehlení', 'mytí', 'vaření']],
   ], 'koruna'),
   s('s30', [
-    ['Pražské památky', ['Hradčany', 'Orloj', 'Rudolfinum', 'Petřín']],
+    ['V Praze', ['Hradčany', 'Orloj', 'Rudolfinum', 'Petřín']],
     ['Citrusy', ['pomeranč', 'citron', 'mandarinka', 'grep']],
-    ['České hory a kopce', ['Říp', 'Sněžka', 'Ještěd', 'Radhošť']],
+    ['Hory a kopce v Česku', ['Říp', 'Sněžka', 'Ještěd', 'Radhošť']],
     ['Večerníčkové postavy', ['Krtek', 'Rumcajs', 'Křemílek', 'Vochomůrka']],
   ], 'Petřín'),
   s('s31', [
     ['Kočkovité šelmy', ['tygr', 'lev', 'gepard', 'rys']],
     ['Plazi', ['had', 'ještěrka', 'želva', 'krokodýl']],
-    ['Obojživelníci', ['žába', 'mlok', 'čolek', 'ropucha']],
+    ['Obojživelníci', ['rosnička', 'mlok', 'čolek', 'ropucha']],
     ['Části boty', ['tkanička', 'podrážka', 'jazyk', 'podpatek']],
-  ], 'mlok'),
+  ]),
   s('s32', [
     ['Kuchyňské spotřebiče', ['lednička', 'mikrovlnka', 'myčka', 'sporák']],
-    ['Žesťové nástroje', ['tuba', 'pozoun', 'trubka', 'křídlovka']],
+    ['Žesťové nástroje', ['tuba', 'pozoun', 'lesní roh', 'křídlovka']],
     ['Mírné nadávky', ['hlupák', 'osel', 'ťulpas', 'trouba']],
     ['Na hlavu', ['čepice', 'klobouk', 'kšiltovka', 'šátek']],
   ], 'trouba'),
@@ -224,13 +224,13 @@ export const SADY: readonly SpojkySet[] = [
   ], 'lupínky'),
   s('s34', [
     ['Kontinenty', ['Evropa', 'Asie', 'Afrika', 'Austrálie']],
-    ['Jižní Amerika', ['Brazílie', 'Chile', 'Peru', 'Argentina']],
+    ['Země Jižní Ameriky', ['Brazílie', 'Chile', 'Peru', 'Argentina']],
     ['Pouště', ['Sahara', 'Gobi', 'Atacama', 'Kalahari']],
     ['Ostrovy', ['Island', 'Madagaskar', 'Kuba', 'Grónsko']],
   ], 'Kuba'),
   s('s35', [
     ['Cesty', ['silnice', 'dálnice', 'chodník', 'cyklostezka']],
-    ['Na vodě', ['loď', 'člun', 'trajekt', 'vor']],
+    ['Na vodě', ['plachetnice', 'člun', 'trajekt', 'vor']],
     ['Armáda', ['tank', 'stíhačka', 'dělo', 'ponorka']],
     ['Oblečení', ['kalhoty', 'sukně', 'šaty', 'svetr']],
   ], 'ponorka'),
@@ -242,7 +242,7 @@ export const SADY: readonly SpojkySet[] = [
   ], 'guma'),
   s('s37', [
     ['Dravci', ['orel', 'sokol', 'jestřáb', 'káně']],
-    ['Letadlo', ['kokpit', 'podvozek', 'motor', 'trup']],
+    ['Letadlo', ['kokpit', 'podvozek', 'motor', 'vrtule']],
     ['Pes', ['čenich', 'packa', 'srst', 'ocas']],
     ['Klávesové nástroje', ['piano', 'varhany', 'cembalo', 'křídlo']],
   ], 'křídlo'),
@@ -251,7 +251,7 @@ export const SADY: readonly SpojkySet[] = [
     ['Na pečení', ['mouka', 'droždí', 'cukr', 'máslo']],
     ['Halloween', ['dýně', 'netopýr', 'kostlivec', 'čarodějnice']],
     ['Velikonoce', ['pomlázka', 'kraslice', 'beránek', 'vajíčko']],
-  ]),
+  ], 'vajíčko'),
   s('s39', [
     ['Bylinky', ['bazalka', 'petrželka', 'pažitka', 'kopr']],
     ['Oko', ['zornice', 'duhovka', 'víčko', 'sítnice']],
@@ -266,18 +266,18 @@ export const SADY: readonly SpojkySet[] = [
   ], 'zámek'),
   s('s41', [
     ['Cirkus', ['klaun', 'akrobat', 'žonglér', 'krotitel']],
-    ['Pohádkové bytosti', ['vodník', 'víla', 'skřítek', 'čert']],
+    ['Pohádkové bytosti', ['vodník', 'obr', 'skřítek', 'čert']],
     ['Létá', ['letadlo', 'vrtulník', 'balon', 'drak']],
     ['Kouzelník', ['hůlka', 'cylindr', 'králík', 'plášť']],
   ], 'drak'),
   s('s42', [
-    ['Sporty s raketou', ['tenis', 'badminton', 'squash', 'pingpong']],
+    ['Sporty s raketou či pálkou', ['tenis', 'badminton', 'squash', 'pingpong']],
     ['Létající hmyz', ['vážka', 'motýl', 'čmelák', 'vosa']],
     ['Jarní květiny', ['fialka', 'konvalinka', 'sněženka', 'bledule']],
     ['Ve třídě', ['tabule', 'lavice', 'katedra', 'nástěnka']],
   ]),
   s('s43', [
-    ['Koupelna', ['mýdlo', 'šampon', 'kartáček', 'houba']],
+    ['Koupelna', ['mýdlo', 'šampon', 'kartáček', 'umyvadlo']],
     ['Úklid', ['smeták', 'kbelík', 'hadr', 'mop']],
     ['Čarodějnice', ['kotel', 'kocour', 'lektvar', 'koště']],
     ['Na pláži', ['písek', 'slunečník', 'plavky', 'ručník']],
@@ -287,7 +287,7 @@ export const SADY: readonly SpojkySet[] = [
     ['Známky ve škole', ['jednička', 'dvojka', 'trojka', 'pětka']],
     ['Peníze', ['mince', 'bankovka', 'šek', 'karta']],
     ['Zelené', ['tráva', 'okurka', 'žába', 'smaragd']],
-  ]),
+  ], 'pětka'),
   s('s45', [
     ['Stavební stroje', ['bagr', 'buldozer', 'míchačka', 'jeřáb']],
     ['Velcí ptáci', ['čáp', 'volavka', 'labuť', 'kormorán']],
@@ -308,14 +308,14 @@ export const SADY: readonly SpojkySet[] = [
   ], 'do'),
   s('s48', [
     ['Sýry', ['eidam', 'hermelín', 'tvarůžky', 'gouda']],
-    ['Hora', ['vrchol', 'úbočí', 'údolí', 'svah']],
+    ['Hora', ['vrchol', 'úbočí', 'úpatí', 'svah']],
     ['Do vlasů', ['hřeben', 'sponka', 'gumička', 'čelenka']],
     ['Krajina u řeky', ['niva', 'meandr', 'břeh', 'tůň']],
   ], 'hřeben'),
   s('s49', [
     ['Na stavbě', ['cihla', 'malta', 'beton', 'lešení']],
     ['Tělocvična', ['žíněnka', 'trampolína', 'šplhadlo', 'bradla']],
-    ['Na statku', ['kráva', 'ovce', 'prase', 'koza']],
+    ['Na statku', ['kůň', 'slepice', 'kachna', 'koza']],
     ['Vesmír', ['raketa', 'družice', 'kometa', 'planeta']],
   ], 'koza'),
   s('s50', [
@@ -340,7 +340,7 @@ export const SADY: readonly SpojkySet[] = [
     ['Peckové ovoce', ['třešeň', 'višeň', 'švestka', 'broskev']],
     ['Moravská města', ['Brno', 'Olomouc', 'Zlín', 'Přerov']],
     ['Vodní ptáci', ['kachna', 'husa', 'potápka', 'lyska']],
-    ['Nemoci', ['chřipka', 'angína', 'spalničky', 'zápal']],
+    ['Nemoci', ['chřipka', 'angína', 'spalničky', 'neštovice']],
   ]),
   s('s54', [
     ['Ve škole', ['učitel', 'žák', 'ředitel', 'školník']],
@@ -355,14 +355,14 @@ export const SADY: readonly SpojkySet[] = [
     ['V autě', ['navigace', 'benzín', 'pásy', 'klakson']],
   ]),
   s('s56', [
-    ['Barvy koní', ['vraník', 'bělouš', 'ryzák', 'hnědák']],
+    ['Koně podle barvy', ['vraník', 'bělouš', 'ryzák', 'hnědák']],
     ['Vodní hmyz', ['potápník', 'znakoplavka', 'splešťule', 'vodoměrka']],
     ['Zimní sportovci', ['lyžař', 'bruslařka', 'hokejista', 'sáňkař']],
     ['Sváteční pečivo', ['vánočka', 'mazanec', 'perník', 'linecké']],
   ], 'bruslařka'),
   s('s57', [
     ['Na klávesnici', ['mezerník', 'enter', 'šipka', 'tabulátor']],
-    ['Vesmírná tělesa', ['planeta', 'kometa', 'meteor', 'galaxie']],
+    ['Vesmírná tělesa', ['planeta', 'kometa', 'hvězda', 'měsíc']],
     ['Lukostřelba', ['luk', 'terč', 'tětiva', 'toulec']],
     ['V kuchyni se', ['krájí', 'strouhá', 'míchá', 'loupe']],
   ]),
@@ -373,14 +373,14 @@ export const SADY: readonly SpojkySet[] = [
     ['Listnaté stromy', ['dub', 'buk', 'lípa', 'bříza']],
   ], 'zebra'),
   s('s59', [
-    ['Květiny na balkoně', ['muškát', 'petúnie', 'surfinie', 'begonie']],
+    ['Květiny na balkoně', ['muškát', 'petúnie', 'fuchsie', 'begonie']],
     ['Podlahy', ['parkety', 'dlažba', 'koberec', 'lino']],
     ['Loutkové divadlo', ['marioneta', 'maňásek', 'javajka', 'loutkář']],
     ['Zahrada', ['plot', 'branka', 'záhon', 'kompost']],
   ]),
   s('s60', [
     ['Volno', ['sobota', 'neděle', 'svátek', 'prázdniny']],
-    ['Kam na prázdniny', ['chata', 'moře', 'hory', 'lázně']],
+    ['Kam na dovolenou', ['chata', 'moře', 'hory', 'lázně']],
     ['Na táboře', ['stan', 'spacák', 'ešus', 'baterka']],
     ['Jihočeská města', ['Tábor', 'Písek', 'Strakonice', 'Prachatice']],
   ], 'Tábor'),

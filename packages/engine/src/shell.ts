@@ -23,7 +23,7 @@ export interface CanvasGameApi {
   /** Zastaví hodiny (např. při animaci výhry) nebo je znovu pustí. */
   setClock(running: boolean): void;
   /** Konec hry — přehraje zvuk, odešle skóre a ohlásí výsledek portálu. */
-  finish(result: { win: boolean; score: number; stats?: Record<string, number> }): void;
+  finish(result: { win: boolean; score: number; stats?: Record<string, number>; leaderboard?: boolean }): void;
   isFinished(): boolean;
   /** Průběžné skóre do hlavičky portálu. */
   score(value: number): void;
@@ -71,13 +71,13 @@ export function mountCanvasGame(
     ticks: () => ticks,
     elapsedMs: () => Math.round((clockTicks * 1000) / 60),
     setClock(running) { clock = running; },
-    finish({ win, score, stats }) {
+    finish({ win, score, stats, leaderboard }) {
       if (finished) return;
       finished = true;
       clock = false;
       ctx.audio.play(win ? 'win' : 'lose');
       const durationMs = api.elapsedMs();
-      void ctx.scores.submit({ runId: null, mode: ctx.mode, score, durationMs, ...(stats ? { stats } : {}) });
+      void ctx.scores.submit({ runId: null, mode: ctx.mode, score, durationMs, ...(stats ? { stats } : {}), ...(leaderboard === false ? { leaderboard } : {}) });
       ctx.emit({ type: win ? 'win' : 'gameover', score, durationMs, ...(stats ? { stats } : {}) });
     },
     isFinished: () => finished,

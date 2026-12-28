@@ -90,8 +90,9 @@ nasazení dál řídil starou verzi portálu.
 ## Co na Vercelu chybí
 
 - **Multiplayer nefunguje** — potřebuje `apps/realtime`.
-- **Worker** (denní výzvy a úklid) tu neběží. Denní výzva funguje, protože
-  její seed se odvozuje z data, ne ze serveru.
+- **Worker** (přepočty, zálohy a úklid) tu neběží. Denní výzvy na něm
+  nezávisí: seed se odvozuje z data a slovo Pětipísmenky vybere API samo
+  při prvním tipu dne.
 - Bez nastavené `DATABASE_URL` funkce nenastartuje (nechtěně by jinak
   ukládala hráče jen do paměti).
 

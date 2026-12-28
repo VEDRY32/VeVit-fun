@@ -6,6 +6,8 @@
  * Postgresem se připojí, jakmile budou přístupové údaje (viz PLAN.md §6).
  */
 
+import type { Scoring } from '@vevit-games/rules/skore';
+
 export interface UserRecord {
   id: string;
   nickname: string;
@@ -152,11 +154,12 @@ export interface Store {
   touchRun(id: string, userId: string, at: number): Promise<boolean>;
   /** Opuštěný běh uzavře, aby hráč mohl začít nový. Cizí běh se nedotkne. */
   abandonRun(id: string, userId: string): Promise<boolean>;
-  leaderboard(gameSlug: string, mode: string, period: Period, limit: number): Promise<LeaderboardRow[]>;
-  recordLeaderboardEntry(gameSlug: string, mode: string, userId: string, nickname: string, score: number, scoring: 'high' | 'low'): Promise<void>;
+  leaderboard(gameSlug: string, mode: string, period: Period, limit: number, scoring: Scoring): Promise<LeaderboardRow[]>;
+  recordLeaderboardEntry(gameSlug: string, mode: string, userId: string, nickname: string, score: number, scoring: Scoring): Promise<void>;
   /** Odpověď denní slovní hry. Nikdy se neposílá klientovi. */
   dailyAnswer(gameSlug: string, date: string): Promise<string | null>;
-  setDailyAnswer(gameSlug: string, date: string, answer: string): Promise<void>;
+  /** Uloží odpověď, jen když pro ten den žádná není. Vrací tu, která platí. */
+  ensureDailyAnswer(gameSlug: string, date: string, answer: string): Promise<string>;
 
   /**
    * Připíše XP za běh. Celé běží pod zámkem hráče (v Postgresu transakce
@@ -272,7 +275,8 @@ export function createMemoryStore(): Store {
       return true;
     },
 
-    async leaderboard(gameSlug, mode, period, limit) {
+    async leaderboard(gameSlug, mode, period, limit, scoring) {
+      const beats = (a: number, b: number): boolean => (scoring === 'low' ? a < b : a > b);
       const entries = (boards.get(boardKey(gameSlug, mode)) ?? [])
         .filter((entry) => withinPeriod(entry.at, period));
 
@@ -280,11 +284,11 @@ export function createMemoryStore(): Store {
       const best = new Map<string, BoardEntry>();
       for (const entry of entries) {
         const current = best.get(entry.userId);
-        if (!current || entry.score > current.score) best.set(entry.userId, entry);
+        if (!current || beats(entry.score, current.score)) best.set(entry.userId, entry);
       }
 
       return [...best.values()]
-        .sort((a, b) => b.score - a.score)
+        .sort((a, b) => (scoring === 'low' ? a.score - b.score : b.score - a.score))
         .slice(0, limit)
         .map((entry, index) => ({
           rank: index + 1,
@@ -305,8 +309,10 @@ export function createMemoryStore(): Store {
       return answers.get(`${gameSlug}:${date}`) ?? null;
     },
 
-    async setDailyAnswer(gameSlug, date, answer) {
-      answers.set(`${gameSlug}:${date}`, answer);
+    async ensureDailyAnswer(gameSlug, date, answer) {
+      const key = `${gameSlug}:${date}`;
+      if (!answers.has(key)) answers.set(key, answer);
+      return answers.get(key)!;
     },
 
     async awardXp(userId, scope, decide) {

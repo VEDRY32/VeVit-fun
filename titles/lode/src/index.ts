@@ -89,7 +89,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       if (r === 'zasah' || r === 'potopena') api.juice.shake(r === 'potopena' ? 6 : 3);
       if (game.winner >= 0) {
         const won = twoPlayers || game.winner === 0;
-        api.finish({ win: won, score: shots, stats: { vystrely: shots } });
+        api.finish({ win: won, score: shots, stats: { vystrely: shots }, leaderboard: won });
       } else if (twoPlayers && r === 'voda') {
         phase = 'predani';
         handover = { next: 'boj', to: game.turn };

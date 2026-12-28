@@ -2,6 +2,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { Store, Period } from '../db/store.js';
+import { scoringFor } from '@vevit-games/rules/skore';
 import { userFromRequest } from '../auth/session.js';
 
 const PERIODS: Period[] = ['dnes', 'tyden', 'navzdy'];
@@ -19,7 +20,7 @@ export function registerLeaderboardRoutes(app: FastifyInstance, store: Store): v
       const entries = Object.fromEntries(
         await Promise.all(
           PERIODS.map(async (period) => {
-            const rows = await store.leaderboard(slug, mode, period, LIMIT);
+            const rows = await store.leaderboard(slug, mode, period, LIMIT, scoringFor(slug, mode));
             return [
               period,
               // userId se ven neposílá — ven jde jen přezdívka a příznak „to jsem já".

@@ -437,6 +437,19 @@ jen server; `runs/start` i `runs/submit` tyto hry odmítnou.
   půlnoci se do žebříčku nezapíše. Kolik jich je: tip do 20 s od stažení
   obrázku; skript počítající pixely tím nezastavíme.
 
+## D-025 — Denní slovo Pětipísmenky vybírá API při prvním tipu (2026-12-28)
+
+**Stav:** přijato
+
+Slovo měl připravovat worker, ten ale na Vercelu neběží (D-022) a volal adresy,
+které API nemá. První tip dne proto slovo náhodně vybere ze slovníku a uloží do
+`games.daily_answers`; při souběhu platí první uložené a později ho nic nepřepíše.
+`POST /api/daily/prepare` je zrušené: přijímalo slovník od kohokoli.
+Výběr není ze seedu, protože seed i slovník jsou veřejné a slovo by šlo spočítat.
+Zamítnuto: Vercel Schedules (beta, nepovedený běh se neopakuje).
+API už neposílá odpověď po šestém pokusu, protože pořadí pokusu hlásí klient.
+Známý limit: server pokusy hráče nepočítá, takže slovo jde uhodnout zkoušením.
+
 ## D-026 — Stíny a odrazy ve vlastním rendereru, skutečný čas snímku (2026-12-28)
 
 **Stav:** navrženo

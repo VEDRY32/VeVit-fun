@@ -13,6 +13,8 @@ import { createRng, createReplayRecorder } from '@vevit-games/engine/core';
 import { BIT } from '@vevit-games/rules';
 import { createKostkopad, KOSTKOPAD_RULES_VERSION } from '@vevit-games/rules/kostkopad';
 import { config } from '../config.js';
+import { pragueDate } from '../routes/daily.js';
+import { ANSWERS } from '@titles/petipismenka/src/data/words-cs.js';
 
 /** Vytvoří store s jedním přihlášeným hráčem a vrátí jeho cookie. */
 function storeWithUser(id = 'u1', nickname = 'Hráč') {
@@ -165,9 +167,9 @@ describe('API — přístup k běhům', () => {
 });
 
 describe('API — denní slovní hra', () => {
-  it('odpověď se nevrací, dokud hráč neuhodne nebo nevyčerpá pokusy', async () => {
+  it('odpověď se nevrací, dokud hráč neuhodne', async () => {
     const { store, cookie } = storeWithUser();
-    await store.setDailyAnswer('petipismenka', new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date()), 'kniha');
+    await store.ensureDailyAnswer('petipismenka', new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date()), 'kniha');
     const app = buildServer(store);
 
     const early = await app.inject({
@@ -180,17 +182,51 @@ describe('API — denní slovní hra', () => {
     expect(body.results).toHaveLength(5);
   });
 
-  it('odpověď dostane hráč až po posledním pokusu', async () => {
-    const { store, cookie } = storeWithUser();
-    const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date());
-    await store.setDailyAnswer('petipismenka', date, 'kniha');
+  it('odpověď nejde vylákat tím, že klient ohlásí poslední pokus', async () => {
+    const { store } = storeWithUser();
+    await store.ensureDailyAnswer('petipismenka', pragueDate(), 'kniha');
     const app = buildServer(store);
 
     const last = await app.inject({
-      method: 'POST', url: '/api/daily/petipismenka/guess', headers: { cookie },
+      method: 'POST', url: '/api/daily/petipismenka/guess',
       payload: { guess: 'barva', attempt: 5 },
     });
-    expect((last.json() as { answer?: string }).answer).toBe('kniha');
+    expect(last.statusCode).toBe(200);
+    expect(last.body).not.toContain('kniha');
+
+    const won = await app.inject({
+      method: 'POST', url: '/api/daily/petipismenka/guess',
+      payload: { guess: 'kniha', attempt: 5 },
+    });
+    expect(won.json()).toMatchObject({ won: true, answer: 'kniha' });
+  });
+
+  it('první tip dne vybere slovo ze slovníku a další ho už nezmění', async () => {
+    const { store } = storeWithUser();
+    const app = buildServer(store);
+    const guess = () => app.inject({
+      method: 'POST', url: '/api/daily/petipismenka/guess',
+      payload: { guess: 'kniha', attempt: 0 },
+    });
+
+    const responses = await Promise.all([guess(), guess(), guess()]);
+    expect(responses.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+    expect(new Set(responses.map((r) => r.body)).size).toBe(1);
+
+    const word = await store.dailyAnswer('petipismenka', pragueDate());
+    expect(ANSWERS).toContain(word);
+    await guess();
+    expect(await store.dailyAnswer('petipismenka', pragueDate())).toBe(word);
+  });
+
+  it('nepřihlášený nemá kudy slovo nastavit', async () => {
+    const { store } = storeWithUser();
+    const app = buildServer(store);
+    const response = await app.inject({
+      method: 'POST', url: '/api/daily/prepare', payload: { words: ['hacky'] },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(await store.dailyAnswer('petipismenka', pragueDate())).toBeNull();
   });
 
   it('pokus mimo povolený rozsah se odmítne', async () => {
@@ -216,7 +252,7 @@ describe('API — denní slovní hra', () => {
   it('veřejný výpis denních výzev neobsahuje odpovědi', async () => {
     const { store } = storeWithUser();
     const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date());
-    await store.setDailyAnswer('petipismenka', date, 'kniha');
+    await store.ensureDailyAnswer('petipismenka', date, 'kniha');
     const app = buildServer(store);
 
     const response = await app.inject({ method: 'GET', url: '/api/daily' });

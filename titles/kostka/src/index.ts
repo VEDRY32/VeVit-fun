@@ -205,6 +205,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       runId: null, mode: ctx.mode, score: game.state.totalMoves, durationMs,
       replay: recorder.finish(),
       stats: { urovne: LEVELS.length },
+      leaderboard: !ctx.startLevel,
     });
     ctx.emit({
       type: 'win', score: game.state.totalMoves, durationMs,

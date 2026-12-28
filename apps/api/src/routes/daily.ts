@@ -5,9 +5,10 @@
  * ke klientovi, ani nepřímo (zadání 3.3, 7.2).
  */
 
+import { randomInt } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { evaluateGuess, MAX_GUESSES, WORD_LENGTH } from '@vevit-games/rules/petipismenka';
-import { createRng } from '@vevit-games/engine/core';
+import { ANSWERS } from '@titles/petipismenka/src/data/words-cs.js';
 import type { Store } from '../db/store.js';
 import { config } from '../config.js';
 
@@ -19,6 +20,17 @@ export function pragueDate(now = new Date()): string {
 interface GuessBody {
   guess?: string;
   attempt?: number;
+}
+
+/**
+ * Dnešní slovo; první tip dne ho vybere a uloží.
+ *
+ * Výběr je náhodný, ne ze seedu: seed (hra + datum) i slovník jsou veřejné,
+ * takže by slovo šlo spočítat dopředu. Při souběhu platí první uložené.
+ */
+async function todaysWord(store: Store, date: string): Promise<string> {
+  return (await store.dailyAnswer('petipismenka', date))
+    ?? store.ensureDailyAnswer('petipismenka', date, ANSWERS[randomInt(ANSWERS.length)]!);
 }
 
 export function registerDailyRoutes(app: FastifyInstance, store: Store): void {
@@ -47,36 +59,17 @@ export function registerDailyRoutes(app: FastifyInstance, store: Store): void {
     }
 
     const date = pragueDate();
-    const answer = await store.dailyAnswer('petipismenka', date);
-    if (!answer) {
-      return reply.code(503).send({ error: 'Dnešní slovo ještě není připravené.' });
-    }
+    const answer = await todaysWord(store, date);
 
     const results = evaluateGuess(guess, answer);
     const won = results.every((r) => r === 'correct');
 
-    // Odpověď se vrací jen po vyčerpání všech pokusů — jinak by ji šlo
-    // přečíst z odpovědi API hned v prvním kole.
-    const exhausted = body.attempt + 1 >= MAX_GUESSES;
+    // Odpověď dostane jen ten, kdo ji uhodl. Pořadí pokusu hlásí klient, takže
+    // „po posledním pokusu" by si ji šlo přečíst hned prvním tipem.
     return reply.send({
       results,
       won,
-      answer: won || exhausted ? answer : undefined,
+      answer: won ? answer : undefined,
     });
-  });
-
-  /** Vygeneruje dnešní odpověď, pokud ještě neexistuje. Volá worker. */
-  app.post('/api/daily/prepare', async (request, reply) => {
-    const words = (request.body as { words?: string[] })?.words ?? [];
-    if (words.length === 0) return reply.code(400).send({ error: 'Chybí slovník.' });
-
-    const date = pragueDate();
-    if (await store.dailyAnswer('petipismenka', date)) {
-      return reply.send({ prepared: false, reason: 'Dnešní slovo už existuje.' });
-    }
-
-    const rng = createRng(`daily:petipismenka:${date}`);
-    await store.setDailyAnswer('petipismenka', date, rng.pick(words));
-    return reply.send({ prepared: true, date });
   });
 }

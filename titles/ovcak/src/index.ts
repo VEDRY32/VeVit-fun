@@ -201,7 +201,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (api.isFinished()) return;
         if (done > 0) {
           if (--done === 0) {
-            if (index + 1 >= LEVELS.length) { api.finish({ win: true, score: total, stats: { urovne: LEVELS.length } }); return; }
+            if (index + 1 >= LEVELS.length) { api.finish({ win: true, score: total, stats: { urovne: LEVELS.length }, leaderboard: !ctx.startLevel }); return; }
             loadLevel(index + 1);
             ctx.audio.play('levelUp');
           }

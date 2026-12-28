@@ -8,7 +8,6 @@
 
 import { createScheduler } from './schedule.js';
 import { allJobs } from './jobs.js';
-import { ANSWERS } from './words.js';
 
 const API_BASE = process.env.API_BASE ?? 'http://api:3001';
 const ORIGIN_KEY = process.env.ORIGIN_KEY ?? '';
@@ -28,7 +27,7 @@ async function callApi(path: string, body?: unknown): Promise<unknown> {
   return response.json().catch(() => null);
 }
 
-const scheduler = createScheduler(allJobs({ api: callApi, answers: ANSWERS }));
+const scheduler = createScheduler(allJobs({ api: callApi }));
 scheduler.start();
 console.log('[worker] plánovač běží');
 

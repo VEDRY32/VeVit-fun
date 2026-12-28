@@ -122,7 +122,8 @@ export function createScoreApi(
 
     async submit(result: SubmitResult): Promise<SubmitResponse> {
       const scoring = scoringByMode[result.mode] ?? 'high';
-      const personalBest = storage.recordBest(result.mode, result.score, scoring);
+      const personalBest = result.leaderboard !== false
+        && storage.recordBest(result.mode, result.score, scoring);
 
       // Bez run_id nemá server co ověřovat — běh zůstane jen lokální.
       if (!result.runId && !handle?.runId) {
@@ -138,6 +139,7 @@ export function createScoreApi(
           score: result.score,
           durationMs: result.durationMs,
           stats: result.stats ?? {},
+          leaderboard: result.leaderboard,
           // Replay jde v base64; JSON binární data neumí.
           replay: result.replay ? encodeBase64(result.replay) : undefined,
         }),

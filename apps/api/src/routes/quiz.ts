@@ -187,7 +187,7 @@ export function registerQuizRoutes(
     // dne se včerejším zadáním; počítá se jen v den, pro který byl.
     if (session.ranked && session.day === pragueDay(at)) {
       await store.recordLeaderboardEntry(session.gameSlug, session.mode, user.id, user.nickname, session.score, 'high');
-      const board = await store.leaderboard(session.gameSlug, session.mode, 'dnes', 100);
+      const board = await store.leaderboard(session.gameSlug, session.mode, 'dnes', 100, 'high');
       out.rank = board.find((row) => row.userId === user.id)?.rank;
     }
     try {

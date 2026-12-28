@@ -197,15 +197,13 @@ export function createPostgresStore(options: { connectionString: string; schema?
       return (rowCount ?? 0) > 0;
     },
 
-    async leaderboard(gameSlug, mode, period, limit) {
+    async leaderboard(gameSlug, mode, period, limit, scoring) {
       const p = periodKey(period);
-      // Řadí se sestupně, stejně jako v MemoryStore. Hry, kde je lepší menší
-      // číslo (čas, tahy), tím mají žebříček obrácený — rozhraní `Store`
-      // zatím směr řazení nezná, to je samostatná oprava mimo XP.
+      const direction = scoring === 'low' ? 'asc' : 'desc';
       const { rows } = await pool.query(
         `select user_id, nickname, score from ${S}.leaderboards
           where game_slug = $1 and mode = $2 and period = $3 and period_key = $4
-          order by score desc limit $5`,
+          order by score ${direction} limit $5`,
         [gameSlug, mode, p.period, p.key, limit],
       );
       return rows.map((row, index): LeaderboardRow => ({
@@ -236,12 +234,18 @@ export function createPostgresStore(options: { connectionString: string; schema?
       return rows[0]?.answer ?? null;
     },
 
-    async setDailyAnswer(gameSlug, date, answer) {
+    async ensureDailyAnswer(gameSlug, date, answer) {
       await pool.query(
         `insert into ${S}.daily_answers (challenge_date, game_slug, answer) values ($1, $2, $3)
-         on conflict (challenge_date, game_slug) do update set answer = excluded.answer`,
+         on conflict (challenge_date, game_slug) do nothing`,
         [date, gameSlug, answer],
       );
+      // Zvlášť, ne přes `returning`: ten při konfliktu nevrátí nic.
+      const { rows } = await pool.query(
+        `select answer from ${S}.daily_answers where game_slug = $1 and challenge_date = $2`,
+        [gameSlug, date],
+      );
+      return rows[0].answer;
     },
 
     async awardXp(userId, scope: XpScope, decide: (state: XpState) => XpGrant | null): Promise<XpOutcome> {

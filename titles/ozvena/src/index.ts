@@ -132,7 +132,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (api.isFinished()) return;
         if (done > 0) {
           if (--done === 0) {
-            if (index + 1 >= LEVELS.length) { api.finish({ win: true, score: total, stats: { smycky: total } }); return; }
+            if (index + 1 >= LEVELS.length) { api.finish({ win: true, score: total, stats: { smycky: total }, leaderboard: !ctx.startLevel }); return; }
             index++;
             game = createOzvena(index);
             disp = [];

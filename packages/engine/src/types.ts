@@ -109,6 +109,8 @@ export interface SubmitResult {
   replay?: Uint8Array;
   /** Doplňující metriky do statistik (řádky, tahy, přesnost…). */
   stats?: Record<string, number>;
+  /** `false`: výsledek není srovnatelný (prohra, start od pozdější úrovně). Dá XP, ale ne rekord. */
+  leaderboard?: boolean;
 }
 
 /** XP připsané serverem za běh (D-021). Klient XP nikdy nepočítá, jen je ukazuje. */

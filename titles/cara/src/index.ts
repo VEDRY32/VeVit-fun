@@ -102,7 +102,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
         if (wait > 0) {
           if (--wait === 0) {
             if (s.result === 'vyhra') {
-              if (index + 1 >= LEVELS.length) { api.finish({ win: true, score: total, stats: { urovne: LEVELS.length } }); return; }
+              if (index + 1 >= LEVELS.length) { api.finish({ win: true, score: total, stats: { urovne: LEVELS.length }, leaderboard: !ctx.startLevel }); return; }
               index++;
               game = createCara(index);
               ctx.audio.play('levelUp');

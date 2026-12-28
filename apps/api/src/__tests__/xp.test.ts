@@ -339,6 +339,16 @@ if (databaseUrl) {
   suite('Postgres', postgres);
 
   describe('Postgres — souběh', () => {
+    it('denní slovo uloží jen první z souběžných zápisů', async () => {
+      const store = createPostgresStore({ connectionString: databaseUrl, schema: 'games', max: 6 });
+      await prepare(store.pool);
+      const words = ['kniha', 'barva', 'lampa', 'sopka', 'tunel', 'volba'];
+      const got = await Promise.all(words.map((w) => store.ensureDailyAnswer('petipismenka', '2026-12-28', w)));
+      expect(new Set(got).size).toBe(1);
+      expect(await store.dailyAnswer('petipismenka', '2026-12-28')).toBe(got[0]);
+      await store.close();
+    });
+
     it('souběžná odeslání nezapočítají stejný čas víckrát', async () => {
       const store = createPostgresStore({ connectionString: databaseUrl, schema: 'games', max: 6 });
       await prepare(store.pool);

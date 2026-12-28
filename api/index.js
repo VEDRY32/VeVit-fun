@@ -42455,14 +42455,15 @@ function createMemoryStore() {
       run.rejectReason = "Opu\u0161t\u011Bn\xFD b\u011Bh.";
       return true;
     },
-    async leaderboard(gameSlug, mode, period, limit) {
+    async leaderboard(gameSlug, mode, period, limit, scoring) {
+      const beats = (a, b) => scoring === "low" ? a < b : a > b;
       const entries = (boards.get(boardKey(gameSlug, mode)) ?? []).filter((entry) => withinPeriod(entry.at, period));
       const best = /* @__PURE__ */ new Map();
       for (const entry of entries) {
         const current = best.get(entry.userId);
-        if (!current || entry.score > current.score) best.set(entry.userId, entry);
+        if (!current || beats(entry.score, current.score)) best.set(entry.userId, entry);
       }
-      return [...best.values()].sort((a, b) => b.score - a.score).slice(0, limit).map((entry, index) => ({
+      return [...best.values()].sort((a, b) => scoring === "low" ? a.score - b.score : b.score - a.score).slice(0, limit).map((entry, index) => ({
         rank: index + 1,
         nickname: entry.nickname,
         score: entry.score,
@@ -42478,8 +42479,10 @@ function createMemoryStore() {
     async dailyAnswer(gameSlug, date) {
       return answers.get(`${gameSlug}:${date}`) ?? null;
     },
-    async setDailyAnswer(gameSlug, date, answer) {
-      answers.set(`${gameSlug}:${date}`, answer);
+    async ensureDailyAnswer(gameSlug, date, answer) {
+      const key = `${gameSlug}:${date}`;
+      if (!answers.has(key)) answers.set(key, answer);
+      return answers.get(key);
     },
     async awardXp(userId, scope, decide) {
       const account = xp.get(userId) ?? {
@@ -42890,12 +42893,13 @@ function createPostgresStore(options) {
       );
       return (rowCount ?? 0) > 0;
     },
-    async leaderboard(gameSlug, mode, period, limit) {
+    async leaderboard(gameSlug, mode, period, limit, scoring) {
       const p2 = periodKey(period);
+      const direction = scoring === "low" ? "asc" : "desc";
       const { rows } = await pool2.query(
         `select user_id, nickname, score from ${S}.leaderboards
           where game_slug = $1 and mode = $2 and period = $3 and period_key = $4
-          order by score desc limit $5`,
+          order by score ${direction} limit $5`,
         [gameSlug, mode, p2.period, p2.key, limit]
       );
       return rows.map((row, index) => ({
@@ -42926,12 +42930,17 @@ function createPostgresStore(options) {
       );
       return rows[0]?.answer ?? null;
     },
-    async setDailyAnswer(gameSlug, date, answer) {
+    async ensureDailyAnswer(gameSlug, date, answer) {
       await pool2.query(
         `insert into ${S}.daily_answers (challenge_date, game_slug, answer) values ($1, $2, $3)
-         on conflict (challenge_date, game_slug) do update set answer = excluded.answer`,
+         on conflict (challenge_date, game_slug) do nothing`,
         [date, gameSlug, answer]
       );
+      const { rows } = await pool2.query(
+        `select answer from ${S}.daily_answers where game_slug = $1 and challenge_date = $2`,
+        [gameSlug, date]
+      );
+      return rows[0].answer;
     },
     async awardXp(userId, scope, decide) {
       return tx(async (client) => {
@@ -43972,6 +43981,34 @@ function validateKostkopad(request, replay) {
   return { status: "validated", score: replayedScore };
 }
 
+// packages/rules/src/skore/index.ts
+var LOW_MODES = {
+  cara: ["postup"],
+  "hledac-min": ["zacatecnik", "pokrocily", "expert", "bez-hadani", "denni"],
+  kostka: ["klasik"],
+  kostkopad: ["sprint40"],
+  lode: ["stredni", "lehka", "tezka", "dva"],
+  "mahjong-paskovani": ["klasik", "denni"],
+  "malovane-krizovky": ["motivy", "male", "stredni", "velke", "denni"],
+  minigolf: ["hriste"],
+  mosty: ["stredni", "male", "velke", "denni"],
+  okruh: ["mestsky", "lesni", "denni"],
+  osmismerka: ["klasik", "denni"],
+  ovcak: ["postup"],
+  ozvena: ["postup"],
+  paprsek: ["klasik"],
+  pasiansy: ["freecell"],
+  petipismenka: ["denni", "nekonecny", "tezky"],
+  pexeso: ["mala", "stredni", "velka"],
+  skladnik: ["klasik"],
+  spojovacka: ["stredni", "male", "velke", "denni"],
+  sudoku: ["velmi-lehka", "lehka", "stredni", "tezka", "velmi-tezka", "soucty-lehke", "soucty", "denni"],
+  tocenka: ["tri", "dva", "ctyri", "denni"]
+};
+function scoringFor(gameSlug, mode) {
+  return Object.hasOwn(LOW_MODES, gameSlug) && LOW_MODES[gameSlug].includes(mode) ? "low" : "high";
+}
+
 // packages/rules/src/kviz/index.ts
 var KVIZ_GAMES = /* @__PURE__ */ new Set(["vic-min", "pocet", "spojky", "emojiflix"]);
 function dayNumber(date) {
@@ -44120,6 +44157,7 @@ function registerRunRoutes(app2, store, now = Date.now) {
         reason: "Partie se po 20 minut\xE1ch ne\u010Dinnosti bere jako prohran\xE1."
       });
     }
+    const scoring = scoringFor(run.gameSlug, run.mode);
     let replay;
     if (body.replay) {
       const buffer = Buffer.from(body.replay, "base64");
@@ -44174,13 +44212,22 @@ function registerRunRoutes(app2, store, now = Date.now) {
           user.id,
           user.nickname,
           verdict.score,
-          "high"
+          scoring
         );
-        const board2 = await store.leaderboard(run.gameSlug, run.mode, "dnes", 100);
+        const board2 = await store.leaderboard(run.gameSlug, run.mode, "dnes", 100, scoring);
         const rank = board2.find((row) => row.userId === user.id)?.rank;
         const xp2 = await award(user, run, verdict.score, body.durationMs);
         return reply.send({ accepted: true, personalBest: true, rank, xp: xp2 });
       }
+    }
+    if (scoring === "low" && body.score <= 0) {
+      await store.finishRun(run.id, {
+        score: 0,
+        durationMs: body.durationMs,
+        status: "rejected",
+        rejectReason: "\u010Cas ani tahy nem\u016F\u017Eou b\xFDt nula."
+      });
+      return reply.send({ accepted: false, personalBest: false, reason: "Sk\xF3re se nepoda\u0159ilo ov\u011B\u0159it." });
     }
     const limits = SANITY[run.gameSlug];
     const seconds = Math.max(1, body.durationMs / 1e3);
@@ -44199,15 +44246,19 @@ function registerRunRoutes(app2, store, now = Date.now) {
         reason: "V\xFDsledek \u010Dek\xE1 na kontrolu."
       });
     }
+    if (body.leaderboard === false) {
+      const xp2 = await award(user, run, body.score, body.durationMs);
+      return reply.send({ accepted: true, personalBest: false, xp: xp2 });
+    }
     await store.recordLeaderboardEntry(
       run.gameSlug,
       run.mode,
       user.id,
       user.nickname,
       body.score,
-      "high"
+      scoring
     );
-    const board = await store.leaderboard(run.gameSlug, run.mode, "dnes", 100);
+    const board = await store.leaderboard(run.gameSlug, run.mode, "dnes", 100, scoring);
     const xp = await award(user, run, body.score, body.durationMs);
     return reply.send({
       accepted: true,
@@ -44217,6 +44268,9 @@ function registerRunRoutes(app2, store, now = Date.now) {
     });
   });
 }
+
+// apps/api/src/routes/daily.ts
+var import_node_crypto4 = require("node:crypto");
 
 // packages/rules/src/petipismenka/evaluate.ts
 var WORD_LENGTH = 5;
@@ -44261,9 +44315,898 @@ function evaluateGuess(guess, answer, options = {}) {
   return result;
 }
 
+// titles/petipismenka/src/data/words-cs.ts
+var ANSWERS = [
+  "ban\xE1n",
+  "barva",
+  "baz\xE9n",
+  "bedna",
+  "beran",
+  "bidlo",
+  "bobek",
+  "bod\xE1k",
+  "borec",
+  "brzda",
+  "br\xE1na",
+  "br\xFDle",
+  "bub\xE1k",
+  "bud\xEDk",
+  "bu\u0159i\u010D",
+  "b\xEDlek",
+  "cesta",
+  "chleb",
+  "cihla",
+  "datel",
+  "datum",
+  "dcera",
+  "deska",
+  "dieta",
+  "div\xE1k",
+  "dlaha",
+  "dl\xE1to",
+  "dobro",
+  "dolar",
+  "domek",
+  "dopis",
+  "drama",
+  "dr\xE1ha",
+  "duben",
+  "dudek",
+  "dve\u0159e",
+  "d\xE1lka",
+  "d\xE1rek",
+  "d\xFDmka",
+  "d\u0159evo",
+  "d\u016Flek",
+  "farma",
+  "filtr",
+  "forma",
+  "fotka",
+  "gar\xE1\u017E",
+  "haluz",
+  "hasi\u010D",
+  "hejno",
+  "heslo",
+  "hlava",
+  "hl\xEDna",
+  "holka",
+  "holub",
+  "honba",
+  "houba",
+  "houby",
+  "hrady",
+  "hran\xED",
+  "hrnec",
+  "hr\xE1ch",
+  "hudba",
+  "humor",
+  "jazyk",
+  "jedle",
+  "jehla",
+  "jehn\u011B",
+  "jelen",
+  "je\u0159\xE1b",
+  "je\u017Eek",
+  "jizva",
+  "jm\xE9no",
+  "j\xE1dro",
+  "j\xEDdlo",
+  "kabel",
+  "kab\xE1t",
+  "kade\u0159",
+  "kalu\u017E",
+  "kanoe",
+  "kan\xE1l",
+  "kapka",
+  "kapsa",
+  "karta",
+  "ka\u0161na",
+  "klika",
+  "kluci",
+  "kl\xEDny",
+  "kl\xED\u010De",
+  "kniha",
+  "kolej",
+  "kolem",
+  "kol\xEDk",
+  "kom\xE1r",
+  "kom\xEDn",
+  "konec",
+  "konev",
+  "kopec",
+  "kopie",
+  "korek",
+  "kor\xE1b",
+  "kor\xFD\u0161",
+  "kotel",
+  "kotva",
+  "koule",
+  "kov\xE1\u0159",
+  "kozel",
+  "ko\u0161\xEDk",
+  "krize",
+  "krtek",
+  "kruhy",
+  "kr\xE1sa",
+  "kr\xE1va",
+  "kr\u010Dma",
+  "kufry",
+  "kv\xEDt\xED",
+  "kytka",
+  "k\xE1men",
+  "k\u0159\xEDda",
+  "k\u016Flna",
+  "k\u016Fzle",
+  "lahev",
+  "lampa",
+  "lampy",
+  "lanko",
+  "ledek",
+  "les\xEDk",
+  "letec",
+  "limit",
+  "linka",
+  "list\xED",
+  "li\u0161ka",
+  "loket",
+  "louka",
+  "lou\u017Ee",
+  "lovec",
+  "lupen",
+  "l\xE1vka",
+  "l\xE1zn\u011B",
+  "l\xE9ka\u0159",
+  "l\u017E\xEDce",
+  "madlo",
+  "maj\xE1k",
+  "malba",
+  "mal\xED\u0159",
+  "maska",
+  "matka",
+  "metla",
+  "mince",
+  "ml\xE9ko",
+  "ml\xFDny",
+  "mor\u010De",
+  "motor",
+  "mouka",
+  "mrazy",
+  "mrkev",
+  "mucha",
+  "mu\u0161le",
+  "m\xFDdlo",
+  "m\u011Bs\xEDc",
+  "m\u0159\xED\u017Ee",
+  "nehet",
+  "nemoc",
+  "nitka",
+  "nosi\u010D",
+  "no\u017E\xEDk",
+  "nudle",
+  "n\xE1bor",
+  "n\xE1hon",
+  "n\xE1pad",
+  "n\xE1poj",
+  "n\xE1rod",
+  "n\xE1sep",
+  "n\u016F\u017Eky",
+  "obil\xED",
+  "objev",
+  "oblek",
+  "obraz",
+  "obru\u010D",
+  "oce\xE1n",
+  "odpad",
+  "okraj",
+  "oliva",
+  "opice",
+  "opora",
+  "otisk",
+  "ovoce",
+  "ov\u010D\xE1k",
+  "palec",
+  "palma",
+  "pal\xE1c",
+  "panda",
+  "panel",
+  "pan\xE1k",
+  "pap\xEDr",
+  "pasta",
+  "patka",
+  "patro",
+  "pecka",
+  "pek\xE1\u010D",
+  "pen\xE1l",
+  "pilot",
+  "pil\xED\u0159",
+  "plech",
+  "plody",
+  "ploty",
+  "pluky",
+  "pobyt",
+  "pod\xEDl",
+  "pohyb",
+  "pojem",
+  "pokoj",
+  "pokus",
+  "pomoc",
+  "popel",
+  "porce",
+  "posel",
+  "potah",
+  "potok",
+  "pouta",
+  "pozor",
+  "prach",
+  "prkno",
+  "pr\xE1ce",
+  "pt\xE1ci",
+  "pumpa",
+  "pu\u0161ka",
+  "pytel",
+  "p\xE1dlo",
+  "p\xE1sek",
+  "p\xE1smo",
+  "p\xE1tek",
+  "p\xEDrko",
+  "p\xEDsek",
+  "p\xEDse\u0148",
+  "p\u016Flka",
+  "rakev",
+  "rande",
+  "rebel",
+  "reg\xE1l",
+  "roho\u017E",
+  "rosol",
+  "ruina",
+  "ruk\xE1v",
+  "ryb\xEDz",
+  "r\xE1dio",
+  "r\xE1mec",
+  "sal\xE1t",
+  "sedlo",
+  "sen\xE1t",
+  "sever",
+  "sirka",
+  "sirup",
+  "sklad",
+  "sklep",
+  "skoba",
+  "sk\xE1la",
+  "sk\u0159\xED\u0148",
+  "sloup",
+  "slovo",
+  "sluha",
+  "sl\xE1ma",
+  "smet\xED",
+  "smysl",
+  "sm\xEDch",
+  "sm\u011Bna",
+  "sm\u016Fla",
+  "sobol",
+  "socha",
+  "sod\xEDk",
+  "sojka",
+  "sokol",
+  "sonda",
+  "spisy",
+  "spona",
+  "sport",
+  "sp\u011Bch",
+  "srdce",
+  "srnec",
+  "srnka",
+  "stopa",
+  "stroj",
+  "strom",
+  "st\xE1do",
+  "st\u011Bna",
+  "st\u0159ed",
+  "sukno",
+  "sukn\u011B",
+  "svaly",
+  "svetr",
+  "sv\xEDce",
+  "s\xE1dlo",
+  "s\xE1dra",
+  "s\xE1\u010Dek",
+  "s\xED\u0165ka",
+  "tab\xE1k",
+  "tajga",
+  "tal\xED\u0159",
+  "tanec",
+  "ta\u0161ka",
+  "tenis",
+  "teplo",
+  "ter\xE9n",
+  "te\u010Dka",
+  "tlapa",
+  "topol",
+  "torzo",
+  "trefa",
+  "trend",
+  "trest",
+  "trika",
+  "trnka",
+  "tr\xE1va",
+  "tule\u0148",
+  "tul\xE1k",
+  "tu\u017Eka",
+  "tvary",
+  "tykev",
+  "ty\u010Dka",
+  "t\xE1bor",
+  "t\xE1cek",
+  "t\xEDse\u0148",
+  "t\u011Bsto",
+  "ubrus",
+  "uhl\xED\u0159",
+  "ulice",
+  "vag\xF3n",
+  "vazba",
+  "va\u0159i\u010D",
+  "vedro",
+  "vejce",
+  "verze",
+  "ver\u0161e",
+  "veslo",
+  "vesta",
+  "vichr",
+  "vidle",
+  "vin\xEDk",
+  "vlaky",
+  "vlasy",
+  "vlnka",
+  "vl\xE1da",
+  "vl\xE1ha",
+  "vl\u010D\xE1k",
+  "vodka",
+  "vod\xE1k",
+  "vod\xEDk",
+  "voj\xE1k",
+  "voj\xEDn",
+  "volno",
+  "voz\xEDk",
+  "vrata",
+  "vrt\xE1k",
+  "vr\xE1na",
+  "vr\xE1ny",
+  "vydra",
+  "v\xE1lec",
+  "v\xE1nek",
+  "v\xE1\u017Eka",
+  "v\xEDt\u011Bz",
+  "v\xFDb\u011Br",
+  "v\xFDhra",
+  "v\xFDkon",
+  "v\xFDmol",
+  "v\xFDpad",
+  "v\xFDtah",
+  "v\xFD\u0161ka",
+  "v\u010Dela",
+  "v\u011Bdro",
+  "v\u011Bnec",
+  "v\u011Btev",
+  "v\u011Bze\u0148",
+  "v\u011B\u0161\xE1k",
+  "zbra\u0148",
+  "zdivo",
+  "zdroj",
+  "zebra",
+  "zele\u0148",
+  "zeman",
+  "zlato",
+  "zmije",
+  "zrada",
+  "zuba\u0159",
+  "zvuky",
+  "zv\xED\u0159e",
+  "z\xE1jem",
+  "z\xE1kal",
+  "z\xE1kon",
+  "z\xE1mek",
+  "z\xE1pas",
+  "z\xE1tka",
+  "z\xE1vod",
+  "z\xE1v\u011Bj",
+  "z\xE1v\u011Bs",
+  "\xFAnava",
+  "\xFAter\xFD",
+  "\u010Dapka",
+  "\u0159emen",
+  "\u0159et\u011Bz",
+  "\u0161ance",
+  "\u0161atna",
+  "\u0161ipka",
+  "\u0161i\u0161ka",
+  "\u0161kola",
+  "\u0161perk",
+  "\u0161tika",
+  "\u0161t\u011Brk",
+  "\u0161\xE1lek",
+  "\u0161\xE1tek",
+  "\u0161\xEDpek",
+  "\u0161\u0148\u016Fra",
+  "\u017Eelva",
+  "\u017Eemle",
+  "\u017Eezlo",
+  "\u017Eidle",
+  "\u017Eivel",
+  "\u017Eivot",
+  "\u017Eluva",
+  "\u017Eupan",
+  // Rozšíření 12/2026 — přidáno na konec, aby se pořadí starších odpovědí nezměnilo.
+  "alarm",
+  "album",
+  "and\u011Bl",
+  "archa",
+  "atlas",
+  "autor",
+  "balet",
+  "bal\xEDk",
+  "bal\xF3n",
+  "banka",
+  "bar\xE1k",
+  "barel",
+  "batoh",
+  "bedla",
+  "beton",
+  "bible",
+  "bl\xE1na",
+  "blesk",
+  "bl\u016Fza",
+  "bodec",
+  "bomba",
+  "botka",
+  "bouda",
+  "boule",
+  "bratr",
+  "brid\u017E",
+  "brloh",
+  "brouk",
+  "budka",
+  "bunda",
+  "burza",
+  "buvol",
+  "cejch",
+  "celek",
+  "chata",
+  "chl\xEDv",
+  "chlup",
+  "chr\xE1m",
+  "ch\u016Fze",
+  "civil",
+  "clona",
+  "dan\u011Bk",
+  "datle",
+  "dehet",
+  "d\xEDlna",
+  "dol\xEDk",
+  "doup\u011B",
+  "droga",
+  "drozd",
+  "dubec",
+  "du\u0161ek",
+  "d\u011Bkan",
+  "d\u017Eb\xE1n",
+  "fenka",
+  "f\xEDkus",
+  "f\xFArie",
+  "gul\xE1\u0161",
+  "gusto",
+  "halda",
+  "hanba",
+  "harfa",
+  "has\xE1k",
+  "herec",
+  "hobit",
+  "horko",
+  "hovor",
+  "hrana",
+  "hrdlo",
+  "hrnek",
+  "h\u0159bet",
+  "hvozd",
+  "hymna",
+  "h\xE1jek",
+  "h\xE1dka",
+  "h\xE1\u010Dek",
+  "h\u016Flka",
+  "ikona",
+  "jikra",
+  "jitro",
+  "jizba",
+  "kakao",
+  "kamna",
+  "kasa\u0159",
+  "kavka",
+  "kloub",
+  "kmotr",
+  "kobra",
+  "kol\xE1\u010D",
+  "ko\u0161t\u011B",
+  "ko\u0159en",
+  "krysa",
+  "kr\u016Fta",
+  "kudla",
+  "kukla",
+  "kulka",
+  "kupec",
+  "kupka",
+  "ku\u0159\xE1k",
+  "k\xE1noe",
+  "labu\u0165",
+  "la\u0165ka",
+  "lebka",
+  "lekce",
+  "lilie",
+  "lipan",
+  "li\u0161ta",
+  "loub\xED",
+  "lu\u0148\xE1k",
+  "ly\u017Ea\u0159",
+  "mamut",
+  "mapka",
+  "marka",
+  "mas\xE1\u017E",
+  "metro",
+  "modla",
+  "mot\xFDl",
+  "mudrc",
+  "mu\u0161ka",
+  "my\u010Dka",
+  "my\u0161ka",
+  "m\xEDsto",
+  "ml\xE1d\u011B",
+  "nafta",
+  "n\xE1jem",
+  "n\xE1pl\u0148",
+  "n\xE1vod",
+  "n\xE1vrh",
+  "notes",
+  "oblak",
+  "obrna",
+  "obsah",
+  "odraz",
+  "opera",
+  "orloj",
+  "osika",
+  "osl\xEDk",
+  "pe\u010De\u0165",
+  "peka\u0159",
+  "pir\xE1t",
+  "pl\xE1\u0161\u0165",
+  "plena",
+  "pokrm",
+  "pon\xEDk",
+  "pou\u0161\u0165",
+  "povel",
+  "prase",
+  "p\xE1ska",
+  "p\u011B\u0161\xE1k",
+  "raj\u010De",
+  "rampa",
+  "robot",
+  "rozum",
+  "ryt\xED\u0159",
+  "sauna",
+  "sekce",
+  "sen\xEDk",
+  "sifon",
+  "skluz",
+  "str\xE1\u017E",
+  "str\xFDc",
+  "\u0161achy",
+  "\u0161avle",
+  "\u0161elma",
+  "\u0161erif",
+  "\u0161roub",
+  "\u0161t\u011Bn\u011B",
+  "tax\xEDk",
+  "tesa\u0159",
+  "tetka",
+  "tcho\u0159",
+  "tlama",
+  "tonik",
+  "torba",
+  "t\xFDden",
+  "\xFAsm\u011Bv",
+  "vatra",
+  "vik\xFD\u0159",
+  "vi\u0161n\u011B",
+  "vozka",
+  "v\xFDlet",
+  "zaj\xEDc",
+  "zob\xE1k",
+  "\u017Ealud",
+  "\u017Eaket",
+  "\u017E\xEDze\u0148",
+  "aroma",
+  "bajka",
+  "bidet",
+  "brada",
+  "buben",
+  "buj\xF3n",
+  "celer",
+  "den\xEDk",
+  "ekz\xE9m",
+  "email",
+  "fazol",
+  "fiala",
+  "firma",
+  "f\xF3rum",
+  "fotel",
+  "gesto",
+  "hajn\xFD",
+  "halas",
+  "han\xE1k",
+  "herna",
+  "hmota",
+  "hokej",
+  "horal",
+  "hosta",
+  "hus\xE1k",
+  "h\u016Frka",
+  "kahan",
+  "ko\u010D\xE1r",
+  "kokos",
+  "kombi",
+  "konto",
+  "kor\xE1l",
+  "ladi\u010D",
+  "larva",
+  "legie",
+  "letka",
+  "l\xEDsek",
+  "lo\u010Fka",
+  "lokaj",
+  "lustr",
+  "luxus",
+  "macek",
+  "magie",
+  "manko",
+  "menza",
+  "miska",
+  "modem",
+  "morek",
+  "mozek",
+  "n\xE1kup",
+  "n\xE1lev",
+  "nerez",
+  "norek",
+  "nos\xEDk",
+  "nug\xE1t",
+  "obava",
+  "obnos",
+  "obora",
+  "obrys",
+  "odbor",
+  "okol\xED",
+  "olovo",
+  "org\xE1n",
+  "ork\xE1n",
+  "osada",
+  "osoba",
+  "otava",
+  "ov\u010D\xEDn",
+  "pad\xE1k",
+  "panna",
+  "pas\xE1k",
+  "pecen",
+  "penze",
+  "perla",
+  "piano",
+  "pikle",
+  "poh\xE1r",
+  "porod",
+  "po\u0161ta",
+  "poup\u011B",
+  "pupen",
+  "rev\xEDr",
+  "rod\xE1k",
+  "rokle",
+  "ror\xFDs",
+  "rub\xEDn",
+  "ryb\xE1\u0159",
+  "\u0159epka",
+  "sada\u0159",
+  "sal\xE1m",
+  "samec",
+  "sat\xE9n",
+  "sazba",
+  "sed\xE1k",
+  "sopka",
+  "srpen",
+  "strop",
+  "svi\u0161\u0165",
+  "\u0161ibal",
+  "\u0161krob",
+  "\u0161tola",
+  "\u0161unka",
+  "tarif",
+  "tavba",
+  "tempo",
+  "tenor",
+  "tiket",
+  "titul",
+  "tlouk",
+  "toast",
+  "topi\u010D",
+  "totem",
+  "trasa",
+  "trumf",
+  "tunel",
+  "\xFAloha",
+  "\xFAroda",
+  "v\xE1pno",
+  "v\u011Bdec",
+  "v\xED\u010Dko",
+  "vina\u0159",
+  "vi\u0161e\u0148",
+  "volba",
+  "vrko\u010D",
+  "v\u0159esk",
+  "v\xFDlov",
+  "zadek",
+  "zenit",
+  "zrnko",
+  "\u017Eabka",
+  "\u017E\xE1\u010Dek",
+  "\u017Eeton"
+];
+var EXTRA_GUESSES = [
+  "bl\xED\u017Ee",
+  "dobr\xFD",
+  "d\xFDch\xE1",
+  "hodn\u011B",
+  "jarn\xED",
+  "kapek",
+  "kapot",
+  "klubu",
+  "korun",
+  "kosti",
+  "krab\xED",
+  "lehk\xFD",
+  "modr\xFD",
+  "mokr\xE1",
+  "mokr\xFD",
+  "mysli",
+  "orl\xEDk",
+  "ovs\xEDk",
+  "plaza",
+  "star\xE1",
+  "tahle",
+  "tehdy",
+  "trpk\xFD",
+  "tuhle",
+  "ujet\xE1",
+  "v\xE1\u017En\xFD",
+  "zebry",
+  "\u017Eehla",
+  "\u010Dern\xFD",
+  "hn\u011Bd\xFD",
+  "\u017Elut\xFD",
+  "modr\xE1",
+  "\u010Dern\xE1",
+  "hn\u011Bd\xE1",
+  "\u017Elut\xE1",
+  "velk\xFD",
+  "mlad\xFD",
+  "dobr\xE1",
+  "tich\xFD",
+  "tepl\xFD",
+  "such\xFD",
+  "such\xE1",
+  "tvrd\xFD",
+  "m\u011Bkk\xFD",
+  "ho\u0159k\xFD",
+  "slan\xFD",
+  "\u010Dist\xFD",
+  "t\u011B\u017Ek\xFD",
+  "lehk\xE1",
+  "pevn\xFD",
+  "slab\xFD",
+  "siln\xFD",
+  "drsn\xFD",
+  "m\u011Blk\xFD",
+  "n\xEDzk\xFD",
+  "levn\xFD",
+  "drah\xFD",
+  "chud\xFD",
+  "piln\xFD",
+  "b\u011Bhat",
+  "chod\xED",
+  "jezd\xED",
+  "let\u011Bt",
+  "le\u0165me",
+  "mluv\xED",
+  "mysl\xED",
+  "\u010Dten\xED",
+  "p\xED\u0161e\u0161",
+  "sed\u011Bt",
+  "stoj\xED",
+  "le\u017Eet",
+  "sn\xEDd\xE1",
+  "va\u0159it",
+  "pekla",
+  "pe\u010Dou",
+  "pl\xE1\u010De",
+  "plave",
+  "sk\xE1\u010De",
+  "zp\xEDv\xE1",
+  "tan\u010D\xED",
+  "hraje",
+  "hraj\xED",
+  "stav\xED",
+  "bour\xE1",
+  "\u010Dist\xED",
+  "ut\xEDr\xE1",
+  "aspo\u0148",
+  "boh\u016Fm",
+  "dob\u0159e",
+  "dosud",
+  "mo\u017En\xE1",
+  "pozd\u011B",
+  "pr\xE1v\u011B",
+  "skoro",
+  "venku",
+  "v\u017Edy\u0165",
+  "zat\xEDm",
+  "z\xEDtra",
+  "domov",
+  "dom\u016Fm",
+  "hlavy",
+  "jm\xE9na",
+  "kluk\u016F",
+  "knihy",
+  "ko\u010Dky",
+  "lesn\xED",
+  "lidem",
+  "m\u011Bsta",
+  "mo\u0159em",
+  "nohou",
+  "rukou",
+  "\u0159ekou",
+  "vodou",
+  "zem\xEDm",
+  "d\u011Btem",
+  "holky",
+  "bloky",
+  "hromy",
+  "hrudi",
+  "lodn\xED",
+  "p\xE9r\xE1k",
+  "repro",
+  "tr\xE1my",
+  "blafy",
+  "dr\xE1ty",
+  "dresy",
+  "fleky",
+  "gum\xE1k",
+  "jabko",
+  "kapsy",
+  "kecka",
+  "kmeny",
+  "krabi",
+  "lajna",
+  "marod",
+  "mechy",
+  "pruty",
+  "rafie",
+  "star\xFD",
+  "svat\xFD",
+  "\u0161kapa",
+  "\xFAkoly",
+  "vaz\xE1k"
+];
+var ALLOWED = /* @__PURE__ */ new Set([...ANSWERS, ...EXTRA_GUESSES]);
+
 // apps/api/src/routes/daily.ts
 function pragueDate(now = /* @__PURE__ */ new Date()) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: config.timezone }).format(now);
+}
+async function todaysWord(store, date) {
+  return await store.dailyAnswer("petipismenka", date) ?? store.ensureDailyAnswer("petipismenka", date, ANSWERS[(0, import_node_crypto4.randomInt)(ANSWERS.length)]);
 }
 function registerDailyRoutes(app2, store) {
   app2.get("/api/daily", async () => {
@@ -44286,29 +45229,14 @@ function registerDailyRoutes(app2, store) {
       return reply.code(400).send({ error: "Neplatn\xE9 po\u0159ad\xED pokusu." });
     }
     const date = pragueDate();
-    const answer = await store.dailyAnswer("petipismenka", date);
-    if (!answer) {
-      return reply.code(503).send({ error: "Dne\u0161n\xED slovo je\u0161t\u011B nen\xED p\u0159ipraven\xE9." });
-    }
+    const answer = await todaysWord(store, date);
     const results = evaluateGuess(guess, answer);
     const won = results.every((r) => r === "correct");
-    const exhausted = body.attempt + 1 >= MAX_GUESSES;
     return reply.send({
       results,
       won,
-      answer: won || exhausted ? answer : void 0
+      answer: won ? answer : void 0
     });
-  });
-  app2.post("/api/daily/prepare", async (request, reply) => {
-    const words = request.body?.words ?? [];
-    if (words.length === 0) return reply.code(400).send({ error: "Chyb\xED slovn\xEDk." });
-    const date = pragueDate();
-    if (await store.dailyAnswer("petipismenka", date)) {
-      return reply.send({ prepared: false, reason: "Dne\u0161n\xED slovo u\u017E existuje." });
-    }
-    const rng = createRng(`daily:petipismenka:${date}`);
-    await store.setDailyAnswer("petipismenka", date, rng.pick(words));
-    return reply.send({ prepared: true, date });
   });
 }
 
@@ -44325,7 +45253,7 @@ function registerLeaderboardRoutes(app2, store) {
       const entries = Object.fromEntries(
         await Promise.all(
           PERIODS.map(async (period) => {
-            const rows = await store.leaderboard(slug, mode, period, LIMIT);
+            const rows = await store.leaderboard(slug, mode, period, LIMIT, scoringFor(slug, mode));
             return [
               period,
               // userId se ven neposílá — ven jde jen přezdívka a příznak „to jsem já".
@@ -44345,7 +45273,7 @@ function registerLeaderboardRoutes(app2, store) {
 }
 
 // apps/api/src/routes/quiz.ts
-var import_node_crypto4 = require("node:crypto");
+var import_node_crypto5 = require("node:crypto");
 
 // apps/api/src/quiz/data/vic-min.ts
 var OBCE_ZDROJ = "\u010CS\xDA, po\u010Det obyvatel k 1. 1. 2025 (p\u0159es Wikidata, CC0)";
@@ -45167,7 +46095,7 @@ var SADY = [
   s("s01", [
     ["Kv\u011Btiny", ["r\u016F\u017Ee", "tulip\xE1n", "kopretina", "pivo\u0148ka"]],
     ["Sladkovodn\xED ryby", ["kapr", "\u0161tika", "cand\xE1t", "okoun"]],
-    ["\u010C\xE1sti auta", ["volant", "kapota", "blatn\xEDk", "v\xFDfuk"]],
+    ["\u010C\xE1sti auta", ["n\xE1razn\xEDk", "kapota", "blatn\xEDk", "v\xFDfuk"]],
     ["Schovan\xE9 zv\xED\u0159e", ["levandule", "raketa", "kosmonaut", "pesimista"]]
   ], "levandule"),
   s("s02", [
@@ -45204,7 +46132,7 @@ var SADY = [
     ["Barvy", ["\u010Derven\xE1", "modr\xE1", "zelen\xE1", "hn\u011Bd\xE1"]],
     ["Kovy", ["\u017Eelezo", "m\u011B\u010F", "zinek", "c\xEDn"]],
     ["Psac\xED pot\u0159eby", ["tu\u017Eka", "fix", "k\u0159\xEDda", "propiska"]],
-    ["M\xE1 je pt\xE1k", ["zob\xE1k", "k\u0159\xEDdlo", "pa\u0159\xE1t", "pero"]]
+    ["Co m\xE1 pt\xE1k", ["zob\xE1k", "k\u0159\xEDdlo", "pa\u0159\xE1t", "pero"]]
   ], "pero"),
   s("s08", [
     ["\u010C\xE1sti t\u011Bla", ["ruka", "noha", "hlava", "koleno"]],
@@ -45219,13 +46147,13 @@ var SADY = [
     ["Sportovci", ["plavec", "b\u011B\u017Eec", "\u0161erm\xED\u0159", "boxer"]]
   ], "boxer"),
   s("s10", [
-    ["Tropick\xE9 ovoce", ["ban\xE1n", "ananas", "mango", "kokos"]],
+    ["Tropick\xE9 ovoce", ["ban\xE1n", "ananas", "mango", "pap\xE1ja"]],
     ["O\u0159echy", ["pist\xE1cie", "ke\u0161u", "ara\u0161\xEDd", "l\xEDsk\xE1\u010D"]],
     ["Obil\xED", ["p\u0161enice", "\u017Eito", "je\u010Dmen", "oves"]],
     ["V krku", ["hrtan", "hlasivky", "\u010D\xEDpek", "mandle"]]
   ], "mandle"),
   s("s11", [
-    ["Kuchy\u0148sk\xE9 n\xE1dob\xED", ["hrnec", "cedn\xEDk", "nab\u011Bra\u010Dka", "va\u0159e\u010Dka"]],
+    ["Kuchy\u0148sk\xE9 vybaven\xED", ["hrnec", "cedn\xEDk", "nab\u011Bra\u010Dka", "va\u0159e\u010Dka"]],
     ["Hudebn\xED styly", ["rock", "jazz", "blues", "rap"]],
     ["Drahokamy", ["rub\xEDn", "saf\xEDr", "smaragd", "diamant"]],
     ["Kosti", ["lebka", "\u017Eebro", "obratel", "p\xE1nev"]]
@@ -45253,7 +46181,7 @@ var SADY = [
     ["Dechov\xE9 n\xE1stroje", ["pozoun", "klarinet", "fagot", "hoboj"]],
     ["Zahradn\xED n\xE1\u0159ad\xED", ["hr\xE1b\u011B", "motyka", "r\xFD\u010D", "konev"]],
     ["Instalat\xE9r", ["sifon", "t\u011Bsn\u011Bn\xED", "trubka", "kohoutek"]]
-  ], "kohoutek"),
+  ], "trubka"),
   s("s16", [
     ["Planety", ["Merkur", "Venu\u0161e", "Mars", "Jupiter"]],
     ["\u010Ce\u0161t\xED spisovatel\xE9", ["\u010Capek", "Ha\u0161ek", "N\u011Bmcov\xE1", "Neruda"]],
@@ -45273,7 +46201,7 @@ var SADY = [
     ["Jednotky \u010Dasu", ["t\xFDden", "rok", "den", "m\u011Bs\xEDc"]]
   ], "m\u011Bs\xEDc"),
   s("s19", [
-    ["Sladk\xE9 pe\u010Divo", ["kol\xE1\u010D", "buchta", "\u0161tr\u016Fdl", "b\xE1bovka"]],
+    ["Sladk\xE9 pe\u010Divo", ["kol\xE1\u010D", "buchta", "z\xE1vin", "b\xE1bovka"]],
     ["Na h\u0159i\u0161ti", ["houpa\u010Dka", "skluzavka", "p\xEDskovi\u0161t\u011B", "prol\xE9za\u010Dka"]],
     ["Tance", ["val\u010D\xEDk", "polka", "tango", "\u010Dard\xE1\u0161"]],
     ["Om\xE1\u010Dky", ["ke\u010Dup", "majon\xE9za", "tatarka", "salsa"]]
@@ -45294,7 +46222,7 @@ var SADY = [
     ["Pol\xE9vky", ["\u010Desne\u010Dka", "brambora\u010Dka", "kulajda", "dr\u0161\u0165kov\xE1"]],
     ["P\u0159\xEDlohy", ["knedl\xEDk", "r\xFD\u017Ee", "hranolky", "ka\u0161e"]],
     ["Hlavn\xED j\xEDdla", ["sv\xED\u010Dkov\xE1", "gul\xE1\u0161", "sma\u017E\xE1k", "sekan\xE1"]],
-    ["T\xEDm se rostliny mno\u017E\xED", ["sazenice", "sem\xEDnko", "cibulka", "\u0159\xEDzek"]]
+    ["T\xEDm se rostliny mno\u017E\xED", ["\u0161lahoun", "sem\xEDnko", "cibulka", "\u0159\xEDzek"]]
   ], "\u0159\xEDzek"),
   s("s23", [
     ["V nemocnici", ["l\xE9ka\u0159", "sanit\xE1\u0159", "prim\xE1\u0159", "sestra"]],
@@ -45309,8 +46237,8 @@ var SADY = [
     ["K po\u010D\xEDta\u010Di", ["kl\xE1vesnice", "monitor", "tisk\xE1rna", "reproduktor"]]
   ], "my\u0161"),
   s("s25", [
-    ["Divadlo", ["herec", "opona", "jevi\u0161t\u011B", "kulisy"]],
-    ["Film", ["re\u017Eis\xE9r", "kamera", "sc\xE9n\xE1\u0159", "klapka"]],
+    ["Divadlo", ["opona", "jevi\u0161t\u011B", "kulisy", "n\xE1pov\u011Bda"]],
+    ["Film", ["titulky", "kamera", "klapka", "dabing"]],
     ["Kade\u0159nictv\xED", ["f\xE9n", "h\u0159eben", "lak", "st\u0159ih"]],
     ["Okno", ["parapet", "r\xE1m", "\u017Ealuzie", "z\xE1clona"]]
   ], "st\u0159ih"),
@@ -45321,7 +46249,7 @@ var SADY = [
     ["Interpunkce", ["te\u010Dka", "\u010D\xE1rka", "otazn\xEDk", "vyk\u0159i\u010Dn\xEDk"]]
   ], "kuka\u010Dka"),
   s("s27", [
-    ["Bobule", ["jahoda", "malina", "bor\u016Fvka", "ryb\xEDz"]],
+    ["Drobn\xE9 ovoce", ["jahoda", "malina", "bor\u016Fvka", "ryb\xEDz"]],
     ["Jehli\u010Dnany", ["smrk", "borovice", "jedle", "mod\u0159\xEDn"]],
     ["V\xE1no\u010Dn\xED ozdoby", ["\u0159et\u011Bz", "hv\u011Bzda", "and\xEDlek", "\u0161pi\u010Dka"]],
     ["Laborato\u0159", ["zkumavka", "k\xE1dinka", "pipeta", "ba\u0148ka"]]
@@ -45339,20 +46267,20 @@ var SADY = [
     ["Dom\xE1c\xED pr\xE1ce", ["luxov\xE1n\xED", "\u017Eehlen\xED", "myt\xED", "va\u0159en\xED"]]
   ], "koruna"),
   s("s30", [
-    ["Pra\u017Esk\xE9 pam\xE1tky", ["Hrad\u010Dany", "Orloj", "Rudolfinum", "Pet\u0159\xEDn"]],
+    ["V Praze", ["Hrad\u010Dany", "Orloj", "Rudolfinum", "Pet\u0159\xEDn"]],
     ["Citrusy", ["pomeran\u010D", "citron", "mandarinka", "grep"]],
-    ["\u010Cesk\xE9 hory a kopce", ["\u0158\xEDp", "Sn\u011B\u017Eka", "Je\u0161t\u011Bd", "Radho\u0161\u0165"]],
+    ["Hory a kopce v \u010Cesku", ["\u0158\xEDp", "Sn\u011B\u017Eka", "Je\u0161t\u011Bd", "Radho\u0161\u0165"]],
     ["Ve\u010Dern\xED\u010Dkov\xE9 postavy", ["Krtek", "Rumcajs", "K\u0159em\xEDlek", "Vochom\u016Frka"]]
   ], "Pet\u0159\xEDn"),
   s("s31", [
     ["Ko\u010Dkovit\xE9 \u0161elmy", ["tygr", "lev", "gepard", "rys"]],
     ["Plazi", ["had", "je\u0161t\u011Brka", "\u017Eelva", "krokod\xFDl"]],
-    ["Oboj\u017Eiveln\xEDci", ["\u017E\xE1ba", "mlok", "\u010Dolek", "ropucha"]],
+    ["Oboj\u017Eiveln\xEDci", ["rosni\u010Dka", "mlok", "\u010Dolek", "ropucha"]],
     ["\u010C\xE1sti boty", ["tkani\u010Dka", "podr\xE1\u017Eka", "jazyk", "podpatek"]]
-  ], "mlok"),
+  ]),
   s("s32", [
     ["Kuchy\u0148sk\xE9 spot\u0159ebi\u010De", ["ledni\u010Dka", "mikrovlnka", "my\u010Dka", "spor\xE1k"]],
-    ["\u017Des\u0165ov\xE9 n\xE1stroje", ["tuba", "pozoun", "trubka", "k\u0159\xEDdlovka"]],
+    ["\u017Des\u0165ov\xE9 n\xE1stroje", ["tuba", "pozoun", "lesn\xED roh", "k\u0159\xEDdlovka"]],
     ["M\xEDrn\xE9 nad\xE1vky", ["hlup\xE1k", "osel", "\u0165ulpas", "trouba"]],
     ["Na hlavu", ["\u010Depice", "klobouk", "k\u0161iltovka", "\u0161\xE1tek"]]
   ], "trouba"),
@@ -45364,13 +46292,13 @@ var SADY = [
   ], "lup\xEDnky"),
   s("s34", [
     ["Kontinenty", ["Evropa", "Asie", "Afrika", "Austr\xE1lie"]],
-    ["Ji\u017En\xED Amerika", ["Braz\xEDlie", "Chile", "Peru", "Argentina"]],
+    ["Zem\u011B Ji\u017En\xED Ameriky", ["Braz\xEDlie", "Chile", "Peru", "Argentina"]],
     ["Pou\u0161t\u011B", ["Sahara", "Gobi", "Atacama", "Kalahari"]],
     ["Ostrovy", ["Island", "Madagaskar", "Kuba", "Gr\xF3nsko"]]
   ], "Kuba"),
   s("s35", [
     ["Cesty", ["silnice", "d\xE1lnice", "chodn\xEDk", "cyklostezka"]],
-    ["Na vod\u011B", ["lo\u010F", "\u010Dlun", "trajekt", "vor"]],
+    ["Na vod\u011B", ["plachetnice", "\u010Dlun", "trajekt", "vor"]],
     ["Arm\xE1da", ["tank", "st\xEDha\u010Dka", "d\u011Blo", "ponorka"]],
     ["Oble\u010Den\xED", ["kalhoty", "sukn\u011B", "\u0161aty", "svetr"]]
   ], "ponorka"),
@@ -45382,7 +46310,7 @@ var SADY = [
   ], "guma"),
   s("s37", [
     ["Dravci", ["orel", "sokol", "jest\u0159\xE1b", "k\xE1n\u011B"]],
-    ["Letadlo", ["kokpit", "podvozek", "motor", "trup"]],
+    ["Letadlo", ["kokpit", "podvozek", "motor", "vrtule"]],
     ["Pes", ["\u010Denich", "packa", "srst", "ocas"]],
     ["Kl\xE1vesov\xE9 n\xE1stroje", ["piano", "varhany", "cembalo", "k\u0159\xEDdlo"]]
   ], "k\u0159\xEDdlo"),
@@ -45391,7 +46319,7 @@ var SADY = [
     ["Na pe\u010Den\xED", ["mouka", "dro\u017Ed\xED", "cukr", "m\xE1slo"]],
     ["Halloween", ["d\xFDn\u011B", "netop\xFDr", "kostlivec", "\u010Darod\u011Bjnice"]],
     ["Velikonoce", ["poml\xE1zka", "kraslice", "ber\xE1nek", "vaj\xED\u010Dko"]]
-  ]),
+  ], "vaj\xED\u010Dko"),
   s("s39", [
     ["Bylinky", ["bazalka", "petr\u017Eelka", "pa\u017Eitka", "kopr"]],
     ["Oko", ["zornice", "duhovka", "v\xED\u010Dko", "s\xEDtnice"]],
@@ -45406,18 +46334,18 @@ var SADY = [
   ], "z\xE1mek"),
   s("s41", [
     ["Cirkus", ["klaun", "akrobat", "\u017Eongl\xE9r", "krotitel"]],
-    ["Poh\xE1dkov\xE9 bytosti", ["vodn\xEDk", "v\xEDla", "sk\u0159\xEDtek", "\u010Dert"]],
+    ["Poh\xE1dkov\xE9 bytosti", ["vodn\xEDk", "obr", "sk\u0159\xEDtek", "\u010Dert"]],
     ["L\xE9t\xE1", ["letadlo", "vrtuln\xEDk", "balon", "drak"]],
     ["Kouzeln\xEDk", ["h\u016Flka", "cylindr", "kr\xE1l\xEDk", "pl\xE1\u0161\u0165"]]
   ], "drak"),
   s("s42", [
-    ["Sporty s raketou", ["tenis", "badminton", "squash", "pingpong"]],
+    ["Sporty s raketou \u010Di p\xE1lkou", ["tenis", "badminton", "squash", "pingpong"]],
     ["L\xE9taj\xEDc\xED hmyz", ["v\xE1\u017Eka", "mot\xFDl", "\u010Dmel\xE1k", "vosa"]],
     ["Jarn\xED kv\u011Btiny", ["fialka", "konvalinka", "sn\u011B\u017Eenka", "bledule"]],
     ["Ve t\u0159\xEDd\u011B", ["tabule", "lavice", "katedra", "n\xE1st\u011Bnka"]]
   ]),
   s("s43", [
-    ["Koupelna", ["m\xFDdlo", "\u0161ampon", "kart\xE1\u010Dek", "houba"]],
+    ["Koupelna", ["m\xFDdlo", "\u0161ampon", "kart\xE1\u010Dek", "umyvadlo"]],
     ["\xDAklid", ["smet\xE1k", "kbel\xEDk", "hadr", "mop"]],
     ["\u010Carod\u011Bjnice", ["kotel", "kocour", "lektvar", "ko\u0161t\u011B"]],
     ["Na pl\xE1\u017Ei", ["p\xEDsek", "slune\u010Dn\xEDk", "plavky", "ru\u010Dn\xEDk"]]
@@ -45427,7 +46355,7 @@ var SADY = [
     ["Zn\xE1mky ve \u0161kole", ["jedni\u010Dka", "dvojka", "trojka", "p\u011Btka"]],
     ["Pen\xEDze", ["mince", "bankovka", "\u0161ek", "karta"]],
     ["Zelen\xE9", ["tr\xE1va", "okurka", "\u017E\xE1ba", "smaragd"]]
-  ]),
+  ], "p\u011Btka"),
   s("s45", [
     ["Stavebn\xED stroje", ["bagr", "buldozer", "m\xEDcha\u010Dka", "je\u0159\xE1b"]],
     ["Velc\xED pt\xE1ci", ["\u010D\xE1p", "volavka", "labu\u0165", "kormor\xE1n"]],
@@ -45448,14 +46376,14 @@ var SADY = [
   ], "do"),
   s("s48", [
     ["S\xFDry", ["eidam", "hermel\xEDn", "tvar\u016F\u017Eky", "gouda"]],
-    ["Hora", ["vrchol", "\xFAbo\u010D\xED", "\xFAdol\xED", "svah"]],
+    ["Hora", ["vrchol", "\xFAbo\u010D\xED", "\xFApat\xED", "svah"]],
     ["Do vlas\u016F", ["h\u0159eben", "sponka", "gumi\u010Dka", "\u010Delenka"]],
     ["Krajina u \u0159eky", ["niva", "meandr", "b\u0159eh", "t\u016F\u0148"]]
   ], "h\u0159eben"),
   s("s49", [
     ["Na stavb\u011B", ["cihla", "malta", "beton", "le\u0161en\xED"]],
     ["T\u011Blocvi\u010Dna", ["\u017E\xEDn\u011Bnka", "trampol\xEDna", "\u0161plhadlo", "bradla"]],
-    ["Na statku", ["kr\xE1va", "ovce", "prase", "koza"]],
+    ["Na statku", ["k\u016F\u0148", "slepice", "kachna", "koza"]],
     ["Vesm\xEDr", ["raketa", "dru\u017Eice", "kometa", "planeta"]]
   ], "koza"),
   s("s50", [
@@ -45480,7 +46408,7 @@ var SADY = [
     ["Peckov\xE9 ovoce", ["t\u0159e\u0161e\u0148", "vi\u0161e\u0148", "\u0161vestka", "broskev"]],
     ["Moravsk\xE1 m\u011Bsta", ["Brno", "Olomouc", "Zl\xEDn", "P\u0159erov"]],
     ["Vodn\xED pt\xE1ci", ["kachna", "husa", "pot\xE1pka", "lyska"]],
-    ["Nemoci", ["ch\u0159ipka", "ang\xEDna", "spalni\u010Dky", "z\xE1pal"]]
+    ["Nemoci", ["ch\u0159ipka", "ang\xEDna", "spalni\u010Dky", "ne\u0161tovice"]]
   ]),
   s("s54", [
     ["Ve \u0161kole", ["u\u010Ditel", "\u017E\xE1k", "\u0159editel", "\u0161koln\xEDk"]],
@@ -45495,14 +46423,14 @@ var SADY = [
     ["V aut\u011B", ["navigace", "benz\xEDn", "p\xE1sy", "klakson"]]
   ]),
   s("s56", [
-    ["Barvy kon\xED", ["vran\xEDk", "b\u011Blou\u0161", "ryz\xE1k", "hn\u011Bd\xE1k"]],
+    ["Kon\u011B podle barvy", ["vran\xEDk", "b\u011Blou\u0161", "ryz\xE1k", "hn\u011Bd\xE1k"]],
     ["Vodn\xED hmyz", ["pot\xE1pn\xEDk", "znakoplavka", "sple\u0161\u0165ule", "vodom\u011Brka"]],
     ["Zimn\xED sportovci", ["ly\u017Ea\u0159", "brusla\u0159ka", "hokejista", "s\xE1\u0148ka\u0159"]],
     ["Sv\xE1te\u010Dn\xED pe\u010Divo", ["v\xE1no\u010Dka", "mazanec", "pern\xEDk", "lineck\xE9"]]
   ], "brusla\u0159ka"),
   s("s57", [
     ["Na kl\xE1vesnici", ["mezern\xEDk", "enter", "\u0161ipka", "tabul\xE1tor"]],
-    ["Vesm\xEDrn\xE1 t\u011Blesa", ["planeta", "kometa", "meteor", "galaxie"]],
+    ["Vesm\xEDrn\xE1 t\u011Blesa", ["planeta", "kometa", "hv\u011Bzda", "m\u011Bs\xEDc"]],
     ["Lukost\u0159elba", ["luk", "ter\u010D", "t\u011Btiva", "toulec"]],
     ["V kuchyni se", ["kr\xE1j\xED", "strouh\xE1", "m\xEDch\xE1", "loupe"]]
   ]),
@@ -45513,14 +46441,14 @@ var SADY = [
     ["Listnat\xE9 stromy", ["dub", "buk", "l\xEDpa", "b\u0159\xEDza"]]
   ], "zebra"),
   s("s59", [
-    ["Kv\u011Btiny na balkon\u011B", ["mu\u0161k\xE1t", "pet\xFAnie", "surfinie", "begonie"]],
+    ["Kv\u011Btiny na balkon\u011B", ["mu\u0161k\xE1t", "pet\xFAnie", "fuchsie", "begonie"]],
     ["Podlahy", ["parkety", "dla\u017Eba", "koberec", "lino"]],
     ["Loutkov\xE9 divadlo", ["marioneta", "ma\u0148\xE1sek", "javajka", "loutk\xE1\u0159"]],
     ["Zahrada", ["plot", "branka", "z\xE1hon", "kompost"]]
   ]),
   s("s60", [
     ["Volno", ["sobota", "ned\u011Ble", "sv\xE1tek", "pr\xE1zdniny"]],
-    ["Kam na pr\xE1zdniny", ["chata", "mo\u0159e", "hory", "l\xE1zn\u011B"]],
+    ["Kam na dovolenou", ["chata", "mo\u0159e", "hory", "l\xE1zn\u011B"]],
     ["Na t\xE1bo\u0159e", ["stan", "spac\xE1k", "e\u0161us", "baterka"]],
     ["Jiho\u010Desk\xE1 m\u011Bsta", ["T\xE1bor", "P\xEDsek", "Strakonice", "Prachatice"]]
   ], "T\xE1bor")
@@ -45613,31 +46541,31 @@ var HADANKY = [
   h("c02", "\u{1F69A}\u{1F3D8}\uFE0F\u{1F33E}\u{1F37B}", "film", "Vesni\u010Dko m\xE1 st\u0159ediskov\xE1", ["Vesni\u010Dko"], 1985, "komedie", "\u010Ceskoslovensko", "Ji\u0159\xED Menzel"),
   h("c03", "\u{1F3BB}\u{1F466}\u{1F48D}\u{1F1F7}\u{1F1FA}", "film", "Kolja", [], 1996, "drama", "\u010Cesko", "Jan Sv\u011Br\xE1k"),
   h("c04", "\u{1F3EB}\u{1F468}\u200D\u{1F3EB}\u{1F9D2}\u{1FA96}", "film", "Obecn\xE1 \u0161kola", [], 1991, "komedie", "\u010Ceskoslovensko", "Jan Sv\u011Br\xE1k"),
-  h("c05", "\u{1F330}\u{1F330}\u{1F330}\u{1F460}\u{1F434}", "film", "T\u0159i o\u0159\xED\u0161ky pro Popelku", [], 1973, "poh\xE1dka", "\u010Ceskoslovensko", "V\xE1clav Vorl\xED\u010Dek"),
+  h("c05", "\u{1F330}\u{1F330}\u{1F330}\u{1F460}\u{1F434}", "film", "T\u0159i o\u0159\xED\u0161ky pro Popelku", [], 1973, "poh\xE1dka", "\u010Ceskoslovensko a NDR", "V\xE1clav Vorl\xED\u010Dek"),
   h("c06", "\u{1F468}\u{1F468}\u{1F468}\u{1F476}\u{1F3D4}\uFE0F", "film", "S tebou m\u011B bav\xED sv\u011Bt", [], 1982, "komedie", "\u010Ceskoslovensko", "Marie Poled\u0148\xE1kov\xE1"),
   h("c07", "\u{1F58A}\uFE0F\u{1F3EB}\u{1F468}\u200D\u{1F393}\u{1F9D4}", "film", "Mare\u010Dku, podejte mi pero!", ["Mare\u010Dku podejte mi pero"], 1976, "komedie", "\u010Ceskoslovensko", "Old\u0159ich Lipsk\xFD"),
   h("c08", "\u{1F34B}\u{1F964}\u{1F920}\u{1F52B}", "film", "Limon\xE1dov\xFD Joe", ["Limon\xE1dov\xFD Joe aneb Ko\u0148sk\xE1 opera"], 1964, "parodie na western", "\u010Ceskoslovensko", "Old\u0159ich Lipsk\xFD"),
   h("c09", "\u{1F682}\u{1F440}\u{1F3A9}\u{1F4A3}", "film", "Ost\u0159e sledovan\xE9 vlaky", [], 1966, "drama", "\u010Ceskoslovensko", "Ji\u0159\xED Menzel"),
-  h("c10", "\u2702\uFE0F\u{1F469}\u200D\u{1F9B0}\u{1F37A}\u{1F3ED}", "film", "Post\u0159i\u017Einy", [], 1980, "komedie", "\u010Ceskoslovensko", "Ji\u0159\xED Menzel"),
+  h("c10", "\u2702\uFE0F\u{1F471}\u200D\u2640\uFE0F\u{1F37A}\u{1F3ED}", "film", "Post\u0159i\u017Einy", [], 1980, "komedie", "\u010Ceskoslovensko", "Ji\u0159\xED Menzel"),
   h("c11", "\u{1F490}\u{1F47B}\u{1F30A}\u{1F56F}\uFE0F", "kniha", "Kytice", ["Kytice z pov\u011Bst\xED n\xE1rodn\xEDch"], 1853, "balady", "\u010Cechy", "Karel Jarom\xEDr Erben"),
   h("c12", "\u{1F475}\u{1F3E1}\u{1F338}\u{1F467}", "kniha", "Babi\u010Dka", [], 1855, "pr\xF3za", "\u010Cechy", "Bo\u017Eena N\u011Bmcov\xE1"),
   h("c13", "\u{1FA96}\u{1F600}\u{1F37A}\u{1F415}", "kniha", "Osudy dobr\xE9ho voj\xE1ka \u0160vejka", ["\u0160vejk", "Dobr\xFD voj\xE1k \u0160vejk"], 1921, "humoristick\xFD rom\xE1n", "\u010Ceskoslovensko", "Jaroslav Ha\u0161ek"),
-  h("c14", "\u{1F916}\u{1F3ED}\u2699\uFE0F\u270A", "kniha", "R.U.R.", ["RUR", "Rossumovi univerz\xE1ln\xED roboti"], 1920, "drama, sci-fi", "\u010Ceskoslovensko", "Karel \u010Capek"),
+  h("c14", "\u{1F916}\u{1F3ED}\u2699\uFE0F\u270A", "kniha", "R.U.R.", ["RUR", "Rossumovi univerz\xE1ln\xED roboti", "Rossum's Universal Robots"], 1920, "drama, sci-fi", "\u010Ceskoslovensko", "Karel \u010Capek"),
   h("c15", "\u{1F98E}\u{1F30A}\u2694\uFE0F\u{1F30D}", "kniha", "V\xE1lka s mloky", [], 1936, "sci-fi rom\xE1n", "\u010Ceskoslovensko", "Karel \u010Capek"),
   h("c16", "\u{1F478}\u{1F338}\u{1F3B6}\u{1F451}", "film", "Py\u0161n\xE1 princezna", [], 1952, "poh\xE1dka", "\u010Ceskoslovensko", "Bo\u0159ivoj Zeman"),
   h("c17", "\u{1F9C2}\u{1F451}\u{1F478}\u2764\uFE0F", "film", "Byl jednou jeden kr\xE1l", ["Byl jednou jeden kr\xE1l\u2026"], 1954, "poh\xE1dka", "\u010Ceskoslovensko", "Bo\u0159ivoj Zeman"),
   h("c18", "\u{1F3B8}\u{1F57A}\u{1F3D8}\uFE0F\u{1F576}\uFE0F", "film", "\u0160akal\xED l\xE9ta", [], 1993, "muzik\xE1l", "\u010Cesko", "Jan H\u0159ebejk"),
   h("c19", "\u{1F3E2}\u{1F504}\u{1F4E6}\u{1F69A}", "film", "Kulov\xFD blesk", [], 1978, "komedie", "\u010Ceskoslovensko", "Ladislav Smoljak a Zden\u011Bk Podskalsk\xFD"),
-  h("c20", "\u{1F40B}\u{1F9B7}\u{1F3D5}\uFE0F\u{1F466}", "film", "Jak vytrhnout velryb\u011B stoli\u010Dku", [], 1977, "rodinn\xE1 komedie", "\u010Ceskoslovensko", "Marie Poled\u0148\xE1kov\xE1"),
-  h("c21", "\u{1F48D}\u{1F9DA}\u200D\u2640\uFE0F\u{1F451}\u{1F4FA}", "seri\xE1l", "Arabela", [], 1979, "poh\xE1dkov\xFD seri\xE1l", "\u010Ceskoslovensko", "V\xE1clav Vorl\xED\u010Dek"),
-  h("c22", "\u{1F680}\u{1F468}\u200D\u{1F52C}\u{1F30D}\u23F3", "seri\xE1l", "N\xE1v\u0161t\u011Bvn\xEDci", [], 1983, "sci-fi seri\xE1l", "\u010Ceskoslovensko", "Jind\u0159ich Pol\xE1k"),
-  h("c23", "\u{1F3E5}\u{1FA7A}\u{1F468}\u200D\u2695\uFE0F\u{1F4FA}", "seri\xE1l", "Nemocnice na kraji m\u011Bsta", [], 1977, "dramatick\xFD seri\xE1l", "\u010Ceskoslovensko", "Jaroslav Dudek"),
-  h("c24", "\u{1F528}\u{1F527}\u{1F3E0}\u{1F926}", "seri\xE1l", "Pat a Mat", ["A je to", "...a je to!"], 1976, "animovan\xFD seri\xE1l", "\u010Ceskoslovensko", "Lubom\xEDr Bene\u0161"),
+  h("c20", "\u{1F40B}\u{1F9B7}\u{1F3D4}\uFE0F\u{1F466}", "film", "Jak vytrhnout velryb\u011B stoli\u010Dku", [], 1977, "rodinn\xE1 komedie", "\u010Ceskoslovensko", "Marie Poled\u0148\xE1kov\xE1"),
+  h("c21", "\u{1F48D}\u{1F9DA}\u200D\u2640\uFE0F\u{1F451}\u{1F4FA}", "seri\xE1l", "Arabela", [], 1980, "poh\xE1dkov\xFD seri\xE1l", "\u010Ceskoslovensko a z\xE1padn\xED N\u011Bmecko", "V\xE1clav Vorl\xED\u010Dek"),
+  h("c22", "\u{1F680}\u{1F468}\u200D\u{1F52C}\u{1F30D}\u23F3", "seri\xE1l", "N\xE1v\u0161t\u011Bvn\xEDci", [], 1983, "sci-fi seri\xE1l", "\u010Ceskoslovensko a z\xE1padn\xED N\u011Bmecko", "Jind\u0159ich Pol\xE1k"),
+  h("c23", "\u{1F3E5}\u{1FA7A}\u{1F468}\u200D\u2695\uFE0F\u{1F4FA}", "seri\xE1l", "Nemocnice na kraji m\u011Bsta", [], 1978, "dramatick\xFD seri\xE1l", "\u010Ceskoslovensko", "Jaroslav Dudek"),
+  h("c24", "\u{1F528}\u{1F527}\u{1F3E0}\u{1F926}", "seri\xE1l", "Pat a Mat", ["A je to", "...a je to!"], 1976, "animovan\xFD seri\xE1l", "\u010Ceskoslovensko", "Lubom\xEDr Bene\u0161 a Vladim\xEDr Jir\xE1nek"),
   h("c25", "\u{1F3A9}\u{1F935}\u{1F3E0}\u26C8\uFE0F", "kniha", "Saturnin", [], 1942, "humoristick\xFD rom\xE1n", "Protektor\xE1t \u010Cechy a Morava", "Zden\u011Bk Jirotka"),
-  h("c26", "\u{1F47B}\u{1F3F0}\u{1F9D2}\u{1F408}", "film", "A\u0165 \u017Eij\xED duchov\xE9!", ["A\u0165 \u017Eij\xED duchov\xE9"], 1977, "rodinn\xE1 komedie", "\u010Ceskoslovensko", "Old\u0159ich Lipsk\xFD"),
+  h("c26", "\u{1F47B}\u{1F3F0}\u{1F9D2}\u{1F528}", "film", "A\u0165 \u017Eij\xED duchov\xE9!", ["A\u0165 \u017Eij\xED duchov\xE9"], 1977, "rodinn\xE1 komedie", "\u010Ceskoslovensko", "Old\u0159ich Lipsk\xFD"),
   h("c27", "\u2708\uFE0F\u{1F499}\u{1F1EC}\u{1F1E7}\u{1F468}\u200D\u2708\uFE0F", "film", "Tmavomodr\xFD sv\u011Bt", [], 2001, "v\xE1le\u010Dn\xE9 drama", "\u010Cesko", "Jan Sv\u011Br\xE1k"),
   h("c28", "\u{1F590}\uFE0F\u{1F466}\u{1F3D8}\uFE0F\u{1F36C}", "kniha", "Bylo n\xE1s p\u011Bt", [], 1946, "humoristick\xFD rom\xE1n", "\u010Ceskoslovensko", "Karel Pol\xE1\u010Dek"),
-  h("c29", "\u{1F3D4}\uFE0F\u{1F9D4}\u{1F332}\u26C8\uFE0F", "seri\xE1l", "Krkono\u0161sk\xE9 poh\xE1dky", [], 1974, "poh\xE1dkov\xFD seri\xE1l", "\u010Ceskoslovensko", "Vladim\xEDr Svit\xE1\u010Dek"),
+  h("c29", "\u{1F3D4}\uFE0F\u{1F9D4}\u{1F332}\u26C8\uFE0F", "seri\xE1l", "Krkono\u0161sk\xE9 poh\xE1dky", [], 1974, "poh\xE1dkov\xFD seri\xE1l", "\u010Ceskoslovensko", "V\u011Bra Jord\xE1nov\xE1"),
   h("c30", "\u{1F436}\u{1F43E}\u{1F4F7}\u270D\uFE0F", "kniha", "D\xE1\u0161e\u0148ka \u010Dili \u017Eivot \u0161t\u011Bn\u011Bte", ["D\xE1\u0161e\u0148ka"], 1933, "pro d\u011Bti", "\u010Ceskoslovensko", "Karel \u010Capek"),
   // --- Světová díla ---
   h("s01", "\u{1F6A2}\u{1F9CA}\u{1F494}\u{1F3BB}", "film", "Titanic", [], 1997, "romantick\xE9 drama", "USA", "James Cameron"),
@@ -45646,18 +46574,18 @@ var HADANKY = [
   h("s04", "\u{1F9D9}\u200D\u2642\uFE0F\u26A1\u{1FA84}\u{1F989}", "kniha", "Harry Potter a k\xE1men mudrc\u016F", ["Harry Potter", "Harry Potter and the Philosopher's Stone"], 1997, "fantasy", "Velk\xE1 Brit\xE1nie", "J. K. Rowlingov\xE1"),
   h("s05", "\u{1F409}\u{1F4B0}\u{1F3D4}\uFE0F\u{1F9B6}", "kniha", "Hobit", ["Hobit aneb Cesta tam a zase zp\xE1tky", "The Hobbit"], 1937, "fantasy", "Velk\xE1 Brit\xE1nie", "J. R. R. Tolkien"),
   h("s06", "\u{1F466}\u{1F339}\u{1FA90}\u{1F98A}", "kniha", "Mal\xFD princ", ["Le Petit Prince"], 1943, "poh\xE1dkov\xFD p\u0159\xEDb\u011Bh", "Francie", "Antoine de Saint-Exup\xE9ry"),
-  h("s07", "\u{1F3DD}\uFE0F\u{1F9D4}\u26F5\u{1F463}", "kniha", "Robinson Crusoe", ["Robinson"], 1719, "dobrodru\u017En\xFD rom\xE1n", "Anglie", "Daniel Defoe"),
+  h("s07", "\u{1F3DD}\uFE0F\u{1F9D4}\u26F5\u{1F463}", "kniha", "Robinson Crusoe", ["Robinson"], 1719, "dobrodru\u017En\xFD rom\xE1n", "Velk\xE1 Brit\xE1nie", "Daniel Defoe"),
   h("s08", "\u{1F40B}\u2693\u{1F9B5}\u{1F531}", "kniha", "Moby Dick", ["B\xEDl\xE1 velryba", "Moby-Dick"], 1851, "dobrodru\u017En\xFD rom\xE1n", "USA", "Herman Melville"),
-  h("s09", "\u{1F30D}\u{1F388}\u23F1\uFE0F\u{1F3A9}", "kniha", "Cesta kolem sv\u011Bta za osmdes\xE1t dn\xED", ["Cesta kolem sv\u011Bta za 80 dn\xED"], 1872, "dobrodru\u017En\xFD rom\xE1n", "Francie", "Jules Verne"),
+  h("s09", "\u{1F30D}\u{1F682}\u23F1\uFE0F\u{1F3A9}", "kniha", "Cesta kolem sv\u011Bta za osmdes\xE1t dn\xED", ["Cesta kolem sv\u011Bta za 80 dn\xED"], 1873, "dobrodru\u017En\xFD rom\xE1n", "Francie", "Jules Verne"),
   h("s10", "\u{1F467}\u{1F407}\u{1F3A9}\u{1FAD6}", "kniha", "Alenka v \u0159\xED\u0161i div\u016F", ["Alice's Adventures in Wonderland", "Alen\u010Dina dobrodru\u017Estv\xED v \u0159\xED\u0161i div\u016F"], 1865, "poh\xE1dkov\xFD p\u0159\xEDb\u011Bh", "Velk\xE1 Brit\xE1nie", "Lewis Carroll"),
-  h("s11", "\u{1FAB5}\u{1F466}\u{1F443}\u{1F40B}", "kniha", "Pinocchio", ["Pinokio", "Pinocchiova dobrodru\u017Estv\xED"], 1883, "poh\xE1dkov\xFD p\u0159\xEDb\u011Bh", "It\xE1lie", "Carlo Collodi"),
-  h("s12", "\u{1F479}\u{1FACF}\u{1F478}\u{1F9C5}", "film", "Shrek", [], 2001, "animovan\xFD", "USA", "Andrew Adamson a Vicky Jenson"),
+  h("s11", "\u{1FAB5}\u{1F466}\u{1F443}\u{1F988}", "kniha", "Pinocchio", ["Pinokio", "Pinocchiova dobrodru\u017Estv\xED"], 1883, "poh\xE1dkov\xFD p\u0159\xEDb\u011Bh", "It\xE1lie", "Carlo Collodi"),
+  h("s12", "\u{1F479}\u{1F434}\u{1F478}\u{1F9C5}", "film", "Shrek", [], 2001, "animovan\xFD", "USA", "Andrew Adamson a Vicky Jenson"),
   h("s13", "\u{1F420}\u{1F50D}\u{1F30A}\u{1F422}", "film", "Hled\xE1 se Nemo", ["Finding Nemo"], 2003, "animovan\xFD", "USA", "Andrew Stanton"),
   h("s14", "\u2744\uFE0F\u{1F478}\u26C4\u{1F3F0}", "film", "Ledov\xE9 kr\xE1lovstv\xED", ["Frozen"], 2013, "animovan\xFD", "USA", "Chris Buck a Jennifer Lee"),
   h("s15", "\u{1F920}\u{1F680}\u{1F9F8}\u{1F4E6}", "film", "Toy Story: P\u0159\xEDb\u011Bh hra\u010Dek", ["Toy Story", "P\u0159\xEDb\u011Bh hra\u010Dek"], 1995, "animovan\xFD", "USA", "John Lasseter"),
   h("s16", "\u{1F3E0}\u{1F388}\u{1F474}\u{1F415}", "film", "Vzh\u016Fru do oblak", ["Up"], 2009, "animovan\xFD", "USA", "Pete Docter"),
-  h("s17", "\u{1F48A}\u{1F576}\uFE0F\u{1F4BB}\u{1F407}", "film", "Matrix", ["The Matrix"], 1999, "sci-fi", "USA", "Lana a Lilly Wachowski"),
-  h("s18", "\u2B50\u2694\uFE0F\u{1F30C}\u{1F916}", "film", "Hv\u011Bzdn\xE9 v\xE1lky", ["Star Wars"], 1977, "sci-fi", "USA", "George Lucas"),
+  h("s17", "\u{1F48A}\u{1F576}\uFE0F\u{1F4BB}\u{1F407}", "film", "Matrix", ["The Matrix"], 1999, "sci-fi", "USA", "Lana a Lilly Wachowsk\xE9"),
+  h("s18", "\u2B50\u2694\uFE0F\u{1F30C}\u{1F916}", "film", "Hv\u011Bzdn\xE9 v\xE1lky", ["Star Wars", "Nov\xE1 nad\u011Bje", "Star Wars: Epizoda IV \u2013 Nov\xE1 nad\u011Bje"], 1977, "sci-fi", "USA", "George Lucas"),
   h("s19", "\u{1F697}\u26A1\u23F0\u{1F474}", "film", "N\xE1vrat do budoucnosti", ["Back to the Future"], 1985, "sci-fi komedie", "USA", "Robert Zemeckis"),
   h("s20", "\u{1F3C3}\u200D\u2642\uFE0F\u{1F36B}\u{1FAB6}\u{1F3D3}", "film", "Forrest Gump", [], 1994, "drama", "USA", "Robert Zemeckis"),
   h("s21", "\u{1F47D}\u{1F6B2}\u{1F315}\u260E\uFE0F", "film", "E.T. \u2013 Mimozem\u0161\u0165an", ["E.T.", "ET", "Mimozem\u0161\u0165an"], 1982, "rodinn\xFD sci-fi", "USA", "Steven Spielberg"),
@@ -45755,7 +46683,7 @@ var NAVNADY = [
   "\xDA\u017Eas\u0148\xE1kovi",
   "V hlav\u011B",
   "Coco",
-  "Pan Bean",
+  "Mr. Bean",
   "Teorie velk\xE9ho t\u0159esku",
   "\u010Cerven\xFD trpasl\xEDk",
   "Sherlock Holmes",
@@ -45873,7 +46801,7 @@ var QUIZ_GAMES = /* @__PURE__ */ new Map([
 // apps/api/src/routes/quiz.ts
 var MODES = /* @__PURE__ */ new Set(["denni", "volny"]);
 function dailyQuizSeed(slug, day) {
-  return (0, import_node_crypto4.createHmac)("sha256", `kviz:${config.sessionSecret}`).update(`${slug}:${day}`).digest("base64url");
+  return (0, import_node_crypto5.createHmac)("sha256", `kviz:${config.sessionSecret}`).update(`${slug}:${day}`).digest("base64url");
 }
 var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function registerQuizRoutes(app2, store, now = Date.now, games = QUIZ_GAMES) {
@@ -45894,11 +46822,11 @@ function registerQuizRoutes(app2, store, now = Date.now, games = QUIZ_GAMES) {
     const at = now();
     const day = pragueDay(at);
     const user = await userFromRequest(store, request.headers.cookie);
-    const seed = mode === "denni" ? dailyQuizSeed(game.slug, day) : (0, import_node_crypto4.randomUUID)();
+    const seed = mode === "denni" ? dailyQuizSeed(game.slug, day) : (0, import_node_crypto5.randomUUID)();
     const { state, round } = game.start({ mode, day, rng: createRng(seed), now: at });
     let runId = null;
     if (user) {
-      const id = (0, import_node_crypto4.randomUUID)();
+      const id = (0, import_node_crypto5.randomUUID)();
       try {
         await store.createRun({
           id,
@@ -45916,7 +46844,7 @@ function registerQuizRoutes(app2, store, now = Date.now, games = QUIZ_GAMES) {
       }
     }
     const session = {
-      id: (0, import_node_crypto4.randomUUID)(),
+      id: (0, import_node_crypto5.randomUUID)(),
       userId: user?.id ?? null,
       gameSlug: game.slug,
       mode,
@@ -46010,7 +46938,7 @@ function registerQuizRoutes(app2, store, now = Date.now, games = QUIZ_GAMES) {
     const out = {};
     if (session.ranked && session.day === pragueDay(at)) {
       await store.recordLeaderboardEntry(session.gameSlug, session.mode, user.id, user.nickname, session.score, "high");
-      const board = await store.leaderboard(session.gameSlug, session.mode, "dnes", 100);
+      const board = await store.leaderboard(session.gameSlug, session.mode, "dnes", 100, "high");
       out.rank = board.find((row) => row.userId === user.id)?.rank;
     }
     try {
