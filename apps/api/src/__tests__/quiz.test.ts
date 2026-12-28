@@ -3,7 +3,7 @@
  * počítá server a do žebříčku jde jen první denní pokus.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { buildServer } from '../server.js';
 import { createMemoryStore } from '../db/store.js';
 import { buildChain } from '../quiz/games/vic-min.js';
@@ -133,29 +133,47 @@ describe('Víc nebo míň na serveru', () => {
     expect(today[0]!.score).toBe(last.score);
   });
 
-  it('hodnocený pokus dohraný po půlnoci se do žebříčku nového dne nezapíše', async () => {
-    const store = createMemoryStore();
-    // 23:50 v Praze (UTC+1).
-    const clock = { now: Date.UTC(2026, 11, 9, 22, 50) };
-    const app = buildServer(store, { now: () => clock.now });
-    const login = await app.inject({ method: 'POST', url: '/api/auth/dev', payload: { nickname: 'pulnoc' } });
-    const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-    const start = (await app.inject({
-      method: 'POST', url: '/api/kviz/vic-min/start', payload: { mode: 'denni' }, headers: { cookie },
-    })).json() as Json;
-    expect(start.ranked).toBe(true);
-    clock.now += 20 * 60_000;
+  // Obě chvíle jsou 23:50 v Praze. V UTC se den o půlnoci v Praze nemění,
+  // takže test chytí i počítání dne podle UTC.
+  describe.each([
+    ['zimní čas', Date.UTC(2026, 11, 9, 22, 50)],
+    ['letní čas', Date.UTC(2026, 6, 9, 21, 50)],
+  ])('přelom dne v Praze, %s', (_name, before) => {
+    // Úložiště maže staré kvízy podle systémových hodin, musí proto jít
+    // stejně jako hodiny API. Falšuje se jen datum, časovače běží dál.
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: before }); });
+    afterEach(() => { vi.useRealTimers(); });
 
-    let r: Json = {};
-    for (let i = 0; i < 40 && !r.done; i++) {
-      r = (await app.inject({
-        method: 'POST', url: '/api/kviz/vic-min/answer', payload: { sessionId: start.sessionId, guess: 'a' }, headers: { cookie },
-      })).json() as Json;
-    }
-    expect(r.done).toBe(true);
-    expect(r.rank).toBeUndefined();
-    const board = (await app.inject({ method: 'GET', url: '/api/leaderboards/vic-min?mode=denni&period=dnes' })).json() as Json;
-    expect(JSON.stringify(board)).not.toContain('pulnoc');
+    /** Založí hodnocený pokus ve 23:50, počká a dohraje ho. */
+    const playAfter = async (waitMs: number) => {
+      const h = await setup();
+      const cookie = await h.login('pulnoc');
+      const start = (await h.start('vic-min', 'denni', cookie)).body;
+      expect(start.ranked).toBe(true);
+      vi.setSystemTime(before + waitMs);
+
+      let r: Json = {};
+      for (let i = 0; i < 40 && !r.done; i++) {
+        r = (await h.answer('vic-min', start.sessionId, 'a', cookie)).body;
+      }
+      expect(r.done).toBe(true);
+      const board = await h.app.inject({ method: 'GET', url: '/api/leaderboards/vic-min?mode=denni' });
+      return { result: r, board: JSON.stringify(board.json()), next: (await h.start('vic-min', 'denni', cookie)).body };
+    };
+
+    it('hodnocený pokus dohraný po půlnoci se do žebříčku nového dne nezapíše', async () => {
+      const { result, board, next } = await playAfter(20 * 60_000);
+      expect(result.rank).toBeUndefined();
+      expect(board).not.toContain('pulnoc');
+      expect(next.ranked).toBe(true); // nový den, nový hodnocený pokus
+    });
+
+    it('pokus dohraný těsně před půlnocí se zapíše', async () => {
+      const { result, board, next } = await playAfter(9 * 60_000);
+      expect(result.rank).toBe(1);
+      expect(board).toContain('pulnoc');
+      expect(next.ranked).toBe(false);
+    });
   });
 
   it('skóre přes runs/start a runs/submit poslat nejde', async () => {
