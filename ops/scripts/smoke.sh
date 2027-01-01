@@ -2,8 +2,8 @@
 # Kouřový test po deployi. Nenulový návratový kód spustí rollback.
 set -euo pipefail
 
-BASE="${BASE_URL:-https://vevit.fun}"
-RT="${RT_URL:-https://rt.vevit.fun}"
+BASE="${BASE_URL:-https://games.vevit.cz}"
+RT="${RT_URL:-https://rt.games.vevit.cz}"
 fail=0
 
 check() {

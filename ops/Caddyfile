@@ -21,14 +21,14 @@
 }
 
 # --- Portál a API -----------------------------------------------------------
-vevit.fun, www.vevit.fun {
+games.vevit.cz {
 	import compression
 	import security_headers
 
 	# Přesná CSP. `wasm-unsafe-eval` jen tam, kde ho hra opravdu potřebuje (D-007, R3).
 	@wasm path /cs/sachy* /en/chess*
-	header @wasm Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss://rt.vevit.fun; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
-	header Content-Security-Policy "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss://rt.vevit.fun; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+	header @wasm Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss://rt.games.vevit.cz; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+	header Content-Security-Policy "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss://rt.games.vevit.cz; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 
 	handle /healthz {
 		respond "ok" 200
@@ -56,7 +56,7 @@ vevit.fun, www.vevit.fun {
 
 # --- Realtime (WebSocket) ---------------------------------------------------
 # Vlastní subdoména, protože WS neprojde přes rewrite hlavního webu (zadání 3.1).
-rt.vevit.fun {
+rt.games.vevit.cz {
 	import security_headers
 
 	handle /healthz {

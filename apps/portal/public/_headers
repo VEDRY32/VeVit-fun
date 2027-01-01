@@ -1,4 +1,4 @@
-# Hlavičky statických souborů na Cloudflare (na Vercelu je řeší vercel.json).
+# Hlavičky statických souborů na Cloudflare.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

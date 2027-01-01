@@ -2,7 +2,7 @@
  * Přihlášení přes vevit.cz (D-002, D-004).
  *
  * Cookie `__Host-vvsession` se mezi doménami nepřenese, proto vevit.cz vydá
- * krátký podepsaný ticket a vevit.fun ho vymění za vlastní session.
+ * krátký podepsaný ticket a games.vevit.cz ho vymění za vlastní session.
  *
  * Tvar ticketu: `base64url(JSON).podpis`, podpis je HMAC-SHA256 se sdíleným
  * tajemstvím `GAMES_SSO_SECRET`. Platí 60 s a jde použít jednou.
