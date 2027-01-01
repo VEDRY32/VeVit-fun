@@ -126,6 +126,9 @@ describe('SSO z vevit.cz', () => {
   it('prázdný nebo nesmyslný ticket vrátí 401, ne 500', async () => {
     expect((await login('')).r.statusCode).toBe(401);
     expect((await login('abc')).r.statusCode).toBe(401);
+    const page = (await login('abc')).r;
+    expect(page.headers['content-type']).toContain('text/html');
+    expect(page.body).toContain('href="/api/auth/sso/start?next=');
     expect((await login('a.b.c.d')).r.statusCode).toBe(401);
   });
 });
