@@ -33,7 +33,7 @@ function periodKey(period: Period, now = new Date()): { period: 'day' | 'week' |
   return { period: 'week', key: `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}` };
 }
 
-export function createPostgresStore(options: { connectionString: string; schema?: string; max?: number }): Store & {
+export function createPostgresStore(options: { connectionString: string; schema?: string; max?: number; pool?: pg.Pool }): Store & {
   close(): Promise<void>;
   pool: pg.Pool;
 } {
@@ -64,7 +64,7 @@ export function createPostgresStore(options: { connectionString: string; schema?
     };
   }
 
-  const pool = new pg.Pool({ connectionString: options.connectionString, max: options.max ?? 10 });
+  const pool = options.pool ?? new pg.Pool({ connectionString: options.connectionString, max: options.max ?? 10 });
 
   /** Transakce s automatickým vrácením při chybě. */
   async function tx<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {

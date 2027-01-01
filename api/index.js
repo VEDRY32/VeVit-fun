@@ -42359,13 +42359,15 @@ function required(name) {
   if (!value) throw new Error(`Chyb\xED povinn\xE1 prom\u011Bnn\xE1 prost\u0159ed\xED ${name}.`);
   return value;
 }
-var isProduction = process.env.NODE_ENV === "production";
+var isWorkers = globalThis.navigator?.userAgent === "Cloudflare-Workers";
+var isProduction = isWorkers || process.env.NODE_ENV === "production";
 var config = {
   port: Number(process.env.PORT ?? 3001),
   isProduction,
   // V produkci musí databáze být: paměťové úložiště by tiše zahazovalo
   // hráče i XP při každém restartu funkce.
-  databaseUrl: isProduction ? required("DATABASE_URL") : process.env.DATABASE_URL ?? "",
+  // Na Workers vede do databáze Hyperdrive, který hlídá `cloudflare.ts`.
+  databaseUrl: isWorkers ? "hyperdrive" : isProduction ? required("DATABASE_URL") : process.env.DATABASE_URL ?? "",
   /** Velikost poolu. Na Vercelu má každá instance funkce vlastní, proto malá. */
   databasePoolMax: Number(process.env.DATABASE_POOL_MAX ?? (process.env.VERCEL ? 2 : 10)),
   schema: process.env.DATABASE_SCHEMA ?? "games",
@@ -42809,7 +42811,7 @@ function createPostgresStore(options) {
       nextXp: row.next_xp == null ? null : Number(row.next_xp)
     };
   }
-  const pool2 = new esm_default.Pool({ connectionString: options.connectionString, max: options.max ?? 10 });
+  const pool2 = options.pool ?? new esm_default.Pool({ connectionString: options.connectionString, max: options.max ?? 10 });
   async function tx(fn) {
     const client = await pool2.connect();
     try {
@@ -47164,7 +47166,7 @@ function buildServer(store = defaultStore(), options = {}) {
   const now = options.now ?? Date.now;
   const app2 = (0, import_fastify.default)({
     // Ticket z přihlášení je v adrese požadavku, do logů nepatří.
-    logger: {
+    logger: options.workers ? false : {
       ...config.isProduction ? {} : { transport: void 0 },
       serializers: {
         req: (request) => ({
@@ -47175,6 +47177,8 @@ function buildServer(store = defaultStore(), options = {}) {
         })
       }
     },
+    // Workers při startu nedovolí časovač, kterým Fastify hlídá pluginy (žádné nemáme).
+    ...options.workers ? { pluginTimeout: 0 } : {},
     // Chrání proti zahlcení tělem požadavku.
     bodyLimit: 1024 * 1024,
     trustProxy: true

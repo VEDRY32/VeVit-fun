@@ -1,0 +1,29 @@
+// Nasazení na Cloudflare Workers. Postup a proměnné: docs/NASAZENI-CLOUDFLARE.md
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Musí se shodovat s názvem Workeru v Cloudflare.
+  "name": "vevit-fun",
+  "main": "apps/api/src/cloudflare.ts",
+  "compatibility_date": "2026-12-30",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "games.vevit.cz", "custom_domain": true }],
+  // Proměnné přidané v dashboardu nasazení nesmaže.
+  "keep_vars": true,
+  "assets": {
+    "directory": "apps/portal/dist",
+    // Cesty jako /cs/had zná jen portál, server na ně vrací index.html.
+    "not_found_handling": "single-page-application",
+    // Bez přesměrování /offline.html → /offline: service worker ho nesmí dostat.
+    "html_handling": "none",
+    "run_worker_first": ["/api/*"]
+  },
+  // Tajemství sem nepatří, nastavují se v dashboardu.
+  "vars": {
+    "DATABASE_SCHEMA": "games",
+    "PORTAL_URL": "https://games.vevit.cz/"
+  },
+  // Databáze. Vytvoř Hyperdrive, doplň jeho ID a blok odkomentuj; bez něj
+  // API vrací 503 a portál jede jen v lokálním režimu.
+  // "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "SEM_ID" }],
+  "observability": { "enabled": true, "traces": { "enabled": true } }
+}
