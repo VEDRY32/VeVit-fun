@@ -43406,20 +43406,26 @@ function nicknameFromSite(raw, uid) {
   const check = validateNickname(raw);
   return check.ok && check.value ? check.value : `Hr\xE1\u010D ${uid.replace(/-/g, "").slice(0, 4)}`;
 }
+var RETURN_PATH = /^\/(?!\/)[A-Za-z0-9/_-]{0,200}(?:\?[A-Za-z0-9%=&.+_-]{0,200})?$/;
+function returnUrl(path) {
+  return RETURN_PATH.test(path) ? `${config.portalUrl.replace(/\/+$/, "")}${path}` : config.portalUrl;
+}
 function registerAuthRoutes(app2, store, now = Date.now) {
   if (config.ssoSecret) {
     const stateCookie = (value, maxAge) => `${config.ssoStateCookie}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
-    app2.get("/api/auth/sso/start", async (_request, reply) => {
+    app2.get("/api/auth/sso/start", async (request, reply) => {
       const state = (0, import_node_crypto2.randomBytes)(18).toString("base64url");
       const target = new URL(config.ssoIssuerUrl);
       target.searchParams.set("state", state);
-      reply.header("set-cookie", stateCookie(state, 600));
+      const next = String(request.query.next ?? "");
+      const back = RETURN_PATH.test(next) ? `.${Buffer.from(next).toString("base64url")}` : "";
+      reply.header("set-cookie", stateCookie(state + back, 600));
       return reply.redirect(target.toString(), 302);
     });
     const firstUse = createTicketLedger();
     app2.get("/api/auth/sso", async (request, reply) => {
       const result = verifyTicket(request.query.ticket ?? "", config.ssoSecret, now());
-      const cookieState = parseCookie(request.headers.cookie, config.ssoStateCookie) ?? "";
+      const [cookieState = "", back = ""] = (parseCookie(request.headers.cookie, config.ssoStateCookie) ?? "").split(".");
       const sameBrowser = result.ok && STATE_PATTERN.test(cookieState) && cookieState.length === result.claims.s.length && (0, import_node_crypto2.timingSafeEqual)(Buffer.from(cookieState), Buffer.from(result.claims.s));
       if (!result.ok || !sameBrowser || !firstUse(result.claims.n, result.claims.exp, now())) {
         request.log.warn({ reason: !result.ok ? result.reason : !sameBrowser ? "prohlizec" : "znovu" }, "SSO ticket odm\xEDtnut");
@@ -43432,7 +43438,7 @@ function registerAuthRoutes(app2, store, now = Date.now) {
       const token = createSessionToken();
       await store.createSession(hashToken(token), id, now() + config.sessionTtlDays * 864e5);
       reply.header("set-cookie", [sessionCookieHeader(token), stateCookie("", 0)]);
-      return reply.redirect(config.portalUrl, 302);
+      return reply.redirect(returnUrl(Buffer.from(back, "base64url").toString()), 302);
     });
   }
   if (config.isProduction) return;

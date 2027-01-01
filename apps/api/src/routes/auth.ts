@@ -21,17 +21,28 @@ function nicknameFromSite(raw: string, uid: string): string {
   return check.ok && check.value ? check.value : `Hráč ${uid.replace(/-/g, '').slice(0, 4)}`;
 }
 
+/** Cesta portálu, na kterou se hráč po přihlášení vrátí. Nic jiného než cesta neprojde. */
+const RETURN_PATH = /^\/(?!\/)[A-Za-z0-9/_-]{0,200}(?:\?[A-Za-z0-9%=&.+_-]{0,200})?$/;
+
+/** Vrací se vždy na `portalUrl`, proměnná je jen cesta: cizí web podstrčit nejde. */
+function returnUrl(path: string): string {
+  return RETURN_PATH.test(path) ? `${config.portalUrl.replace(/\/+$/, '')}${path}` : config.portalUrl;
+}
+
 export function registerAuthRoutes(app: FastifyInstance, store: Store, now: () => number = Date.now): void {
   if (config.ssoSecret) {
     const stateCookie = (value: string, maxAge: number): string =>
       `${config.ssoStateCookie}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 
     // Začátek přihlášení: zapamatuje si prohlížeč a pošle ho do vevit.cz.
-    app.get('/api/auth/sso/start', async (_request, reply) => {
+    // Stránka, ze které hráč přišel, čeká v cookie za tečkou: `<state>.<base64url cesty>`.
+    app.get<{ Querystring: { next?: string } }>('/api/auth/sso/start', async (request, reply) => {
       const state = randomBytes(18).toString('base64url');
       const target = new URL(config.ssoIssuerUrl);
       target.searchParams.set('state', state);
-      reply.header('set-cookie', stateCookie(state, 600));
+      const next = String(request.query.next ?? '');
+      const back = RETURN_PATH.test(next) ? `.${Buffer.from(next).toString('base64url')}` : '';
+      reply.header('set-cookie', stateCookie(state + back, 600));
       return reply.redirect(target.toString(), 302);
     });
 
@@ -42,7 +53,7 @@ export function registerAuthRoutes(app: FastifyInstance, store: Store, now: () =
     // ticket nejde použít ani v jiném procesu.
     app.get<{ Querystring: { ticket?: string } }>('/api/auth/sso', async (request, reply) => {
       const result = verifyTicket(request.query.ticket ?? '', config.ssoSecret, now());
-      const cookieState = parseCookie(request.headers.cookie, config.ssoStateCookie) ?? '';
+      const [cookieState = '', back = ''] = (parseCookie(request.headers.cookie, config.ssoStateCookie) ?? '').split('.');
       // Stav ve ticketu musí odpovídat cookie prohlížeče, který přihlášení zahájil.
       const sameBrowser = result.ok && STATE_PATTERN.test(cookieState)
         && cookieState.length === result.claims.s.length
@@ -58,7 +69,7 @@ export function registerAuthRoutes(app: FastifyInstance, store: Store, now: () =
       const token = createSessionToken();
       await store.createSession(hashToken(token), id, now() + config.sessionTtlDays * 86_400_000);
       reply.header('set-cookie', [sessionCookieHeader(token), stateCookie('', 0)]);
-      return reply.redirect(config.portalUrl, 302);
+      return reply.redirect(returnUrl(Buffer.from(back, 'base64url').toString()), 302);
     });
   }
 

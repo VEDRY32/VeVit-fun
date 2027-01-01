@@ -90,6 +90,26 @@ describe('SSO z vevit.cz', () => {
     expect(String(r.headers['set-cookie'])).toContain(`__Host-vvfstate=${state}`);
   });
 
+  it('po přihlášení se hráč vrátí na stránku, ze které přišel', async () => {
+    const back = async (next: string): Promise<string> => {
+      const app = m.buildServer(m.createMemoryStore(), { now: () => NOW });
+      const start = await app.inject({ method: 'GET', url: `/api/auth/sso/start?next=${encodeURIComponent(next)}` });
+      const state = new URL(String(start.headers.location)).searchParams.get('state')!;
+      const cookie = String(start.headers['set-cookie']).split(';')[0]!;
+      const ticket = m.createTicket(claims({ n: `zpet-${state}`, s: state }), SECRET);
+      const r = await app.inject({ method: 'GET', url: `/api/auth/sso?ticket=${encodeURIComponent(ticket)}`, headers: { cookie } });
+      expect(r.statusCode).toBe(302);
+      return String(r.headers.location);
+    };
+    const home = await back('');
+    const base = home.replace(/\/+$/, '');
+    expect(await back('/cs/sudoku')).toBe(`${base}/cs/sudoku`);
+    expect(await back('/cs/hledat?q=%C5%A1achy')).toBe(`${base}/cs/hledat?q=%C5%A1achy`);
+    for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com', '/@evil.com', '.evil.com']) {
+      expect(await back(bad), bad).toBe(home);
+    }
+  });
+
   it('prošlý ticket a ticket s příliš dlouhou platností neprojdou', async () => {
     expect((await login(m.createTicket(claims({ n: 'c', exp: NOW - 1 }), SECRET))).r.statusCode).toBe(401);
     expect((await login(m.createTicket(claims({ n: 'd', exp: NOW + 3_600_000 }), SECRET))).r.statusCode).toBe(401);
