@@ -1,8 +1,8 @@
 /**
  * API portálu VeVit Games.
  *
- * Běží na Cloudflare Workers (`cloudflare.ts`), jako funkce na Vercelu (`vercel.ts`) nebo na VPS za Caddy. Nic z toho, co sem přijde od klienta, se nebere
- * jako pravda: skóre se ověřuje přehráním, odpovědi slovních her server
+ * Běží na Cloudflare Workers (`cloudflare.ts`) nebo na VPS za Caddy.
+ * Nic z toho, co sem přijde od klienta, se nebere jako pravda: skóre se ověřuje přehráním, odpovědi slovních her server
  * nikdy neposílá a přezdívky procházejí filtrem.
  */
 
@@ -98,7 +98,7 @@ export function buildServer(store: Store = defaultStore(), options: ServerOption
     redis: config.redisUrl ? 'ok' : 'vypnuto',
   });
   app.get('/healthz', health);
-  // Na Vercelu se k funkci dostane jen `/api/*`.
+  // K Workeru se dostane jen `/api/*`.
   app.get('/api/health', health);
 
   app.get('/api/games', async () => ({
@@ -160,9 +160,8 @@ export function buildServer(store: Store = defaultStore(), options: ServerOption
   return app;
 }
 
-// Spuštění jen při přímém běhu, ne při importu v testech ani na Vercelu
-// (tam se aplikace předává funkci `api/index.js`, viz `vercel.ts`).
-if (!process.env.VERCEL && (process.argv[1]?.endsWith('server.ts') || process.argv[1]?.endsWith('server.js'))) {
+// Spuštění jen při přímém běhu, ne při importu v testech ani ve Workeru.
+if (process.argv[1]?.endsWith('server.ts') || process.argv[1]?.endsWith('server.js')) {
   const app = buildServer();
   app.listen({ port: config.port, host: '0.0.0.0' }).catch((error) => {
     app.log.error(error);

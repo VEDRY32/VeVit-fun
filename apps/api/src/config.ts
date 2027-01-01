@@ -21,8 +21,8 @@ export const config = {
   // hráče i XP při každém restartu funkce.
   // Na Workers vede do databáze Hyperdrive, který hlídá `cloudflare.ts`.
   databaseUrl: isWorkers ? 'hyperdrive' : isProduction ? required('DATABASE_URL') : (process.env.DATABASE_URL ?? ''),
-  /** Velikost poolu. Na Vercelu má každá instance funkce vlastní, proto malá. */
-  databasePoolMax: Number(process.env.DATABASE_POOL_MAX ?? (process.env.VERCEL ? 2 : 10)),
+  /** Velikost poolu. */
+  databasePoolMax: Number(process.env.DATABASE_POOL_MAX ?? 10),
   schema: process.env.DATABASE_SCHEMA ?? 'games',
   redisUrl: process.env.REDIS_URL ?? '',
 

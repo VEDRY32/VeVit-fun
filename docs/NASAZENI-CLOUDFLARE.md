@@ -4,7 +4,7 @@ Jeden Worker obslouží portál (statické soubory z `apps/portal/dist`) i API
 (`apps/api/src/cloudflare.ts`, cesty `/api/*`). Nastavení je ve `wrangler.jsonc`.
 Adresa je **https://games.vevit.cz**.
 
-Realtime (multiplayer) a worker (zálohy, přepočty) tu neběží, stejně jako na Vercelu.
+Realtime (multiplayer) a worker (zálohy, přepočty) tu neběží.
 
 ## Nastavení buildu
 
@@ -54,4 +54,4 @@ v lokálním režimu.
 - Tarif Workers Free dává 10 ms CPU na požadavek. Ověřování skóre přehráním
   se do toho nemusí vejít; pak pomůže Workers Paid.
 - Omezovač požadavků je v paměti jedné instance, limit na IP je jen orientační.
-- Migrace databáze se nespouští samy, viz konec [NASAZENI-VERCEL.md](NASAZENI-VERCEL.md).
+- Migrace databáze (`apps/api/migrations`) se nespouští samy, pouští se ručně a postupně.
