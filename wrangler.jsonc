@@ -22,8 +22,7 @@
     "DATABASE_SCHEMA": "games",
     "PORTAL_URL": "https://games.vevit.cz/"
   },
-  // Databáze. Vytvoř Hyperdrive, doplň jeho ID a blok odkomentuj; bez něj
-  // API vrací 503 a portál jede jen v lokálním režimu.
-  // "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "SEM_ID" }],
+  // Databáze přes Hyperdrive; bez něj API vrací 503 a portál jede jen v lokálním režimu.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "c6f6cc9aba9944b6b4f782b7f1bf4251" }],
   "observability": { "enabled": true, "traces": { "enabled": true } }
 }
