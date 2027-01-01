@@ -4,7 +4,7 @@ import { categoryNames } from '@vevit-games/ui';
 import { loginHref, navigate } from '../lib/router.js';
 import { nonEmptyCategories } from '../lib/catalog.js';
 import type { I18n } from '../lib/i18n.js';
-import { fetchXpMe } from '../lib/api.js';
+import { fetchXpMe, type XpMe } from '../lib/api.js';
 
 export function Header({
   i18n, locale, searchQuery,
@@ -17,8 +17,8 @@ export function Header({
   const [query, setQuery] = useState(searchQuery ?? '');
   const [menuOpen, setMenuOpen] = useState(false);
   // `null` = nepřihlášen; dokud se neví, tlačítko se neukazuje (neproblikne přihlášeným).
-  const [signedIn, setSignedIn] = useState<boolean | undefined>(undefined);
-  useEffect(() => { void fetchXpMe().then((me) => setSignedIn(me !== null)); }, []);
+  const [me, setMe] = useState<XpMe | null | undefined>(undefined);
+  useEffect(() => { void fetchXpMe().then(setMe); }, []);
 
   // Adresa je pravda (tlačítko zpět), ale rozepsanou mezeru na konci nemaže.
   useEffect(() => {
@@ -84,9 +84,22 @@ export function Header({
             </ul>
           )}
         </div>
-        <a href={`/${locale}/profil`}>{i18n.t('nav.profile')}</a>
+        {!me && <a href={`/${locale}/profil`}>{i18n.t('nav.profile')}</a>}
         <a href={`/${locale}/nastaveni`}>{i18n.t('nav.settings')}</a>
-        {signedIn === false && (
+        {me && (
+          <a
+            className="hlavicka__ucet"
+            href={`/${locale}/profil`}
+            aria-label={`${i18n.t('nav.profile')}: ${me.nickname}, ${i18n.t('xp.level', { level: me.level })}`}
+          >
+            <span className="hlavicka__avatar" aria-hidden="true">
+              {([...me.nickname][0] ?? '?').toUpperCase()}
+            </span>
+            <span className="hlavicka__jmeno">{me.nickname}</span>
+            <span className="hlavicka__level tabular">{i18n.t('xp.level', { level: me.level })}</span>
+          </a>
+        )}
+        {me === null && (
           <a
             className="hlavicka__prihlasit"
             // Ve vývoji není vevit.cz, přihlášení je na profilu; v produkci rovnou na SSO.

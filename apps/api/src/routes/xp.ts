@@ -130,6 +130,7 @@ export function registerXpRoutes(app: FastifyInstance, store: Store, now: () => 
 
     const summary = await store.xpSummary(user.id, pragueDay(now()));
     return reply.send({
+      nickname: user.nickname,
       ...(summary.web ? webFields(summary.web) : levelFields(summary.totalXp)),
       today: { awarded: summary.todayAwarded },
       dailyModeId: DAILY_MODE_ID,

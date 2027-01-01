@@ -197,6 +197,7 @@ export async function fetchOnlineCounts(): Promise<OnlineCounts> {
 
 /** Stav XP přihlášeného hráče; `null` pro hosta nebo když API neodpoví. */
 export interface XpMe {
+  nickname: string;
   total: number;
   level: number;
   fraction: number;
