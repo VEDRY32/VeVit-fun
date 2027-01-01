@@ -585,6 +585,15 @@
     gap: 12px;
   }
 
+  /* Na telefonu stačí avatar se jménem, level je na profilu. */
+  .hlavicka__level {
+    display: none;
+  }
+
+  .hlavicka__jmeno {
+    max-width: 9ch;
+  }
+
   .hero__plocha {
     grid-template-columns: minmax(0, 1fr);
   }

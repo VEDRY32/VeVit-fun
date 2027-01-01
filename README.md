@@ -1,6 +1,6 @@
 # VeVit Games
 
-Herní portál **vevit.fun** — 64 her: klasiky inspirované prohlížečovkami,
+Herní portál **games.vevit.cz** — 64 her: klasiky inspirované prohlížečovkami,
 karty a deskovky, 3D hry i originální nápady VeVit. Vlastní engine, vlastní
 grafika, vlastní hudba, žádné cizí assety.
 

@@ -16,7 +16,7 @@ let m: Mods;
 
 beforeAll(async () => {
   process.env.GAMES_SSO_SECRET = SECRET;
-  process.env.PORTAL_URL = 'https://www.vevit.fun/';
+  process.env.PORTAL_URL = 'https://games.vevit.cz/';
   m = {
     ...(await import('../server.js')),
     ...(await import('../db/store.js')),
@@ -43,11 +43,13 @@ describe('SSO z vevit.cz', () => {
   it('platný ticket založí session a přesměruje na portál', async () => {
     const { r, app } = await login(m.createTicket(claims(), SECRET));
     expect(r.statusCode).toBe(302);
-    expect(r.headers.location).toBe('https://www.vevit.fun/');
+    expect(r.headers.location).toBe('https://games.vevit.cz/');
     const cookie = String(r.headers['set-cookie']).split(';')[0]!;
     const me = await app.inject({ method: 'GET', url: '/api/xp/me', headers: { cookie } });
     expect(me.json().guest).toBeUndefined();
     expect(me.json().total).toBe(0);
+    // Hlavička portálu z toho ukazuje, kdo je přihlášený.
+    expect(me.json().nickname).toBe('Eva');
   });
 
   it('ticket jde použít jen jednou', async () => {

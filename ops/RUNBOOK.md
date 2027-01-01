@@ -6,9 +6,9 @@ Provozní příručka pro VPS. Vše, co člověk potřebuje ve 3 ráno.
 
 ```
 Internet ──► Caddy (443, TLS, HTTP/3)
-              ├─ vevit.fun         → statický build portálu (volume web_dist)
-              ├─ vevit.fun/api/*   → api:3001 (Fastify)
-              └─ rt.vevit.fun/ws   → realtime:3002 (ws)
+              ├─ games.vevit.cz         → statický build portálu (volume web_dist)
+              ├─ games.vevit.cz/api/*   → api:3001 (Fastify)
+              └─ rt.games.vevit.cz/ws   → realtime:3002 (ws)
 Interní síť (bez přístupu ven): api, realtime, worker, redis
 ```
 
@@ -85,9 +85,9 @@ aby rollback aplikace nevyžadoval rollback schématu.
 
 | Endpoint | Očekáváno |
 |---|---|
-| `https://vevit.fun/healthz` | `ok` (Caddy) |
-| `https://vevit.fun/api/healthz` | `{"status":"ok","db":"ok","redis":"ok"}` |
-| `https://rt.vevit.fun/healthz` | `{"status":"ok","rooms":N,"players":N}` |
+| `https://games.vevit.cz/healthz` | `ok` (Caddy) |
+| `https://games.vevit.cz/api/healthz` | `{"status":"ok","db":"ok","redis":"ok"}` |
+| `https://rt.games.vevit.cz/healthz` | `{"status":"ok","rooms":N,"players":N}` |
 
 Externí kontrola: Uptime Kuma (vlastní hosting) nebo healthchecks.io pro cron
 workeru. Alert při 2 selháních po sobě.

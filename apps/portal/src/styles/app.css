@@ -98,6 +98,45 @@
   filter: brightness(1.1);
 }
 
+.hlavicka__ucet {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-sm);
+  padding: 3px var(--s-md) 3px 3px;
+  border: 1px solid var(--linka);
+  border-radius: var(--r-full);
+  background: var(--pult);
+  white-space: nowrap;
+  transition: border-color var(--prechod);
+}
+
+.hlavicka__ucet:hover {
+  border-color: var(--zelena);
+}
+
+.hlavicka__avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--zelena);
+  color: var(--noc);
+  font-weight: 700;
+}
+
+.hlavicka__jmeno {
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.hlavicka__level {
+  color: var(--text-tlumeny);
+}
+
 .hlavicka__kategorie {
   position: relative;
 }

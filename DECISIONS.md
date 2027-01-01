@@ -21,6 +21,9 @@ adaptér v `apps/api/src/auth/`. Nic v kódu nepředpokládá konkrétní monore
 
 ## D-002 — Doména vevit.fun, ne vevit.cz/cs/games
 
+**Nahrazeno (1/2027).** Doména vevit.fun zanikla, portál běží na `games.vevit.cz`
+(docs/NASAZENI-CLOUDFLARE.md). Přihlášení podepsaným ticketem zůstává stejné.
+
 **Kontext.** Zadání mluví o `vevit.cz/cs/games` a Vercel rewrite. Uživatel zadal
 doménu **www.vevit.fun**.
 
@@ -376,7 +379,7 @@ Nečinnost: 20 minut bez aktivity hráče = prohra bez skóre a bez XP.
 
 ## D-022 — API na Vercelu jako funkce
 
-**Stav:** přijato
+**Stav:** nahrazeno (1/2027), portál i API běží na Cloudflare Workers, viz docs/NASAZENI-CLOUDFLARE.md
 
 Produkční hosting je Vercel + Supabase (sdílená databáze s vevit.cz, schéma
 `games`), ne VPS z `ops/`. API proto běží jako jediná Vercel funkce
