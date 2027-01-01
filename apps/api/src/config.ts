@@ -6,7 +6,12 @@ function required(name: string): string {
   return value;
 }
 
-const isProduction = process.env.NODE_ENV === 'production';
+/** Cloudflare Workers. */
+const isWorkers = globalThis.navigator?.userAgent === 'Cloudflare-Workers';
+
+// Na Workers vždy produkce: `NODE_ENV` tam wrangler přepisuje už při buildu
+// a vývojový režim by na webu otevřel přihlášení bez hesla.
+const isProduction = isWorkers || process.env.NODE_ENV === 'production';
 
 export const config = {
   port: Number(process.env.PORT ?? 3001),
@@ -14,9 +19,10 @@ export const config = {
 
   // V produkci musí databáze být: paměťové úložiště by tiše zahazovalo
   // hráče i XP při každém restartu funkce.
-  databaseUrl: isProduction ? required('DATABASE_URL') : (process.env.DATABASE_URL ?? ''),
-  /** Velikost poolu. Na Vercelu má každá instance funkce vlastní, proto malá. */
-  databasePoolMax: Number(process.env.DATABASE_POOL_MAX ?? (process.env.VERCEL ? 2 : 10)),
+  // Na Workers vede do databáze Hyperdrive, který hlídá `cloudflare.ts`.
+  databaseUrl: isWorkers ? 'hyperdrive' : isProduction ? required('DATABASE_URL') : (process.env.DATABASE_URL ?? ''),
+  /** Velikost poolu. */
+  databasePoolMax: Number(process.env.DATABASE_POOL_MAX ?? 10),
   schema: process.env.DATABASE_SCHEMA ?? 'games',
   redisUrl: process.env.REDIS_URL ?? '',
 

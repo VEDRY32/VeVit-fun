@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Locale } from '@vevit-games/engine';
 import { categoryNames } from '@vevit-games/ui';
-import { navigate } from '../lib/router.js';
+import { loginHref, navigate } from '../lib/router.js';
 import { nonEmptyCategories } from '../lib/catalog.js';
 import type { I18n } from '../lib/i18n.js';
 import { fetchXpMe } from '../lib/api.js';
@@ -90,7 +90,7 @@ export function Header({
           <a
             className="hlavicka__prihlasit"
             // Ve vývoji není vevit.cz, přihlášení je na profilu; v produkci rovnou na SSO.
-            href={import.meta.env.DEV ? `/${locale}/profil` : '/api/auth/sso/start'}
+            href={import.meta.env.DEV ? `/${locale}/profil` : loginHref()}
           >
             {i18n.t('nav.login')}
           </a>

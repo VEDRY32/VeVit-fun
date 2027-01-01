@@ -40,12 +40,12 @@ describe('bodování podle poměru', () => {
 describe('sdílení a text', () => {
   it('skládá řádek s číslem dne a odkazem', () => {
     expect(shareText({ title: 'Víc nebo míň', day: 12, result: '14 v řadě', slug: 'vic-min' }))
-      .toBe('Víc nebo míň #12 · 14 v řadě\nvevit.fun/cs/vic-min');
+      .toBe('Víc nebo míň #12 · 14 v řadě\ngames.vevit.cz/cs/vic-min');
   });
 
   it('volný režim nemá číslo dne', () => {
     expect(shareText({ title: 'Spojky', day: null, result: 'vyřešeno', squares: '🟩', slug: 'spojky' }))
-      .toBe('Spojky · vyřešeno\n🟩\nvevit.fun/cs/spojky');
+      .toBe('Spojky · vyřešeno\n🟩\ngames.vevit.cz/cs/spojky');
   });
 
   it('srovnává text bez diakritiky a interpunkce', () => {

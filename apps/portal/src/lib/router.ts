@@ -69,6 +69,10 @@ export const hrefFor = (route: Route): string => {
   }
 };
 
+/** Přihlášení VeVit účtem; hráč se pak vrátí na stránku, kde právě je. */
+export const loginHref = (): string =>
+  `/api/auth/sso/start?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+
 /** `replace` nepřidá krok do historie — hodí se pro hledání při psaní. */
 export function navigate(href: string, { replace = false } = {}): void {
   const url = HASH_ROUTES ? `#${href}` : href;

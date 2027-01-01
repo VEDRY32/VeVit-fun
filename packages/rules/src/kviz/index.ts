@@ -48,7 +48,7 @@ export function ratioSquare(guess: number, answer: number): Square {
 }
 
 /** Adresa hry ve sdíleném textu. */
-export const SHARE_HOST = 'vevit.fun';
+export const SHARE_HOST = 'games.vevit.cz';
 
 /**
  * Sdílený řádek: `Název #12 · výsledek` + čtverečky + odkaz. Nikdy

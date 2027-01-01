@@ -11,6 +11,8 @@
     "dev": "pnpm --filter @vevit-games/portal dev",
     "dev:api": "pnpm --filter @vevit-games/api dev",
     "build": "pnpm check && pnpm typecheck && pnpm --filter @vevit-games/portal build",
+    "build:cloudflare": "pnpm --filter @vevit-games/portal build",
+    "deploy:cloudflare": "pnpm build:cloudflare && wrangler deploy",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p packages/engine --noEmit && tsc -p packages/rules --noEmit && tsc -p packages/ui --noEmit && tsc -p apps/portal --noEmit && tsc -p apps/portal/tsconfig.sw.json --noEmit && tsc -p apps/api --noEmit && tsc -p apps/worker --noEmit",
@@ -18,15 +20,14 @@
     "format": "prettier --write .",
     "fonts": "node scripts/fetch-fonts.mjs",
     "smoke": "node scripts/smoke-ui.mjs",
-    "check": "node scripts/check-ip.mjs && node scripts/check-determinism.mjs && node scripts/build-api-function.mjs --check",
-    "build:api": "node scripts/build-api-function.mjs"
+    "check": "node scripts/check-ip.mjs && node scripts/check-determinism.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
-    "esbuild": "^0.28.2",
     "happy-dom": "^20.14.5",
     "playwright": "^1.63.0",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "wrangler": "^4.177.0"
   }
 }

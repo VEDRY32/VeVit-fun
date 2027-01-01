@@ -1,8 +1,8 @@
 /**
  * API portálu VeVit Games.
  *
- * Běží jako funkce na Vercelu (`vercel.ts`) nebo na VPS za Caddy. Nic z toho, co sem přijde od klienta, se nebere
- * jako pravda: skóre se ověřuje přehráním, odpovědi slovních her server
+ * Běží na Cloudflare Workers (`cloudflare.ts`) nebo na VPS za Caddy.
+ * Nic z toho, co sem přijde od klienta, se nebere jako pravda: skóre se ověřuje přehráním, odpovědi slovních her server
  * nikdy neposílá a přezdívky procházejí filtrem.
  */
 
@@ -47,13 +47,15 @@ function defaultStore(): Store {
 export interface ServerOptions {
   /** Hodiny serveru; testy je podstrčí, aby šly zkoušet změny dne. */
   now?: () => number;
+  /** Běh na Cloudflare Workers: bez pino, které tam neběží (logy doplní `cloudflare.ts`). */
+  workers?: boolean;
 }
 
 export function buildServer(store: Store = defaultStore(), options: ServerOptions = {}) {
   const now = options.now ?? Date.now;
   const app = Fastify({
     // Ticket z přihlášení je v adrese požadavku, do logů nepatří.
-    logger: {
+    logger: options.workers ? false : {
       ...(config.isProduction ? {} : { transport: undefined }),
       serializers: {
         req: (request) => ({
@@ -64,6 +66,8 @@ export function buildServer(store: Store = defaultStore(), options: ServerOption
         }),
       },
     },
+    // Workers při startu nedovolí časovač, kterým Fastify hlídá pluginy (žádné nemáme).
+    ...(options.workers ? { pluginTimeout: 0 } : {}),
     // Chrání proti zahlcení tělem požadavku.
     bodyLimit: 1024 * 1024,
     trustProxy: true,
@@ -94,7 +98,7 @@ export function buildServer(store: Store = defaultStore(), options: ServerOption
     redis: config.redisUrl ? 'ok' : 'vypnuto',
   });
   app.get('/healthz', health);
-  // Na Vercelu se k funkci dostane jen `/api/*`.
+  // K Workeru se dostane jen `/api/*`.
   app.get('/api/health', health);
 
   app.get('/api/games', async () => ({
@@ -156,9 +160,8 @@ export function buildServer(store: Store = defaultStore(), options: ServerOption
   return app;
 }
 
-// Spuštění jen při přímém běhu, ne při importu v testech ani na Vercelu
-// (tam se aplikace předává funkci `api/index.js`, viz `vercel.ts`).
-if (!process.env.VERCEL && (process.argv[1]?.endsWith('server.ts') || process.argv[1]?.endsWith('server.js'))) {
+// Spuštění jen při přímém běhu, ne při importu v testech ani ve Workeru.
+if (process.argv[1]?.endsWith('server.ts') || process.argv[1]?.endsWith('server.js')) {
   const app = buildServer();
   app.listen({ port: config.port, host: '0.0.0.0' }).catch((error) => {
     app.log.error(error);

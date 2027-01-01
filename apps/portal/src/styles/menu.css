@@ -625,6 +625,11 @@
     min-height: 44px;
   }
 
+  /* Vedle názvu hry zbývá místo jen na tlačítko. */
+  .hero__vyzva {
+    display: none;
+  }
+
   .vyzvy__popis {
     display: none;
   }

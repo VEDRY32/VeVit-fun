@@ -6,6 +6,7 @@ import { loadFavorites, loadRecent } from '../lib/settings.js';
 import { bySlug } from '../lib/catalog.js';
 import type { I18n } from '../lib/i18n.js';
 import { devLogin, fetchXpMe, type XpMe } from '../lib/api.js';
+import { loginHref } from '../lib/router.js';
 
 /**
  * Profil hráče.
@@ -28,7 +29,7 @@ function XpCard({ i18n }: { i18n: I18n }): JSX.Element {
       <section className="xp-karta">
         <p className="xp-karta__dnes">{i18n.t('xp.guest')}</p>
         {!import.meta.env.DEV && (
-          <a className="tlacitko" href={'/api/auth/sso/start'}>
+          <a className="tlacitko" href={loginHref()}>
             {i18n.t('xp.login')}
           </a>
         )}
