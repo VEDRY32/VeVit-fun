@@ -524,3 +524,15 @@ z nich nevrací, dřívější výsledky zůstávají v databázi. XP se neměn�
   a mají 32 taktů. Pravidla, `rulesVersion` ani žebříček se proto nemění.
 - Hra při každé době porovná polohu hudby s dobou a při rozdílu nad 60 ms ji srovná.
   Když se nahrávka nestáhne, zahraje původní skládaná skladba.
+
+## D-032 — Měření 3D her (2027-01-02)
+
+**Stav:** přijato
+
+- Přehled výkonu (`apps/portal/src/dev/prehled.ts`) se načte jen ve vývoji a v sestavení
+  `--mode mereni`. Ostrý balík ho neobsahuje a zůstal bajt po bajtu stejný.
+- Přehled obaluje WebGL2 zvenku, takže se kvůli měření nemění renderer ani hry.
+- `scripts/mereni-3d.mjs` měří s pevným seedem. Snímky mají vlastní hodiny a stejný kód
+  dá stejný obrázek, takže jdou porovnávat před změnou a po ní.
+- Výchozí hodnoty a návrh technik jsou v `docs/GRAFIKA-3D-MERENI.md`. Návrh platí až po
+  schválení zadavatelem.

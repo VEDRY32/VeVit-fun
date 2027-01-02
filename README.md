@@ -40,6 +40,7 @@ pnpm typecheck
 - [docs/NASAZENI-CLOUDFLARE.md](docs/NASAZENI-CLOUDFLARE.md) — portál i API na Cloudflare Workers
 - [docs/ZPRAVA-OPRAVY.md](docs/ZPRAVA-OPRAVY.md) — velká vlna oprav: příčiny a co se z nich opravilo
 - [docs/ZPRAVA-NOVE-HRY.md](docs/ZPRAVA-NOVE-HRY.md) — jedenáct her ve stylu flashové éry
+- [docs/GRAFIKA-3D.md](docs/GRAFIKA-3D.md) — zadání grafiky 3D her, měření je v [GRAFIKA-3D-MERENI.md](docs/GRAFIKA-3D-MERENI.md)
 - [docs/PLAN-HER.md](docs/PLAN-HER.md) — plán vylepšení her a 36 nových her včetně 3D
 
 ## Pravidla, která se neporušují
