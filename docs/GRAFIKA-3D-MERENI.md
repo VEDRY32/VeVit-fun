@@ -74,7 +74,7 @@ Samotné plátno zabere podle odhadu dalších 18 až 21 MB při DPR 1 a 70 až 
 ## Tabulka hra × technika
 
 **A** = udělat, **Z** = vyzkoušet a nechat, jen když je rozdíl vidět nebo naměřený,
-**–** = vynechat. Přínos a cena jsou odhad z měření a z kódu, ne naměřený výsledek.
+**O** = odloženo, **–** = vynechat. Přínos a cena jsou odhad z měření a z kódu, ne naměřený výsledek.
 
 | technika | Podz. | Toč. | Tři p. | Nákl. | Mini. | Vlaš. | Okruh | Kul. |
 |---|---|---|---|---|---|---|---|---|
@@ -82,9 +82,9 @@ Samotné plátno zabere podle odhadu dalších 18 až 21 MB při DPR 1 a 70 až 
 | Viditelnost po buňkách | A | – | – | – | – | – | – | – |
 | Slučování a řazení | A | A | A | A | A | A | A | A |
 | LOD | – | – | – | – | – | A | – | – |
-| Impostory | – | – | – | – | – | – | – | – |
+| Impostory | – | – | – | – | – | O | O | – |
 | Pooling | A | A | A | A | A | A | A | A |
-| Kvantizace geometrie | – | – | – | – | – | – | – | – |
+| Kvantizace geometrie | O | O | O | O | O | O | O | O |
 | Trim sheets | – | – | – | – | – | – | – | – |
 | Oddělený 3D chunk | A | A | A | A | A | A | A | A |
 | Sdílený šum | A | – | – | A | A | A | A | – |
@@ -128,10 +128,17 @@ Samotné plátno zabere podle odhadu dalších 18 až 21 MB při DPR 1 a 70 až 
 | Ladění barev a HDR | největší změna celkového dojmu | velká | v Točence a Třech pohledech by posunulo barvy, které jsou součástí hry |
 | Zvuk | motor, valení, vítr a směr | střední | Točenka a Tři pohledy nemají co ozvučit |
 
+### Schváleno 2. 1. 2027
+
+Tabulka platí. Trim sheets a SSAO se vynechají. Impostory a kvantizace jsou odložené,
+ne zamítnuté: chystají se větší 3D hry s rozsáhlým světem a tam se změří znovu.
+
 ## Čísla ze zadání, která nevycházejí
 
 - **64 MB textur a cílů s HDR a 4× MSAA.** Minigolf by při DPR 1,5 potřeboval asi 77 MB
   a při DPR 2 asi 138 MB. S FXAA místo MSAA je to asi 22 a 39 MB plus stínová mapa.
-  Návrh: po zapnutí HDR používat FXAA.
-- **8,3 ms na počítači** zadání vztahuje na počítač s grafikou. Návrh: pro integrovanou
-  grafiku, jako je HD 630, platí 16,6 ms jako pro telefon.
+  Schváleno: po zapnutí HDR se použije FXAA,
+  hry bez HDR zůstanou na dnešním vyhlazení. Ve fázi 3 se ukáže detail tenkých hran před a po.
+- **8,3 ms na počítači** zadání vztahuje na počítač s grafikou. Schváleno: pro integrovanou
+  grafiku, jako je HD 630, stačí 16,6 ms. Žádná hra se na ní ale nesmí proti výchozímu
+  měření zpomalit.
