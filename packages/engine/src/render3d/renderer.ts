@@ -246,26 +246,28 @@ void main() {
       vec3 to = uPointPos[i].xyz - vWorld;
       float d = length(to);
       float fall = max(0.0, 1.0 - d / uPointPos[i].w);
+      if (fall == 0.0) continue; // mimo dosah by se přičetla nula
       vec3 l = to / max(d, 0.001);
       lit += base * uPointColor[i] * fall * fall * (0.2 + 0.8 * max(dot(n, l), 0.0));
       if (uMaterial.x > 0.0) lit += uPointColor[i] * uMaterial.x * fall * pow(max(dot(n, normalize(l + normalize(uEye - vWorld))), 0.0), uMaterial.y);
     }
     if (uMaterial.x + uMaterial.z + uMaterial.w > 0.0) {
       vec3 v = normalize(uEye - vWorld);
-      vec3 r = reflect(-v, n);
-      float edge = pow(1.0 - max(dot(n, v), 0.0), 5.0);
-      vec3 around = sky(r);
-      float amount = uMaterial.z > 0.0 ? uMaterial.z + (1.0 - uMaterial.z) * edge * 0.6 : 0.0;
-      if (uMaterial.w > 0.0 && n.y > 0.9) {
-        vec2 uv = gl_FragCoord.xy / uScreen;
-        // Čtyři vzorky kolem: leštěný kámen, ne dokonalé zrcadlo.
-        vec2 o = vec2(1.5) / uScreen;
-        vec4 m = 0.25 * (texture(uMirror, uv + o) + texture(uMirror, uv - o)
-          + texture(uMirror, uv + vec2(o.x, -o.y)) + texture(uMirror, uv + vec2(-o.x, o.y)));
-        around = mix(around, m.rgb / max(m.a, 0.001), m.a);
-        amount = max(amount, mix(amount, uMaterial.w + (1.0 - uMaterial.w) * edge, m.a));
+      if (uMaterial.z + uMaterial.w > 0.0) {
+        float edge = pow(1.0 - max(dot(n, v), 0.0), 5.0);
+        vec3 around = sky(reflect(-v, n));
+        float amount = uMaterial.z > 0.0 ? uMaterial.z + (1.0 - uMaterial.z) * edge * 0.6 : 0.0;
+        if (uMaterial.w > 0.0 && n.y > 0.9) {
+          vec2 uv = gl_FragCoord.xy / uScreen;
+          // Čtyři vzorky kolem: leštěný kámen, ne dokonalé zrcadlo.
+          vec2 o = vec2(1.5) / uScreen;
+          vec4 m = 0.25 * (texture(uMirror, uv + o) + texture(uMirror, uv - o)
+            + texture(uMirror, uv + vec2(o.x, -o.y)) + texture(uMirror, uv + vec2(-o.x, o.y)));
+          around = mix(around, m.rgb / max(m.a, 0.001), m.a);
+          amount = max(amount, mix(amount, uMaterial.w + (1.0 - uMaterial.w) * edge, m.a));
+        }
+        lit = mix(lit, around, clamp(amount, 0.0, 1.0));
       }
-      lit = mix(lit, around, clamp(amount, 0.0, 1.0));
       vec3 h = normalize(v - uLightDir);
       lit += vec3(uMaterial.x * pow(max(dot(n, h), 0.0), uMaterial.y) * shadow * step(0.0001, diff));
     }
