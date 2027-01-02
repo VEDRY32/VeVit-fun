@@ -48,6 +48,6 @@ pnpm typecheck
 1. **Duševní vlastnictví.** Žádné chráněné názvy, postavy ani assety originálů.
    Kontroluje `scripts/check-ip.mjs` v CI.
 2. **Determinismus.** V herní logice žádné `Math.random` ani `Date.now` —
-   jen `ctx.rng` a herní čas. Vynuceno ESLintem.
+   jen `ctx.rng` a herní čas. Kontroluje `scripts/check-determinism.mjs` (D-014).
 3. **Server nevěří klientovi.** Skóre se ověřuje přehráním replaye, odpovědi
    slovních her klient nikdy nedostane.
