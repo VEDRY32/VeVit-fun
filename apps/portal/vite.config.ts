@@ -47,6 +47,8 @@ export default defineConfig({
           // Manifesty a engine potřebuje portál hned. Kdyby ležely v chunku
           // některé hry, stáhly by se na startu všechny hry s nimi.
           if (id.endsWith('/src/manifest.ts')) return 'katalog';
+          // 3D vrstvu potřebuje jen osm her, stáhne se až s první z nich.
+          if (/\/packages\/engine\/src\/(render3d\/|shell3d\.ts)/.test(id)) return 'engine3d';
           if (id.includes('/packages/engine/')) return 'engine';
           if (id.includes('/titles/')) {
             const match = /\/titles\/([^/]+)\//.exec(id);
