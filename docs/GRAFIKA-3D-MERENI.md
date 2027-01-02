@@ -57,7 +57,7 @@ Samotné plátno zabere podle odhadu dalších 18 až 21 MB při DPR 1 a 70 až 
    3,9×. Tři pohledy mají tisíc trojúhelníků a stojí skoro tolik co Minigolf se 114 tisíci.
    Nejvíc proto pomůže levnější shader, strop DPR a kreslení odpředu dozadu.
 2. **Nad limitem 100 draw calls jsou dvě hry:** Podzemí (137) a Okruh (114).
-   V Okruhu je 46 volání na snímek v každém průchodu jen šachovnice a brána.
+   V Okruhu je jen šachovnice a startovní brána 72 volání (46 v obrazu, 26 ve stínu).
 3. **Ořez pomůže hlavně Okruhu**, kde je v záběru osmina trojúhelníků, pak Minigolfu
    a stínům ve Vlaštovce. Ostatním hrám skoro nic.
 4. **DPR 2 je na této grafice nad 8,3 ms** u šesti her z osmi. Nové efekty se tam
