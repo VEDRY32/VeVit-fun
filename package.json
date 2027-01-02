@@ -20,6 +20,8 @@
     "format": "prettier --write .",
     "fonts": "node scripts/fetch-fonts.mjs",
     "smoke": "node scripts/smoke-ui.mjs",
+    "mereni:build": "pnpm --filter @vevit-games/portal exec vite build --mode mereni --outDir dist-nahled",
+    "mereni": "node scripts/mereni-3d.mjs",
     "check": "node scripts/check-ip.mjs && node scripts/check-determinism.mjs"
   },
   "devDependencies": {
