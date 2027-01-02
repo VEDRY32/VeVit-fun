@@ -1,16 +1,16 @@
 /** 3D scéna Okruhu: motokáry s natáčivými koly, stopy smyku, prach, tribuny a kopce kolem trati. */
 
 import {
-  box, cylinder, cone, sphere, disc, merge, triangles, compose, multiply, mat4, rgb, shade, between, herniPaleta,
-  type Camera3D, type Mat4, type Mesh, type Renderer3D, type Vec3,
+  box, cylinder, cone, sphere, disc, merge, triangles, compose, place, multiply, mat4, rgb, shade, between, herniPaleta, InstanceList,
+  type Camera3D, type DrawOptions, type Mat4, type Mesh, type Renderer3D, type Vec3,
 } from '@vevit-games/engine';
 import { createRng } from '@vevit-games/engine/core';
 import { DRIFT_TICKS, type Car, type Track } from '@vevit-games/rules/okruh';
 
 export const CAR_COLORS = [herniPaleta.cervena, herniPaleta.modra, herniPaleta.zluta, herniPaleta.fialova];
 
-interface Batch { mesh: Mesh; models: Float32Array; color?: string | Vec3; gloss?: number; pattern?: 'trava' | 'asfalt' | 'cihly' | 'sum' | 'drevo' | 'kov'; castShadow?: boolean; emissive?: boolean }
-export interface Scene { road: Mesh; ground: Mesh; wheel: Mesh; puff: Mesh; flat: Mesh; flame: Mesh; karts: Mesh[]; batches: Batch[]; start: { x: number; z: number; h: number }; width: number }
+interface Batch { mesh: Mesh; models: Float32Array; color?: string | Vec3; gloss?: number; pattern?: 'trava' | 'asfalt' | 'cihly' | 'sum' | 'drevo' | 'kov'; castShadow?: boolean; emissive?: boolean; after?: boolean }
+export interface Scene { road: Mesh; ground: Mesh; wheel: Mesh; puff: Mesh; flat: Mesh; flame: Mesh; karts: Mesh[]; batches: Batch[] }
 
 function kart(color: string): ReturnType<typeof merge> {
   const c = rgb(color), light = rgb(shade(color, 0.35)), dark = rgb('#161A22'), steel = rgb('#9AA3B2'), skin = rgb('#F3C79B'), suit = rgb(shade(color, -0.35)), white = rgb('#F8FAFC');
@@ -96,19 +96,28 @@ export function buildScene(r: Renderer3D, track: Track, seed: string): Scene {
   for (let k = 0; k < 16; k++) { const a = rng.range(0, Math.PI * 2), d = rng.range(90, 190), y = rng.range(48, 72), s = rng.range(7, 13); for (const [dx, dy, q] of [[0, 0, 1], [0.8, -0.12, 0.7], [-0.8, -0.14, 0.66], [0.2, 0.3, 0.6]] as const) clouds.push(...compose(local, [Math.cos(a) * d + dx * s, y + dy * s, Math.sin(a) * d], [0, 0, 0], [s * q * 1.5, s * q * 0.6, s * q])); }
   const ball = r.createMesh(sphere(0.5, 2));
   const F = (a: number[]): Float32Array => new Float32Array(a);
-  const p0 = track.pts[0]!;
+  const p0 = track.pts[0]!, h0 = headingAt(0);
+  // Šachovnice a startovní brána.
+  const at = (along: number, out: number, y: number): Vec3 => [p0[0] + Math.cos(h0) * along - Math.sin(h0) * out, y, p0[1] + Math.sin(h0) * along + Math.cos(h0) * out];
+  const checks: [number[], number[]] = [[], []], pillars: number[] = [], gate: [number[], number[]] = [[], []];
+  for (let row = 0; row < 2; row++) for (let k = 0; k < 10; k++) checks[((row + k) % 2) as 0 | 1].push(...compose(local, at(row * 0.7, (k - 4.5) * (track.width / 10), 0.03), [0, -h0, 0], [0.7, 0.012, track.width / 10]));
+  for (const side of [-1, 1]) pillars.push(...compose(local, at(0, side * (hw + 1.1), 2.6), [0, -h0, 0], [0.4, 5.2, 0.4]));
+  for (let k = 0; k < 12; k++) for (let row = 0; row < 2; row++) gate[((row + k) % 2) as 0 | 1].push(...compose(local, at(0, (k - 5.5) * ((track.width + 2.6) / 12), 4.5 + row * 0.55), [0, -h0, 0], [0.3, 0.55, (track.width + 2.6) / 12]));
   return {
     road: r.createMesh(triangles(strip(-hw, hw, 0.02))), ground: cube, wheel: r.createMesh(wheel()), puff: r.createMesh(sphere(0.5, 1)), flat: r.createMesh(disc(0.5, 12)), flame: r.createMesh(cone(0.14, 0.7, 7)),
     karts: CAR_COLORS.map((c) => r.createMesh(kart(c))),
-    start: { x: p0[0], z: p0[1], h: headingAt(0) }, width: track.width,
+    
+    // Obrubníky se v zatáčce překrývají v jedné rovině, proto bílé hned po červených.
     batches: [
-      { mesh: cube, models: F(red), color: '#DC2626', gloss: 0.15 }, { mesh: cube, models: F(white), color: '#F4F4F5', gloss: 0.15 }, { mesh: cube, models: F(dash), color: '#E8E6DC', castShadow: false },
+      { mesh: cube, models: F(red), color: '#DC2626', gloss: 0.15 }, { mesh: cube, models: F(white), color: '#F4F4F5', gloss: 0.15, after: true }, { mesh: cube, models: F(dash), color: '#E8E6DC', castShadow: false },
       { mesh: r.createMesh(cylinder(0.2, 0.95, 7, 0.14)), models: F(trunk), color: '#6B4526', pattern: 'drevo' },
       { mesh: r.createMesh(cone(1, 1.35, 9)), models: F(pine), color: '#2C6B3C', pattern: 'sum' }, { mesh: ball, models: F(leaf), color: '#5C9A34', pattern: 'sum' },
       { mesh: ball, models: F(hills), color: '#6FA257', castShadow: false }, { mesh: r.createMesh(cone(0.5, 1, 7)), models: F(peaks), color: '#7E93B5', castShadow: false }, { mesh: r.createMesh(cone(0.52, 1, 7)), models: F(snow), color: '#F1F6FF', castShadow: false },
       { mesh: cube, models: F(stand), color: '#A9AFBA' }, { mesh: cube, models: F(roof), color: '#C93A48', gloss: 0.2 }, { mesh: cube, models: F(people[0]!), color: '#F2B632' }, { mesh: cube, models: F(people[1]!), color: '#3B82F6' }, { mesh: cube, models: F(people[2]!), color: '#F1F5F9' },
       { mesh: r.createMesh(cylinder(0.48, 0.34, 10)), models: F(tyres), color: '#22252C' },
       { mesh: ball, models: F(clouds), color: '#F6FAFD', emissive: true, castShadow: false },
+      { mesh: cube, models: F(checks[0]), color: '#15171C', castShadow: false }, { mesh: cube, models: F(checks[1]), color: '#F8FAFC', castShadow: false },
+      { mesh: cube, models: F(pillars), color: '#D7DCE5', gloss: 0.4 }, { mesh: cube, models: F(gate[0]), color: '#1B1E26' }, { mesh: cube, models: F(gate[1]), color: '#F8FAFC' },
     ].filter((b) => b.models.length > 0) as Batch[],
   };
 }
@@ -140,48 +149,52 @@ export function stepTrails(t: Trails, steer: readonly number[], tick: number): v
   t.puffs = t.puffs.filter((p) => p.age < p.life).slice(-70);
 }
 
-export function posesAt(t: Trails, alpha: number): Pose[] {
-  return t.poses.map((p, i) => { const o = t.before[i]!; const m = (a: number, b: number): number => a + (b - a) * alpha; return { ...p, x: between(o.x, p.x, alpha, 4), z: between(o.z, p.z, alpha, 4), heading: m(o.heading, p.heading), steer: m(o.steer, p.steer), roll: m(o.roll, p.roll), pitch: m(o.pitch, p.pitch), spin: m(o.spin, p.spin) }; });
-}
+/** Seznamy kreslicí smyčky, používají se každý snímek znovu. */
+const list = { dirt: new InstanceList(70), smoke: new InstanceList(70), wheels: new InstanceList(32), flames: new InstanceList(16), marks: new InstanceList(700), shadows: new InstanceList(8) };
+const bodies: Mat4[] = [], world = mat4(), local = mat4(), part = mat4(), joint = mat4();
+const WHEELS = [[0.62, 0.56], [0.62, -0.56], [-0.6, 0.58], [-0.6, -0.58]] as const;
+const EXHAUSTS = [-0.18, 0.18], SPARKS = [-0.6, 0.6];
+const GROUND = compose(mat4(), [0, -0.5, 0], [0, 0, 0], [700, 1, 700]), ROAD = compose(mat4(), [0, 0, 0]);
+const LOOK = {
+  ground: { color: '#69A03C', pattern: 'trava', castShadow: false }, road: { color: '#565A66', pattern: 'asfalt', gloss: 0.12, shininess: 18, castShadow: false },
+  marks: { color: '#17181C', alpha: 0.32 }, body: { gloss: 0.7, shininess: 60, reflect: 0.12 }, wheel: { gloss: 0.2 }, flame: { color: herniPaleta.oranzova, additive: true, emissive: true },
+  smoke: { color: '#F1F1F1', alpha: 0.13, emissive: true }, dirt: { color: '#C4AE82', alpha: 0.14, emissive: true }, shadow: { color: '#000000', alpha: 0.3 },
+} satisfies Record<string, DrawOptions>;
 
 export function prepare(r: Renderer3D): void {
   r.setBackground('#BFD9EE'); r.setSky({ zenith: '#3E86CF', horizon: '#CFE4F2', ground: '#7DA25C' }); r.setLight([-0.55, -0.85, -0.4], 0.95); r.setFog(110, 330);
 }
 
 export function drawScene(r: Renderer3D, s: Scene, t: Trails, alpha: number, camera: Camera3D, aspect: number, time: number, effects: boolean): void {
-  const poses = posesAt(t, alpha), a = mat4(), b = mat4(), world: Mat4 = mat4(), body: Mat4 = mat4(), local = mat4();
-  const dirt: number[] = [], smoke: number[] = [];
-  for (const p of t.puffs) { const k = (p.age + alpha) / p.life; (p.dirt ? dirt : smoke).push(...compose(local, [p.x, p.y, p.z], [0, 0, 0], p.size + k * 0.9)); }
-  const bodies: { mesh: Mesh; m: Mat4 }[] = [], wheels: number[] = [], flames: number[] = [];
-  poses.forEach((p, k) => {
-    compose(world, [p.x, 0, p.z], [0, -p.heading, 0]);
+  const { dirt, smoke, wheels, flames, marks, shadows } = list, count = t.poses.length, mix = (a: number, b: number): number => a + (b - a) * alpha;
+  for (const key in list) list[key as keyof typeof list].clear();
+  for (const p of t.puffs) { const k = (p.age + alpha) / p.life; (p.dirt ? dirt : smoke).add(p.x, p.y, p.z, 0, 0, 0, p.size + k * 0.9); }
+  for (let k = 0; k < count; k++) {
+    const p = t.poses[k]!, o = t.before[k]!, x = between(o.x, p.x, alpha, 4), z = between(o.z, p.z, alpha, 4), heading = mix(o.heading, p.heading), steer = mix(o.steer, p.steer), pitch = mix(o.pitch, p.pitch), spin = mix(o.spin, p.spin);
+    place(world, x, 0, z, 0, -heading, 0);
+    shadows.add(x + 0.15, 0.036, z + 0.1, 0, -heading, 0, 2.4, 1, 1.5);
     const jolt = p.car.offroad ? Math.sin(time * 40 + k) * 0.03 * Math.min(1, p.car.speed * 3) : 0;
-    multiply(body, world, compose(a, [0, 0.02 + jolt, 0], [p.roll, 0, p.pitch + jolt])); bodies.push({ mesh: s.karts[k % s.karts.length]!, m: new Float32Array(body) });
-    for (const [x, z] of [[0.62, 0.56], [0.62, -0.56], [-0.6, 0.58], [-0.6, -0.58]] as const) {
+    multiply((bodies[k] ??= mat4()), world, place(local, 0, 0.02 + jolt, 0, mix(o.roll, p.roll), 0, pitch + jolt));
+    for (const [wx, wz] of WHEELS) {
       // Kolo: natočení, položení na bok a odvalování.
-      multiply(b, world, compose(a, [x, 0.2, z], [0, x > 0 ? -p.steer * 0.5 : 0, 0])); multiply(a, b, compose(local, [0, 0, 0], [Math.PI / 2, 0, 0])); multiply(b, a, compose(local, [0, 0, 0], [0, p.spin, 0])); wheels.push(...b);
+      multiply(part, world, place(local, wx, 0.2, wz, 0, wx > 0 ? -steer * 0.5 : 0, 0)); multiply(joint, part, place(local, 0, 0, 0, Math.PI / 2, 0, 0)); wheels.addIn(joint, 0, 0, 0, 0, spin, 0);
     }
-    if (p.car.boost > 0) for (const z of [-0.18, 0.18]) { multiply(b, world, compose(a, [-1.15, 0.45, z], [0, 0, Math.PI / 2], 0.8 + Math.sin(time * 50 + z) * 0.25)); flames.push(...b); }
-    else if (p.car.drift >= DRIFT_TICKS) for (const z of [-0.6, 0.6]) { multiply(b, world, compose(a, [-0.8, 0.16, z], [0, 0, Math.PI / 2], 0.45 + Math.sin(time * 60 + z) * 0.15)); flames.push(...b); }
-  });
-  const wheelModels = new Float32Array(wheels), marks = new Float32Array(t.marks), st = s.start;
+    if (p.car.boost > 0) for (const side of EXHAUSTS) flames.addIn(world, -1.15, 0.45, side, 0, 0, Math.PI / 2, 0.8 + Math.sin(time * 50 + side) * 0.25);
+    else if (p.car.drift >= DRIFT_TICKS) for (const side of SPARKS) flames.addIn(world, -0.8, 0.16, side, 0, 0, Math.PI / 2, 0.45 + Math.sin(time * 60 + side) * 0.15);
+  }
+  marks.addAll(t.marks);
   const scene = (): void => {
-    r.draw(s.ground, compose(local, [0, -0.5, 0], [0, 0, 0], [700, 1, 700]), { color: '#69A03C', pattern: 'trava', castShadow: false });
-    r.draw(s.road, compose(local, [0, 0, 0]), { color: '#565A66', pattern: 'asfalt', gloss: 0.12, shininess: 18, castShadow: false });
-    for (const q of s.batches) r.drawInstanced(q.mesh, q.models, { color: q.color, gloss: q.gloss ?? 0, pattern: q.pattern, castShadow: q.castShadow, emissive: q.emissive });
-    // Šachovnice a startovní brána.
-    const at = (along: number, out: number, y: number): Vec3 => [st.x + Math.cos(st.h) * along - Math.sin(st.h) * out, y, st.z + Math.sin(st.h) * along + Math.cos(st.h) * out];
-    for (let row = 0; row < 2; row++) for (let k = 0; k < 10; k++) r.draw(s.ground, compose(local, at(row * 0.7, (k - 4.5) * (s.width / 10), 0.03), [0, -st.h, 0], [0.7, 0.012, s.width / 10]), { color: (row + k) % 2 ? '#F8FAFC' : '#15171C', castShadow: false });
-    for (const side of [-1, 1]) r.draw(s.ground, compose(local, at(0, side * (s.width / 2 + 1.1), 2.6), [0, -st.h, 0], [0.4, 5.2, 0.4]), { color: '#D7DCE5', gloss: 0.4 });
-    for (let k = 0; k < 12; k++) for (let row = 0; row < 2; row++) r.draw(s.ground, compose(local, at(0, (k - 5.5) * ((s.width + 2.6) / 12), 4.5 + row * 0.55), [0, -st.h, 0], [0.3, 0.55, (s.width + 2.6) / 12]), { color: (row + k) % 2 ? '#F8FAFC' : '#1B1E26' });
-    if (marks.length) r.drawInstanced(s.ground, marks, { color: '#17181C', alpha: 0.32 });
-    for (const q of bodies) r.draw(q.mesh, q.m, { gloss: 0.7, shininess: 60, reflect: 0.12 });
-    r.drawInstanced(s.wheel, wheelModels, { gloss: 0.2 });
-    if (flames.length) r.drawInstanced(s.flame, new Float32Array(flames), { color: herniPaleta.oranzova, additive: true, emissive: true });
-    if (smoke.length) r.drawInstanced(s.puff, new Float32Array(smoke), { color: '#F1F1F1', alpha: 0.13, emissive: true });
-    if (dirt.length) r.drawInstanced(s.puff, new Float32Array(dirt), { color: '#C4AE82', alpha: 0.14, emissive: true });
+    r.draw(s.ground, GROUND, LOOK.ground);
+    r.draw(s.road, ROAD, LOOK.road);
+    for (const q of s.batches) r.drawInstanced(q.mesh, q.models, q);
+    r.drawInstanced(s.ground, marks, LOOK.marks);
+    for (let k = 0; k < count; k++) r.draw(s.karts[k % s.karts.length]!, bodies[k]!, LOOK.body);
+    r.drawInstanced(s.wheel, wheels, LOOK.wheel);
+    r.drawInstanced(s.flame, flames, LOOK.flame);
+    r.drawInstanced(s.puff, smoke, LOOK.smoke);
+    r.drawInstanced(s.puff, dirt, LOOK.dirt);
   };
-  if (!effects) { r.begin(camera, aspect); for (const p of poses) r.draw(s.flat, compose(local, [p.x + 0.15, 0.036, p.z + 0.1], [0, -p.heading, 0], [2.4, 1, 1.5]), { color: '#000000', alpha: 0.3 }); scene(); return; }
+  if (!effects) { r.begin(camera, aspect); r.drawInstanced(s.flat, shadows, LOOK.shadow); scene(); return; }
   const dx = camera.target[0] - camera.eye[0], dz = camera.target[2] - camera.eye[2], l = Math.hypot(dx, dz) || 1;
   r.renderScene(camera, aspect, { shadows: { center: [camera.eye[0] + (dx / l) * 22, 0, camera.eye[2] + (dz / l) * 22], radius: 27, size: 2048 } }, scene);
 }
