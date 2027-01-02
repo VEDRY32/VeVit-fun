@@ -14,6 +14,12 @@ if (window.location.pathname === '/') {
   window.history.replaceState(null, '', '/cs/');
 }
 
+// Přehled výkonu 3D her; podmínka při ostrém buildu zmizí i s celým modulem.
+if (import.meta.env.DEV || import.meta.env.MODE === 'mereni') {
+  const prehled = new URLSearchParams(window.location.search).get('prehled');
+  if (prehled != null) (await import('./dev/prehled.js')).zapniPrehled(prehled === 'ticho');
+}
+
 createRoot(container).render(
   <StrictMode>
     <App />
