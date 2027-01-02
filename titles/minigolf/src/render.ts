@@ -1,8 +1,8 @@
 /** 3D scéna minigolfu: zvlněný trávník, dřevěné mantinely, voda se zrcadlením a zahrada kolem. */
 
 import {
-  axisRotation, box, clamp01, compose, cone, cylinder, disc, glowDisc, globe, grain, mat4, merge, multiply, rgb, sphere, triangles,
-  type Camera3D, type Geometry, type Mat4, type Mesh, type Renderer3D, type Vec3,
+  axisRotation, box, clamp01, compose, cone, cylinder, disc, glowDisc, globe, grain, InstanceList, mat4, merge, place, multiply, rgb, sphere, triangles,
+  type Camera3D, type DrawOptions, type Geometry, type Mat4, type Mesh, type Renderer3D, type Vec3,
 } from '@vevit-games/engine';
 import { BALL_R, BUMPER_R, CUP_DEPTH, find, heightAt, HOLE_R, NODES, slopeAt, type GolfState } from '@vevit-games/rules/minigolf';
 
@@ -62,7 +62,7 @@ export function prepare(r: Renderer3D): void {
 }
 
 /** Povrch jedné jamky: hladké normály, pruhy po sekačce, písek, břehy a vyříznutá díra. */
-export interface Course { grass: Mesh; sand: Mesh | null; banks: Mesh; water: Mesh | null; walls: Float32Array; stones: Float32Array; caps: Float32Array; slopes: { x: number; z: number; yaw: number; phase: number }[]; bumpers: [number, number][]; key: string }
+export interface Course { grass: Mesh; sand: Mesh | null; banks: Mesh; water: Mesh | null; walls: Float32Array; stones: Float32Array; caps: Float32Array; hole: { x: number; z: number }; slopes: { x: number; z: number; yaw: number; phase: number; rx: number; rz: number }[]; bumpers: [number, number][]; key: string }
 
 export function createCourse(r: Renderer3D, state: GolfState): Course {
   const { rows, field } = state, hole = find(rows, 'O');
@@ -93,7 +93,7 @@ export function createCourse(r: Renderer3D, state: GolfState): Course {
       return;
     }
     if (ch === 'b') bumpers.push([x + 0.5, z + 0.5]);
-    if ('<>^v'.includes(ch)) slopes.push({ x: x + 0.5, z: z + 0.5, yaw: { '>': -Math.PI / 2, '<': Math.PI / 2, '^': 0, v: Math.PI }[ch as '<']!, phase: ch === '>' ? -x : ch === '<' ? x : ch === 'v' ? -z : z });
+    if ('<>^v'.includes(ch)) { const [sx, sz] = slopeAt(field, x + 0.5, z + 0.5); slopes.push({ x: x + 0.5, z: z + 0.5, yaw: { '>': -Math.PI / 2, '<': Math.PI / 2, '^': 0, v: Math.PI }[ch as '<']!, phase: ch === '>' ? -x : ch === '<' ? x : ch === 'v' ? -z : z, rx: Math.atan(sz), rz: -Math.atan(sx) }); }
     const into = ch === ':' ? sand : mesh;
     // Pruhy po sekačce jdou šikmo přes celou jamku, vrcholky kopců jsou světlejší.
     const tint = (px: number, pz: number): Vec3 => {
@@ -136,7 +136,7 @@ export function createCourse(r: Renderer3D, state: GolfState): Course {
     grass: r.createMesh(geo(mesh)), sand: sand.p.length ? r.createMesh(geo(sand)) : null,
     banks: r.createMesh(merge([{ geometry: triangles(cup), color: rgb('#E9EDF2') }, ...(banks.length ? [{ geometry: triangles(banks), color: rgb('#7A5534') }] : [])])),
     water: pool.length ? r.createMesh(triangles(pool, false)) : null,
-    walls: new Float32Array(walls), stones: new Float32Array(stones), caps: new Float32Array(caps), slopes, bumpers, key: rows.join(),
+    walls: new Float32Array(walls), stones: new Float32Array(stones), caps: new Float32Array(caps), hole, slopes, bumpers, key: rows.join(),
   };
 }
 
@@ -172,73 +172,87 @@ export function cameraFor(state: GolfState, focus: { x: number; z: number }, zoo
   return { eye: [tx, size * 0.98 + 0.4, tz + size * 0.8], target: [tx, 0, tz + 0.2], fov: 47 };
 }
 
+const FLOWERS = ['#FFD84D', '#FFFFFF', '#F58CB4'];
+/** Seznamy a matice kreslicí smyčky, používají se každý snímek znovu. */
+const trees = new InstanceList(48), pines = new InstanceList(48), bushes = new InstanceList(48), rocks = new InstanceList(48), flowers = FLOWERS.map(() => new InstanceList(32)), dots = new InstanceList(32);
+const HERE = mat4(), l = mat4(), ballModel = mat4(), HALVES = [0, 0.5], QUARTERS = [0, 0.25];
+const LOOK = {
+  ground: { color: '#6FA858', pattern: 'trava' }, garden: {}, rock: { color: '#9AA3AD', pattern: 'sum' }, grass: { pattern: 'trava', gloss: 0.06 }, sand: { pattern: 'sum' },
+  wall: { color: '#8C5930', pattern: 'drevo', gloss: 0.2, shininess: 20 }, cap: { color: '#C98B4E', pattern: 'drevo', gloss: 0.35, shininess: 26, after: true }, stone: { color: '#A7ABB3', pattern: 'cihly' },
+  bumper: { gloss: 0.8, shininess: 50, reflect: 0.12 }, bed: { color: '#20262E' }, pole: { color: '#F3F5F8', gloss: 0.5 }, flag: { color: '#E5383B' }, ball: { gloss: 0.9, shininess: 70, reflect: 0.12 }, putter: { gloss: 0.9, shininess: 60, reflect: 0.25 },
+  water: { color: '#2C8FC4', alpha: 0.86, gloss: 1, shininess: 90, reflect: 0.32, mirror: 0.28, castShadow: false }, glow: { color: '#5C6B2A', additive: true, emissive: true },
+} satisfies Record<string, DrawOptions>;
+const FLOWER_LOOK = FLOWERS.map((color) => ({ color, castShadow: false }));
+const wave = { color: '#E8F8FF', emissive: true, alpha: 1, castShadow: false }, ripple = { color: '#FFFFFF', emissive: true, alpha: 1, castShadow: false }, arrow = { color: '#EFFFE0', emissive: true, alpha: 1, castShadow: false }, dot = { color: '#FFFFFF', emissive: true, castShadow: false };
+
 export function drawScene(r: Renderer3D, m: Meshes, course: Course, state: GolfState, f: Frame): void {
-  const { rows, field } = state, t = f.time, hole = find(rows, 'O'), w = rows[0]!.length, h = rows.length, l = mat4();
+  const { rows, field } = state, t = f.time, hole = course.hole, w = rows[0]!.length, h = rows.length;
   const hy = heightAt(field, hole.x, hole.z), seed = state.hole * 17;
-  const many = (mesh: Mesh, list: number[], o: Parameters<Renderer3D['drawInstanced']>[2] = {}): void => { if (list.length) r.drawInstanced(mesh, new Float32Array(list), o); };
 
   // Zahrada kolem: stromy jen vzadu a po stranách, aby nestínily výhled.
-  const trees: number[] = [], pines: number[] = [], bushes: number[] = [], rocks: number[] = [], flowers: Record<string, number[]> = { '#FFD84D': [], '#FFFFFF': [], '#F58CB4': [] };
+  trees.clear(); pines.clear(); bushes.clear(); rocks.clear(); dots.clear();
+  for (const q of flowers) q.clear();
   for (let k = 0; k < 46; k++) {
     const a = grain(k, seed) * Math.PI * 2, d = 1.6 + grain(k, seed + 1) * 7, x = w / 2 + Math.cos(a) * (w / 2 + d), z = h / 2 + Math.sin(a) * (h / 2 + d);
     const inside = x > -0.9 && x < w + 0.9 && z > -0.9 && z < h + 0.9;
     if (inside) continue;
-    const k2 = 0.75 + grain(k, seed + 2) * 0.6, pos: Vec3 = [x, GROUND_Y + 0.05, z], sway = Math.sin(t * 0.9 + k) * 0.015, tall = z < h * 0.45 && (z < -1.2 || x < -1.4 || x > w + 1.4);
-    if (tall && k % 3 !== 0) (k % 2 ? trees : pines).push(...compose(l, pos, [sway, k, sway], k2 * 1.15));
-    else if (k % 4 === 1) rocks.push(...compose(l, pos, [k, k * 2, 0], [k2, k2 * 0.6, k2 * 0.8]));
-    else bushes.push(...compose(l, pos, [0, k, 0], k2));
+    const k2 = 0.75 + grain(k, seed + 2) * 0.6, y = GROUND_Y + 0.05, sway = Math.sin(t * 0.9 + k) * 0.015, tall = z < h * 0.45 && (z < -1.2 || x < -1.4 || x > w + 1.4);
+    if (tall && k % 3 !== 0) (k % 2 ? trees : pines).add(x, y, z, sway, k, sway, k2 * 1.15);
+    else if (k % 4 === 1) rocks.add(x, y, z, k, k * 2, 0, k2, k2 * 0.6, k2 * 0.8);
+    else bushes.add(x, y, z, 0, k, 0, k2);
   }
   for (let k = 0; k < 90; k++) {
     const x = -4 + grain(k, seed + 7) * (w + 8), z = -4 + grain(k, seed + 8) * (h + 8);
     if (x > -0.3 && x < w + 0.3 && z > -0.3 && z < h + 0.3 && rows[Math.floor(z)]?.[Math.floor(x)] !== ' ') continue;
-    Object.values(flowers)[k % 3]!.push(...compose(l, [x, GROUND_Y + 0.05, z], [Math.sin(t * 1.6 + k) * 0.08, k, 0], 0.9 + grain(k, 3) * 0.7));
+    flowers[k % 3]!.add(x, GROUND_Y + 0.05, z, Math.sin(t * 1.6 + k) * 0.08, k, 0, 0.9 + grain(k, 3) * 0.7);
   }
-  const dots: number[] = [];
   if (f.aim) {
     // Tečky po stejných kusech dráhy, ke konci menší.
     let run = 0, next = 0.24;
     const reach = 1.1 + f.aim.power * 5.2, path = f.aim.path;
     for (let i = 1; i < path.length && next < reach; i++) {
       run += Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.z - path[i - 1]!.z);
-      while (run >= next && next < reach) { const p = path[i]!; dots.push(...compose(l, [p.x, heightAt(field, p.x, p.z) + 0.07, p.z], [0, 0, 0], 1.05 - 0.75 * (next / reach) + 0.12 * Math.sin(t * 7 - next * 5))); next += 0.24; }
+      while (run >= next && next < reach) { const p = path[i]!; dots.add(p.x, heightAt(field, p.x, p.z) + 0.07, p.z, 0, 0, 0, 1.05 - 0.75 * (next / reach) + 0.12 * Math.sin(t * 7 - next * 5)); next += 0.24; }
     }
+    dot.color = f.aim.power > 0.75 ? '#FF6B5E' : f.aim.power > 0.45 ? '#FFC43D' : '#FFFFFF';
   }
 
   r.renderScene(f.camera, f.aspect, f.lowQuality ? {} : { shadows: { center: [w / 2, 0, h / 2], radius: Math.hypot(w, h) * 0.56 + 0.6, size: 2048 }, ...(course.water ? { mirrorY: WATER_Y } : {}) }, () => {
-    r.draw(m.ground, compose(l, [w / 2, GROUND_Y, h / 2], [0, 0, 0], [80, 1, 80]), { color: '#6FA858', pattern: 'trava' });
-    many(m.tree, trees); many(m.pine, pines); many(m.bush, bushes);
-    many(m.rock, rocks, { color: '#9AA3AD', pattern: 'sum' });
-    for (const [color, list] of Object.entries(flowers)) many(m.flower, list, { color, castShadow: false });
+    r.draw(m.ground, place(l, w / 2, GROUND_Y, h / 2, 0, 0, 0, 80, 1, 80), LOOK.ground);
+    r.drawInstanced(m.tree, trees, LOOK.garden); r.drawInstanced(m.pine, pines, LOOK.garden); r.drawInstanced(m.bush, bushes, LOOK.garden);
+    r.drawInstanced(m.rock, rocks, LOOK.rock);
+    for (let k = 0; k < flowers.length; k++) r.drawInstanced(m.flower, flowers[k]!, FLOWER_LOOK[k]!);
 
-    r.draw(course.grass, mat4(), { pattern: 'trava', gloss: 0.06 });
-    if (course.sand) r.draw(course.sand, mat4(), { pattern: 'sum' });
-    r.draw(course.banks, mat4(), { pattern: 'sum' });
-    if (course.walls.length) { r.drawInstanced(m.wall, course.walls, { color: '#8C5930', pattern: 'drevo', gloss: 0.2, shininess: 20 }); r.drawInstanced(m.wall, course.caps, { color: '#C98B4E', pattern: 'drevo', gloss: 0.35, shininess: 26 }); }
-    if (course.stones.length) r.drawInstanced(m.wall, course.stones, { color: '#A7ABB3', pattern: 'cihly' });
-    course.bumpers.forEach(([x, z], i) => { const k = f.kick(i); r.draw(m.bumper, compose(l, [x, heightAt(field, x, z), z], [0, 0, 0], [1 + k * 0.22, 1 - k * 0.25, 1 + k * 0.22]), { gloss: 0.8, shininess: 50, reflect: 0.12 }); });
+    r.draw(course.grass, HERE, LOOK.grass);
+    if (course.sand) r.draw(course.sand, HERE, LOOK.sand);
+    r.draw(course.banks, HERE, LOOK.sand);
+    r.drawInstanced(m.wall, course.walls, LOOK.wall); r.drawInstanced(m.wall, course.caps, LOOK.cap);
+    r.drawInstanced(m.wall, course.stones, LOOK.stone);
+    for (let i = 0; i < course.bumpers.length; i++) { const k = f.kick(i), [x, z] = course.bumpers[i]!; r.draw(m.bumper, place(l, x, heightAt(field, x, z), z, 0, 0, 0, 1 + k * 0.22, 1 - k * 0.25, 1 + k * 0.22), LOOK.bumper); }
 
-    r.draw(m.bed, compose(l, [hole.x, hy - CUP_DEPTH - BALL_R * 0.3, hole.z]), { color: '#20262E' });
+    r.draw(m.bed, place(l, hole.x, hy - CUP_DEPTH - BALL_R * 0.3, hole.z), LOOK.bed);
     const up = hy + 0.75 - CUP_DEPTH + f.lift * 0.9;
-    r.draw(m.pole, compose(l, [hole.x, up, hole.z]), { color: '#F3F5F8', gloss: 0.5 });
-    r.draw(m.flag, compose(l, [hole.x + 0.02, up + 0.38, hole.z], [Math.sin(t * 3.4) * 0.12, Math.sin(t * 1.9) * 0.35 - 0.2, 0], [1 + Math.sin(t * 5) * 0.05, 1, 1]), { color: '#E5383B' });
+    r.draw(m.pole, place(l, hole.x, up, hole.z), LOOK.pole);
+    r.draw(m.flag, place(l, hole.x + 0.02, up + 0.38, hole.z, Math.sin(t * 3.4) * 0.12, Math.sin(t * 1.9) * 0.35 - 0.2, 0, 1 + Math.sin(t * 5) * 0.05, 1, 1), LOOK.flag);
 
-    if (f.showBall) r.draw(m.ball, multiply(mat4(), compose(l, [f.ball.x, f.ball.y, f.ball.z]), f.turn), { gloss: 0.9, shininess: 70, reflect: 0.12 });
+    if (f.showBall) r.draw(m.ball, multiply(ballModel, place(l, f.ball.x, f.ball.y, f.ball.z), f.turn), LOOK.ball);
     if (f.aim) {
       const a = f.aim, back = 0.25 + a.putter, bx = f.ball.x - Math.cos(a.angle) * back, bz = f.ball.z - Math.sin(a.angle) * back;
-      r.draw(m.putter, compose(l, [bx, heightAt(field, bx, bz) + a.putter * 0.18, bz], [0, -a.angle, -a.putter * 0.5]), { gloss: 0.9, shininess: 60, reflect: 0.25 });
+      r.draw(m.putter, place(l, bx, heightAt(field, bx, bz) + a.putter * 0.18, bz, 0, -a.angle, -a.putter * 0.5), LOOK.putter);
     }
-    if (course.water) r.draw(course.water, mat4(), { color: '#2C8FC4', alpha: 0.86, gloss: 1, shininess: 90, reflect: 0.32, mirror: 0.28, castShadow: false });
+    if (course.water) r.draw(course.water, HERE, LOOK.water);
     for (let k = 0; course.water && k < w * h; k++) {
       // Drobné odlesky vln.
       const x = grain(k, 41) * w, z = grain(k, 42) * h, a = Math.max(0, Math.sin(t * 1.4 + k * 2.3));
-      if (rows[Math.floor(z)]?.[Math.floor(x)] === '~' && a > 0.2) r.draw(m.ring, compose(l, [x, WATER_Y + 0.006, z], [0, 0, 0], 0.08 + (1 - a) * 0.3), { color: '#E8F8FF', emissive: true, alpha: a * 0.35, castShadow: false });
+      if (rows[Math.floor(z)]?.[Math.floor(x)] === '~' && a > 0.2) { wave.alpha = a * 0.35; r.draw(m.ring, place(l, x, WATER_Y + 0.006, z, 0, 0, 0, 0.08 + (1 - a) * 0.3), wave); }
     }
-    for (const q of f.ripples) for (const d of [0, 0.25]) { const k = clamp01(q.age - d); if (k > 0 && k < 1) r.draw(m.ring, compose(l, [q.x, WATER_Y + 0.012, q.z], [0, 0, 0], 0.12 + k * 0.75), { color: '#FFFFFF', emissive: true, alpha: (1 - k) * 0.85, castShadow: false }); }
-    for (const s of course.slopes) for (const o of [0, 0.5]) {
-      const k = (((t * 0.7 + o + s.phase * 0.5) % 1) + 1) % 1, dx = -Math.sin(s.yaw) * (k - 0.5), dz = -Math.cos(s.yaw) * (k - 0.5), [sx, sz] = slopeAt(field, s.x, s.z);
-      r.draw(m.arrow, compose(l, [s.x + dx, heightAt(field, s.x + dx, s.z + dz) + 0.025, s.z + dz], [Math.atan(sz), s.yaw, -Math.atan(sx)]), { color: '#EFFFE0', emissive: true, alpha: Math.sin(k * Math.PI) * 0.6, castShadow: false });
+    for (const q of f.ripples) for (const d of QUARTERS) { const k = clamp01(q.age - d); if (k > 0 && k < 1) { ripple.alpha = (1 - k) * 0.85; r.draw(m.ring, place(l, q.x, WATER_Y + 0.012, q.z, 0, 0, 0, 0.12 + k * 0.75), ripple); } }
+    for (const s of course.slopes) for (const o of HALVES) {
+      const k = (((t * 0.7 + o + s.phase * 0.5) % 1) + 1) % 1, dx = -Math.sin(s.yaw) * (k - 0.5), dz = -Math.cos(s.yaw) * (k - 0.5);
+      arrow.alpha = Math.sin(k * Math.PI) * 0.6;
+      r.draw(m.arrow, place(l, s.x + dx, heightAt(field, s.x + dx, s.z + dz) + 0.025, s.z + dz, s.rx, s.yaw, s.rz), arrow);
     }
-    if (dots.length) r.drawInstanced(m.dot, new Float32Array(dots), { color: f.aim!.power > 0.75 ? '#FF6B5E' : f.aim!.power > 0.45 ? '#FFC43D' : '#FFFFFF', emissive: true, castShadow: false });
-    if (f.aim) r.draw(m.glow, compose(l, [f.ball.x, f.ball.y - BALL_R + 0.02, f.ball.z], [0, 0, 0], 0.7 + 0.08 * Math.sin(t * 4)), { color: '#5C6B2A', additive: true, emissive: true });
+    r.drawInstanced(m.dot, dots, dot);
+    if (f.aim) r.draw(m.glow, place(l, f.ball.x, f.ball.y - BALL_R + 0.02, f.ball.z, 0, 0, 0, 0.7 + 0.08 * Math.sin(t * 4)), LOOK.glow);
   });
 }

@@ -7,8 +7,8 @@
  */
 
 import {
-  axisRotation, between, box, globe, glowDisc, disc, compose, mat4, merge, multiply, shade,
-  withAttractRenderer, createRng, herniPaleta,
+  axisRotation, between, box, globe, glowDisc, disc, mat4, merge, multiply, shade,
+  withAttractRenderer, createRng, herniPaleta, InstanceList, place,
   type Mat4, type Renderer3D, type Mesh, type Rng, type Vec3,
 } from '@vevit-games/engine';
 import {
@@ -76,6 +76,7 @@ interface Spark { x: number; y: number; z: number; vx: number; vy: number; vz: n
  */
 export interface BallView {
   tick(game: KulickodrahaGame): { impact: number };
+  /** Vrací pořád stejný objekt, platí do dalšího volání. */
   frame(game: KulickodrahaGame, alpha: number): BallPose;
 }
 interface BallPose { x: number; y: number; z: number; rotation: Mat4; squash: number; sparks: Spark[]; alpha: number }
@@ -83,23 +84,21 @@ interface BallPose { x: number; y: number; z: number; rotation: Mat4; squash: nu
 export function createBallView(rng: Rng, options: { sparks: boolean }): BallView {
   let from = { x: 0, y: 0, z: 0, vy: 0 };
   let to = from;
-  let rotation = mat4();
+  const rotation = mat4();
   let turn = 0;
   let axis: Vec3 = [1, 0, 0];
   let squash = 0;
   let started = false;
   const sparks: Spark[] = [];
-  const turned = (angle: number): Mat4 => {
-    const out = mat4();
-    return multiply(out, axisRotation(mat4(), axis, angle), rotation);
-  };
+  const step = mat4();
+  const pose: BallPose = { x: 0, y: 0, z: 0, rotation: mat4(), squash: 0, sparks, alpha: 0 };
 
   return {
     tick(game) {
       const s = game.state;
       const now = { x: s.x, y: s.y, z: s.z, vy: s.vy };
       if (!started) { started = true; to = now; }
-      rotation = turned(turn);
+      multiply(rotation, axisRotation(step, axis, turn), rotation);
       from = to;
       to = now;
       // Valení bez prokluzu: úhel = ujetá dráha / poloměr, osa kolmo na směr.
@@ -125,13 +124,13 @@ export function createBallView(rng: Rng, options: { sparks: boolean }): BallView
     },
     frame(game, alpha) {
       if (!started) to = from = { x: game.state.x, y: game.state.y, z: game.state.z, vy: 0 };
-      return {
-        x: between(from.x, to.x, alpha, 2),
-        y: between(from.y, to.y, alpha, 2),
-        z: between(from.z, to.z, alpha, 2),
-        rotation: turned(turn * alpha),
-        squash, sparks, alpha,
-      };
+      pose.x = between(from.x, to.x, alpha, 2);
+      pose.y = between(from.y, to.y, alpha, 2);
+      pose.z = between(from.z, to.z, alpha, 2);
+      multiply(pose.rotation, axisRotation(step, axis, turn * alpha), rotation);
+      pose.squash = squash;
+      pose.alpha = alpha;
+      return pose;
     },
   };
 }
@@ -143,78 +142,71 @@ export interface TrackOptions {
   speedZoom: boolean;
 }
 
+/** Seznamy a matice kreslicí smyčky, používají se každý snímek znovu. */
+const tiles = BANDS.map(() => new InstanceList(64)), rims = BANDS.map(() => new InstanceList(64)), sparkLists = BANDS.map(() => new InstanceList(80)), stars = new InstanceList(60);
+const local = mat4(), ballModel = mat4();
+const TILE_LOOK = BODIES.map((color) => ({ color, gloss: 0.25, shininess: 50, reflect: 0.05, mirror: 0, castShadow: false }));
+const RIM_LOOK = BANDS.map((color) => ({ color, emissive: true, after: true })), GATE_LOOK = BANDS.map((color) => ({ color, emissive: true })), SPARK_LOOK = BANDS.map((color) => ({ color, emissive: true, additive: true }));
+const STAR_LOOK = { color: '#FFFFFF', emissive: true }, BALL_LOOK = { gloss: 0.9, shininess: 90, reflect: 0.12 }, SHADOW_LOOK = { color: '#000000', alpha: 0.4 }, glowLook = { color: '#5B2A0A', alpha: 1, additive: true, emissive: true };
+
 export function drawTrack(
   r: Renderer3D, m: TrackMeshes, game: KulickodrahaGame, ball: BallPose, time: number, aspect: number, options: TrackOptions,
 ): void {
   const s = game.state;
   const first = Math.max(0, Math.floor(ball.z) - 2);
   const last = Math.min(s.rows.length - 1, Math.floor(ball.z) + ROWS_AHEAD);
-  const local = mat4();
   const bz = -(ball.z + CAMERA_LOOKAHEAD);
 
   // Matice se spočítají jednou, kreslí se z nich stín, odraz i obraz.
   // Pruhy barev po osmi řádcích — rychlost je pak vidět i na rovince.
-  const tiles: number[][] = BANDS.map(() => []);
-  const rims: number[][] = BANDS.map(() => []);
+  for (let band = 0; band < BANDS.length; band++) { tiles[band]!.clear(); rims[band]!.clear(); sparkLists[band]!.clear(); TILE_LOOK[band]!.mirror = options.effects ? 0.5 : 0; }
   for (let i = first; i <= last; i++) {
     const band = Math.floor(i / 8) % BANDS.length;
     for (let j = 0; j < TRACK_COLS; j++) {
       if (!s.rows[i]![j]) continue;
-      tiles[band]!.push(...compose(local, [columnCenterX(j), -0.175, -i]));
-      rims[band]!.push(...compose(local, [columnCenterX(j), 0, -i]));
+      tiles[band]!.add(columnCenterX(j), -0.175, -i);
+      rims[band]!.add(columnCenterX(j), 0, -i);
     }
-  }
-  const tileData = tiles.map((list) => new Float32Array(list));
-  const rimData = rims.map((list) => new Float32Array(list));
-
-  const gates: Array<{ model: Mat4; color: string }> = [];
-  for (let i = Math.ceil(first / GATE_EVERY) * GATE_EVERY; i <= last; i += GATE_EVERY) {
-    if (i > 0) gates.push({ model: compose(mat4(), [0, 0, -i]), color: BANDS[(i / GATE_EVERY) % BANDS.length]! });
   }
 
   // Hvězdy daleko po stranách.
-  const stars: number[] = [];
+  stars.clear();
   for (let k = 0; k < 60; k++) {
     const z = -(Math.floor(ball.z / 40) * 40) - ((k * 37) % 80);
     const x = (k % 2 === 0 ? -1 : 1) * (9 + ((k * 29) % 14));
     const y = -4 + ((k * 17) % 17);
-    stars.push(...compose(local, [x, y, z], [time * 0.6, time * 0.6, 0], 0.5 + (k % 3) * 0.5));
-  }
-  const starData = new Float32Array(stars);
-
-  const sparkData = new Map<string, number[]>();
-  for (const p of ball.sparks) {
-    let list = sparkData.get(p.color);
-    if (!list) { list = []; sparkData.set(p.color, list); }
-    const back = 1 - ball.alpha;
-    list.push(...compose(local, [p.x - p.vx * back, p.y - p.vy * back, p.z - p.vz * back], [p.life * 6, p.life * 4, 0], 0.075 * p.life));
+    stars.add(x, y, z, time * 0.6, time * 0.6, 0, 0.5 + (k % 3) * 0.5);
   }
 
-  const squashed = compose(mat4(), [ball.x, BALL_R * (1 - ball.squash) + ball.y, bz], [0, 0, 0], [1 + ball.squash * 0.4, 1 - ball.squash, 1 + ball.squash * 0.4]);
-  const ballModel = multiply(mat4(), squashed, ball.rotation);
+  const back = 1 - ball.alpha;
+  for (const p of ball.sparks) sparkLists[(BANDS as string[]).indexOf(p.color)]!.add(p.x - p.vx * back, p.y - p.vy * back, p.z - p.vz * back, p.life * 6, p.life * 4, 0, 0.075 * p.life);
+
+  place(local, ball.x, BALL_R * (1 - ball.squash) + ball.y, bz, 0, 0, 0, 1 + ball.squash * 0.4, 1 - ball.squash, 1 + ball.squash * 0.4);
+  multiply(ballModel, local, ball.rotation);
 
   const row = s.rows[Math.floor(ball.z) + CAMERA_LOOKAHEAD];
   const overTile = row?.[columnAtX(ball.x)] === true && ball.y > -0.05;
   const height = Math.max(0, ball.y);
 
   const scene = (): void => {
-    BANDS.forEach((color, band) => {
-      r.drawInstanced(m.tile, tileData[band]!, { color: BODIES[band]!, gloss: 0.25, shininess: 50, reflect: 0.05, mirror: options.effects ? 0.5 : 0, castShadow: false });
-      r.drawInstanced(m.rim, rimData[band]!, { color, emissive: true });
-    });
-    r.drawInstanced(m.star, starData, { color: '#FFFFFF', emissive: true });
-    for (const gate of gates) r.draw(m.gate, gate.model, { color: gate.color, emissive: true });
+    for (let band = 0; band < BANDS.length; band++) {
+      r.drawInstanced(m.tile, tiles[band]!, TILE_LOOK[band]!);
+      r.drawInstanced(m.rim, rims[band]!, RIM_LOOK[band]!);
+    }
+    r.drawInstanced(m.star, stars, STAR_LOOK);
+    for (let i = Math.ceil(first / GATE_EVERY) * GATE_EVERY; i <= last; i += GATE_EVERY) if (i > 0) r.draw(m.gate, place(local, 0, 0, -i), GATE_LOOK[(i / GATE_EVERY) % BANDS.length]!);
 
-    r.draw(m.ball, ballModel, { gloss: 0.9, shininess: 90, reflect: 0.12 });
+    r.draw(m.ball, ballModel, BALL_LOOK);
     if (overTile) {
       if (options.effects) {
         // Teplý odlesk kuličky na dráze; s výškou slábne a širší.
-        r.draw(m.glow, compose(local, [ball.x, 0.02, bz], [0, 0, 0], 0.6 + height * 0.3), { color: '#5B2A0A', alpha: 0.8 / (1 + height * 1.5), additive: true, emissive: true });
+        glowLook.alpha = 0.8 / (1 + height * 1.5);
+        r.draw(m.glow, place(local, ball.x, 0.02, bz, 0, 0, 0, 0.6 + height * 0.3), glowLook);
       } else {
-        r.draw(m.shadow, compose(local, [ball.x, 0.02, bz], [0, 0, 0], Math.max(0.3, 1 - height * 0.25)), { color: '#000000', alpha: 0.4 });
+        r.draw(m.shadow, place(local, ball.x, 0.02, bz, 0, 0, 0, Math.max(0.3, 1 - height * 0.25)), SHADOW_LOOK);
       }
     }
-    for (const [color, list] of sparkData) r.drawInstanced(m.spark, new Float32Array(list), { color, emissive: true, additive: true });
+    for (let band = 0; band < BANDS.length; band++) r.drawInstanced(m.spark, sparkLists[band]!, SPARK_LOOK[band]!);
   };
 
   const camera = {
