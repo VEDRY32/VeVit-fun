@@ -14,8 +14,13 @@ export const mat4 = (): Mat4 => {
   return m;
 };
 
-export function multiply(out: Mat4, a: Mat4, b: Mat4): Mat4 {
-  const r = new Float32Array(16);
+const product = new Float32Array(16);
+
+export const multiply = (out: Mat4, a: Mat4, b: Mat4): Mat4 => multiplyAt(out, 0, a, b);
+
+/** `out[o…]` = a × b; `out` smí být i jeden z činitelů. */
+export function multiplyAt(out: Float32Array, o: number, a: Mat4, b: Mat4): Float32Array {
+  const r = product;
   for (let c = 0; c < 4; c++) {
     for (let rI = 0; rI < 4; rI++) {
       let s = 0;
@@ -23,7 +28,7 @@ export function multiply(out: Mat4, a: Mat4, b: Mat4): Mat4 {
       r[c * 4 + rI] = s;
     }
   }
-  out.set(r);
+  out.set(r, o);
   return out;
 }
 
@@ -73,11 +78,17 @@ export function lookAt(out: Mat4, eye: Vec3, target: Vec3, up: Vec3 = [0, 1, 0])
 export function compose(
   out: Mat4,
   pos: Vec3,
-  rot: Vec3 = [0, 0, 0],
+  rot?: Vec3,
   scale: Vec3 | number = 1,
 ): Mat4 {
-  const [sx, sy, sz] = typeof scale === 'number' ? [scale, scale, scale] : scale;
-  const [rx, ry, rz] = rot;
+  const one = typeof scale === 'number';
+  return placeAt(out, 0, pos[0], pos[1], pos[2], rot ? rot[0] : 0, rot ? rot[1] : 0, rot ? rot[2] : 0, one ? scale : scale[0], one ? scale : scale[1], one ? scale : scale[2]);
+}
+
+/** Totéž co `compose`, jen z čísel, aby v kreslicí smyčce nevznikala pole. */
+export const place = (out: Mat4, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx): Mat4 => placeAt(out, 0, x, y, z, rx, ry, rz, sx, sy, sz);
+
+export function placeAt(out: Float32Array, o: number, x: number, y: number, z: number, rx: number, ry: number, rz: number, sx: number, sy: number, sz: number): Float32Array {
   const cx = Math.cos(rx), sxr = Math.sin(rx);
   const cy = Math.cos(ry), syr = Math.sin(ry);
   const cz = Math.cos(rz), szr = Math.sin(rz);
@@ -85,10 +96,10 @@ export function compose(
   const m00 = cy * cz + syr * sxr * szr, m01 = -cy * szr + syr * sxr * cz, m02 = syr * cx;
   const m10 = cx * szr, m11 = cx * cz, m12 = -sxr;
   const m20 = -syr * cz + cy * sxr * szr, m21 = syr * szr + cy * sxr * cz, m22 = cy * cx;
-  out[0] = m00 * sx; out[1] = m10 * sx; out[2] = m20 * sx; out[3] = 0;
-  out[4] = m01 * sy; out[5] = m11 * sy; out[6] = m21 * sy; out[7] = 0;
-  out[8] = m02 * sz; out[9] = m12 * sz; out[10] = m22 * sz; out[11] = 0;
-  out[12] = pos[0]; out[13] = pos[1]; out[14] = pos[2]; out[15] = 1;
+  out[o] = m00 * sx; out[o + 1] = m10 * sx; out[o + 2] = m20 * sx; out[o + 3] = 0;
+  out[o + 4] = m01 * sy; out[o + 5] = m11 * sy; out[o + 6] = m21 * sy; out[o + 7] = 0;
+  out[o + 8] = m02 * sz; out[o + 9] = m12 * sz; out[o + 10] = m22 * sz; out[o + 11] = 0;
+  out[o + 12] = x; out[o + 13] = y; out[o + 14] = z; out[o + 15] = 1;
   return out;
 }
 
@@ -124,7 +135,7 @@ export function invert(out: Mat4, m: Mat4): Mat4 | null {
   let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
   if (!det) return null;
   det = 1 / det;
-  const r = new Float32Array(16);
+  const r = product;
   r[0] = (a[5]! * b11 - a[6]! * b10 + a[7]! * b09) * det;
   r[1] = (a[2]! * b10 - a[1]! * b11 - a[3]! * b09) * det;
   r[2] = (a[13]! * b05 - a[14]! * b04 + a[15]! * b03) * det;

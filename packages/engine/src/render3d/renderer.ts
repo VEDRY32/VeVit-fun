@@ -11,6 +11,9 @@
  * HUD se kreslí ve 2D vrstvě nad ním (`createView3D`).
  */
 
+import { createPlanes, frustumPlanes, geometryBounds, isOutside, type Bounds } from './cull.js';
+import { createMaterial, createQueue, type Material } from './queue.js';
+import type { InstanceList } from './instances.js';
 import { invert, lookAt, mat4, multiply, orthographic, perspective, rgb, type Mat4, type Vec3 } from './math3d.js';
 import type { Geometry } from './geometry.js';
 
@@ -19,6 +22,8 @@ export interface Mesh {
   vao: WebGLVertexArrayObject;
   readonly count: number;
   readonly hasColors: boolean;
+  /** Obalový kvádr pro ořez podle záběru. */
+  readonly bounds: Bounds;
   buffers: WebGLBuffer[];
 }
 
@@ -50,6 +55,11 @@ export interface DrawOptions {
   mirror?: number;
   /** `false` = nevrhá stín. */
   castShadow?: boolean;
+  /**
+   * Leží těsně na síti poslané před ní (obruba na dlaždici, značka na zdi).
+   * `renderScene` je pak kreslí za sebou a ve styčné ploše vyhraje ta spodní, jako po `begin`.
+   */
+  after?: boolean;
   /** Povrch kreslený přímo ve shaderu; dřevo, kov a šum drží na předmětu, ostatní leží ve světě. */
   pattern?: Pattern;
 }
@@ -78,12 +88,14 @@ export interface Renderer3D {
   begin(camera: Camera3D, aspect: number): void;
   /**
    * Snímek se stíny a zrcadlením. `scene` se zavolá víckrát (stíny, odraz,
-   * obraz), takže smí jen kreslit a nesmí měnit stav hry.
+   * obraz), takže smí jen kreslit a nesmí měnit stav hry. Neprůhledné objekty
+   * se stejnou sítí a materiálem se spojí a kreslí odpředu; průhledné drží
+   * pořadí, v jakém je hra pošle. Bez `options` vyjde totéž co `begin` + `draw`.
    */
   renderScene(camera: Camera3D, aspect: number, options: SceneOptions, scene: () => void): void;
   draw(mesh: Mesh, model: Mat4, options?: DrawOptions): void;
-  /** Stejná síť mnohokrát (`models` = n × 16 čísel). */
-  drawInstanced(mesh: Mesh, models: Float32Array, options?: DrawOptions): void;
+  /** Stejná síť mnohokrát (`models` = n × 16 čísel nebo seznam instancí). */
+  drawInstanced(mesh: Mesh, models: Float32Array | InstanceList, options?: DrawOptions): void;
   setLight(direction: Vec3, intensity?: number): void;
   /** Bodová světla pro další snímek, nejvýš osm; další se zahodí. */
   setPoints(lights: readonly PointLight[]): void;
@@ -302,9 +314,11 @@ interface Program {
 
 function link(gl: WebGL2RenderingContext, vs: string, fs: string): Program {
   const handle = gl.createProgram()!;
-  gl.attachShader(handle, compile(gl, gl.VERTEX_SHADER, vs));
-  gl.attachShader(handle, compile(gl, gl.FRAGMENT_SHADER, fs));
+  const shaders = [compile(gl, gl.VERTEX_SHADER, vs), compile(gl, gl.FRAGMENT_SHADER, fs)];
+  for (const shader of shaders) gl.attachShader(handle, shader);
   gl.linkProgram(handle);
+  // Po slinkování už shadery nejsou potřeba; zmizí spolu s programem.
+  for (const shader of shaders) gl.deleteShader(shader);
   if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) {
     throw new Error(`Program: ${gl.getProgramInfoLog(handle) ?? ''}`);
   }
@@ -320,6 +334,8 @@ function link(gl: WebGL2RenderingContext, vs: string, fs: string): Program {
 }
 
 interface Target { fbo: WebGLFramebuffer; texture: WebGLTexture; depth: WebGLRenderbuffer | null; w: number; h: number }
+
+const PLAIN: DrawOptions = {};
 
 /** Co se právě kreslí: běžný obraz, hloubka ze světla, nebo zrcadlený obraz. */
 type Pass = 'obraz' | 'stin' | 'zrcadlo';
@@ -346,8 +362,16 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
   let fogRange: [number, number] = [30, 80];
   let lightDir: Vec3 = [-0.4, -1, -0.3];
   let lightIntensity = 1;
-  let points: readonly PointLight[] = [];
+  let pointCount = 0;
+  const pointPos = new Float32Array(MAX_POINTS * 4);
+  const pointColor = new Float32Array(MAX_POINTS * 3);
   let pass: Pass = 'obraz';
+  /** Uvnitř `renderScene` se kreslení řadí a spojuje, po `begin` jde rovnou. */
+  let queued = false;
+  const planes = createPlanes();
+  let planeCount = 6;
+  const material = createMaterial();
+  const colors = new Map<string, Vec3>();
   let program!: Program;
   const viewProj = mat4();
   const view = mat4();
@@ -355,6 +379,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
   const passProj = mat4();
   const shadowProj = mat4();
   const scratch = mat4();
+  const flip = mat4();
+  flip[5] = -1;
 
   const normalize = (v: Vec3): Vec3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
@@ -458,17 +484,34 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
   canvas.addEventListener('webglcontextlost', onLost);
   canvas.addEventListener('webglcontextrestored', onRestored);
 
-  const setMaterial = (o: DrawOptions): void => {
-    const c = o.color == null ? [1, 1, 1] : typeof o.color === 'string' ? rgb(o.color) : o.color;
-    gl.uniform3f(main.u('uColor'), c[0]!, c[1]!, c[2]!);
-    const alpha = o.alpha ?? 1;
-    gl.uniform1f(main.u('uAlpha'), alpha);
-    gl.uniform1i(main.u('uEmissive'), o.emissive ? 1 : 0);
-    gl.uniform1i(main.u('uPattern'), o.pattern ? PATTERNS[o.pattern] : 0);
-    gl.uniform4f(main.u('uMaterial'), o.gloss ?? 0, o.shininess ?? 40, o.reflect ?? 0, pass === 'obraz' && mirrorOn ? o.mirror ?? 0 : 0);
-    if (alpha < 1 || o.additive) {
+  const colorOf = (color: string): Vec3 => {
+    let found = colors.get(color);
+    if (!found) { if (colors.size > 500) colors.clear(); found = rgb(color); colors.set(color, found); }
+    return found;
+  };
+
+  const readMaterial = (o: DrawOptions): void => {
+    const c = o.color == null ? null : typeof o.color === 'string' ? colorOf(o.color) : o.color;
+    material.r = c ? c[0] : 1; material.g = c ? c[1] : 1; material.b = c ? c[2] : 1;
+    material.alpha = o.alpha ?? 1;
+    material.emissive = !!o.emissive;
+    material.additive = !!o.additive;
+    material.gloss = o.gloss ?? 0;
+    material.shininess = o.shininess ?? 40;
+    material.reflect = o.reflect ?? 0;
+    material.mirror = pass === 'obraz' && mirrorOn ? o.mirror ?? 0 : 0;
+    material.pattern = o.pattern ? PATTERNS[o.pattern] : 0;
+  };
+
+  const setMaterial = (m: Material): void => {
+    gl.uniform3f(main.u('uColor'), m.r, m.g, m.b);
+    gl.uniform1f(main.u('uAlpha'), m.alpha);
+    gl.uniform1i(main.u('uEmissive'), m.emissive ? 1 : 0);
+    gl.uniform1i(main.u('uPattern'), m.pattern);
+    gl.uniform4f(main.u('uMaterial'), m.gloss, m.shininess, m.reflect, m.mirror);
+    if (m.alpha < 1 || m.additive) {
       gl.enable(gl.BLEND);
-      gl.blendFuncSeparate(gl.SRC_ALPHA, o.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, m.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
     } else {
       gl.disable(gl.BLEND);
@@ -521,10 +564,10 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
     const l = normalize(lightDir);
     gl.uniform3f(main.u('uLightDir'), l[0], l[1], l[2]);
     gl.uniform1f(main.u('uLight'), lightIntensity);
-    gl.uniform1i(main.u('uPoints'), points.length);
-    if (points.length) {
-      gl.uniform4fv(main.u('uPointPos'), points.flatMap((p) => [...p.position, p.radius]));
-      gl.uniform3fv(main.u('uPointColor'), points.flatMap((p) => (typeof p.color === 'string' ? rgb(p.color) : p.color)));
+    gl.uniform1i(main.u('uPoints'), pointCount);
+    if (pointCount) {
+      gl.uniform4fv(main.u('uPointPos'), pointPos, 0, pointCount * 4);
+      gl.uniform3fv(main.u('uPointColor'), pointColor, 0, pointCount * 3);
     }
     gl.uniform3f(main.u('uFogColor'), background[0], background[1], background[2]);
     gl.uniform2f(main.u('uFog'), fogRange[0], fogRange[1]);
@@ -557,11 +600,33 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
     multiply(shadowProj, passProj, scratch);
   };
 
-  const submit = (mesh: Mesh, count: number): void => {
+  const queue = createQueue<Mesh>((mesh, m, models, count) => {
+    if (pass !== 'stin') setMaterial(m);
+    gl.uniform1i(program.u('uInstanced'), count > 1 ? 1 : 0);
+    if (count > 1) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, models, gl.DYNAMIC_DRAW, 0, count * 16);
+    } else gl.uniformMatrix4fv(program.u('uModel'), false, models, 0, 16);
     gl.bindVertexArray(mesh.vao);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.count, count);
     gl.bindVertexArray(null);
+  });
+
+  /** Začne průchod s ořezem podle jeho vlastní matice. */
+  const startQueue = (matrix: Mat4): void => {
+    frustumPlanes(planes, matrix);
+    planeCount = 6;
+    queue.start(queued && pass !== 'stin' ? matrix : null, pass !== 'stin');
   };
+
+  const emit = (mesh: Mesh, models: Float32Array, count: number, o: DrawOptions): void => {
+    if (!visible(o)) return;
+    readMaterial(o);
+    for (let i = 0; i < count; i++) if (!isOutside(planes, planeCount, mesh.bounds, models, i * 16)) queue.add(mesh, material, models, i * 16, o.after);
+    if (!queued) queue.flush();
+  };
+
+  const runScene = (scene: () => void): void => { scene(); queue.flush(); };
 
   return {
     gl,
@@ -570,7 +635,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
     },
 
     createMesh(geometry) {
-      const mesh: Mesh = { ...upload(geometry), count: geometry.positions.length / 3, hasColors: !!geometry.colors };
+      const mesh: Mesh = { ...upload(geometry), count: geometry.positions.length / 3, hasColors: !!geometry.colors, bounds: geometryBounds(geometry.positions) };
       meshes.set(mesh, geometry);
       return mesh;
     },
@@ -584,13 +649,16 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
     begin(camera, aspect) {
       pass = 'obraz';
       mirrorOn = false;
+      queued = false;
       setCamera(camera, aspect);
       startPass(viewProj, camera.eye, canvas.width, canvas.height, 1);
       bindMaps(null, null);
+      startQueue(viewProj);
     },
 
     renderScene(camera, aspect, { shadows, mirrorY }, scene) {
       if (gl.isContextLost()) return;
+      queued = true;
       setCamera(camera, aspect);
 
       if (shadows) {
@@ -609,7 +677,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.useProgram(depthOnly.handle);
         gl.uniformMatrix4fv(depthOnly.u('uViewProj'), false, shadowProj);
-        scene();
+        startQueue(shadowProj);
+        runScene(scene);
       }
       const shadow = shadows ? shadowTarget : null;
 
@@ -622,8 +691,6 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
         }
         pass = 'zrcadlo';
         // Zrcadlení podle roviny y = mirrorY; tím se obrátí pořadí vrcholů.
-        const flip = mat4();
-        flip[5] = -1;
         flip[13] = 2 * mirrorY;
         multiply(passProj, viewProj, flip);
         gl.bindFramebuffer(gl.FRAMEBUFFER, mirrorTarget.fbo);
@@ -631,7 +698,11 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
         bindMaps(shadow, null);
         gl.uniform2f(main.u('uClip'), 1, mirrorY);
         gl.cullFace(gl.FRONT);
-        scene();
+        startQueue(passProj);
+        // Co je celé pod hladinou, shader stejně zahodí.
+        planes[24] = 0; planes[25] = 1; planes[26] = 0; planes[27] = -mirrorY;
+        planeCount = 7;
+        runScene(scene);
         gl.cullFace(gl.BACK);
       }
 
@@ -640,25 +711,18 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
       mirrorOn = mirrorY != null;
       startPass(viewProj, camera.eye, canvas.width, canvas.height, 1);
       bindMaps(shadow, mirrorOn ? mirrorTarget : null);
-      scene();
+      startQueue(viewProj);
+      runScene(scene);
+      queued = false;
     },
 
-    draw(mesh, model, o = {}) {
-      if (!visible(o)) return;
-      if (pass !== 'stin') setMaterial(o);
-      gl.uniform1i(program.u('uInstanced'), 0);
-      gl.uniformMatrix4fv(program.u('uModel'), false, model);
-      submit(mesh, 1);
+    draw(mesh, model, o = PLAIN) {
+      emit(mesh, model, 1, o);
     },
 
-    drawInstanced(mesh, models, o = {}) {
-      const n = Math.floor(models.length / 16);
-      if (n === 0 || !visible(o)) return;
-      if (pass !== 'stin') setMaterial(o);
-      gl.uniform1i(program.u('uInstanced'), 1);
-      gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, models, gl.DYNAMIC_DRAW);
-      submit(mesh, n);
+    drawInstanced(mesh, models, o = PLAIN) {
+      if (models instanceof Float32Array) emit(mesh, models, Math.floor(models.length / 16), o);
+      else emit(mesh, models.data, models.count, o);
     },
 
     setLight(direction, intensity = 1) {
@@ -666,7 +730,13 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
       lightIntensity = intensity;
     },
     setPoints(lights) {
-      points = lights.slice(0, MAX_POINTS);
+      pointCount = Math.min(MAX_POINTS, lights.length);
+      for (let i = 0; i < pointCount; i++) {
+        const { position, color, radius } = lights[i]!, c = typeof color === 'string' ? colorOf(color) : color;
+        pointPos.set(position, i * 4);
+        pointPos[i * 4 + 3] = radius;
+        pointColor.set(c, i * 3);
+      }
     },
     setFog(near, far) {
       fogRange = [near, far];
@@ -690,6 +760,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, options: { antialias
       }
       meshes.clear();
       for (const p of [main, depthOnly, skyProgram]) gl.deleteProgram(p.handle);
+      for (const t of [blankShadow, blankMirror]) gl.deleteTexture(t);
+      gl.deleteVertexArray(emptyVao);
       gl.deleteBuffer(instanceBuffer);
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     },

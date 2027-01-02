@@ -115,7 +115,8 @@ function sleduj(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): void {
   pred('renderbufferStorage', (a) => { const [, format, w, h] = a as unknown as number[]; pamet(render, w! * h! * bajtyNaPixel(gl, format!)); });
   pred('renderbufferStorageMultisample', (a) => { const [, n, format, w, h] = a as unknown as number[]; pamet(render, n! * w! * h! * bajtyNaPixel(gl, format!)); });
   pred('bufferData', (a) => {
-    const zdroj = a[1] as unknown, b = typeof zdroj === 'number' ? zdroj : (zdroj as ArrayBufferView).byteLength;
+    const od = (a[3] as unknown as number | undefined) ?? 0, kolik = a[4] as unknown as number | undefined;
+    const zdroj = kolik ? (a[1] as unknown as Float32Array).subarray(od, od + kolik) : a[1] as unknown, b = typeof zdroj === 'number' ? zdroj : (zdroj as ArrayBufferView).byteLength;
     pamet(buffer, b);
     k.nahrano += b;
     if (!(zdroj instanceof Float32Array) || !buffer) return;
