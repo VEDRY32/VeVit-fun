@@ -91,11 +91,14 @@ smysl u proměnlivých struktur, které tu nemáme.
 
 ---
 
-## D-007 — Canvas 2D jako výchozí, PixiJS a Planck.js jen kde je potřeba
+## D-007 — Canvas 2D jako výchozí, PixiJS se nepoužívá
 
 **Rozhodnutí.** Jádro enginu je rendererově agnostické (`RenderTarget`), výchozí
-implementace Canvas 2D. PixiJS se lazy-loaduje jen u Buňky.io, Hadi.io, Rytmoskok,
-Válka panáčků. Planck.js jen u Ježčích dělostřelců, Panáčků: aréna, Magnetky.
+implementace Canvas 2D. Planck.js jen u Ježčích dělostřelců, Panáčků: aréna, Magnetky.
+
+**Změna 2. 1. 2027.** PixiJS se nepoužívá ani lazy. Původně ho měly dostat Buňky.io,
+Hadi.io, Rytmoskok a Válka panáčků, ale žádná hra ho nepotřebovala. 3D hry kreslí
+vlastní WebGL2 renderer (D-020, D-026).
 
 **Důsledky.** Většina her má chunk hluboko pod limitem 250 kB gz; těžké závislosti
 platí jen ty hry, které je opravdu potřebují.
@@ -109,8 +112,7 @@ delta vstupů). Server přehraje headless přes stejný `@vevit-games/rules` mod
 a uzná skóre jen při shodě. Nedeterministické hry: sanity limity + statistika.
 
 **Důsledky.** Herní logika **nesmí** sahat na DOM, `Math.random`, `Date.now`.
-Vynucuje ESLint pravidlo `no-restricted-globals` + `no-restricted-properties`
-v `packages/rules` a `titles/*/logic`.
+Hlídá to `scripts/check-determinism.mjs` v `pnpm check` (D-014).
 
 ---
 
@@ -203,6 +205,10 @@ v `pnpm check` před každým buildem.
 **Důsledky.** Editor porušení nezvýrazní za běhu — projeví se až při
 `pnpm check`. Kdyby to začalo vadit, pravidlo jde doplnit později; skript
 zůstane jako záchranná síť v CI.
+
+**Známá výjimka.** Skript prochází `packages/rules` a `titles`, ne `packages/engine`.
+V `packages/engine/src/audio/zzfx.ts` je `Math.random` na dvou místech (rozptyl výšky
+tónu a šum). Ovlivní jen zvuk, ne pravidla ani obraz, a zatím zůstává.
 
 **Co skript odhalil hned při zavedení:** Pasiánsy si při stisku ukládaly
 `performance.now()` do pole, které se nikdy nečetlo.
@@ -455,7 +461,7 @@ Pokusy hráče počítá server až od D-027.
 
 ## D-026 — Stíny a odrazy ve vlastním rendereru, skutečný čas snímku (2026-12-28)
 
-**Stav:** navrženo
+**Stav:** přijato
 
 - Shelly předávají hře `FrameInfo { alpha, dt }`. Poloha se dopočítává podle
   `alpha`, efekty běží podle `dt`, takže na 60 i 240 Hz trvají stejně dlouho.
@@ -527,3 +533,15 @@ z nich nevrací, dřívější výsledky zůstávají v databázi. XP se neměn�
   a mají 32 taktů. Pravidla, `rulesVersion` ani žebříček se proto nemění.
 - Hra při každé době porovná polohu hudby s dobou a při rozdílu nad 60 ms ji srovná.
   Když se nahrávka nestáhne, zahraje původní skládaná skladba.
+
+## D-032 — Měření 3D her (2027-01-02)
+
+**Stav:** přijato
+
+- Přehled výkonu (`apps/portal/src/dev/prehled.ts`) se načte jen ve vývoji a v sestavení
+  `--mode mereni`. Ostrý balík ho neobsahuje a zůstal bajt po bajtu stejný.
+- Přehled obaluje WebGL2 zvenku, takže se kvůli měření nemění renderer ani hry.
+- `scripts/mereni-3d.mjs` měří s pevným seedem. Snímky mají vlastní hodiny a stejný kód
+  dá stejný obrázek, takže jdou porovnávat před změnou a po ní.
+- Výchozí hodnoty a návrh technik jsou v `docs/GRAFIKA-3D-MERENI.md`. Návrh platí až po
+  schválení zadavatelem.

@@ -1,7 +1,7 @@
 /** Točenka — otočná kostka ve 3D. Táhnutí po nálepce otočí vrstvu, táhnutí mimo kostku otáčí pohledem. */
 
 import {
-  box, compose, multiply, mat4, axisRotation, project, screenRay,
+  box, place, multiply, mat4, axisRotation, project, screenRay,
   createLoop, createView3D, createJuice, withAttractRenderer, herniPaleta, paleta,
   type GameContext, type GameInstance, type GameModule, type Keymap, type Renderer3D, type Mesh, type Vec3, type TouchControls,
 } from '@vevit-games/engine';
@@ -54,26 +54,25 @@ function createMeshes(r: Renderer3D): Meshes {
 
 interface Anim { turn: Turn; frame: number }
 
-function drawCube(r: Renderer3D, m: Meshes, game: TocenkaGame, anim: Anim | null, spin: Vec3 = [0, 0, 0]): void {
-  const base = compose(mat4(), [0, 0, 0], spin);
-  const local = mat4();
-  const out = mat4();
+const AXES: [Vec3, Vec3, Vec3] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const CORE = { color: '#0B0C10' }, STICKERS = COLORS.map((color) => ({ color }));
+const base = mat4(), layer = mat4(), local = mat4(), out = mat4();
+
+function drawCube(r: Renderer3D, m: Meshes, game: TocenkaGame, anim: Anim | null, spin = 0): void {
+  place(base, 0, 0, 0, 0, spin, 0);
+  if (anim) {
+    const t = 1 - anim.frame / ANIM_FRAMES;
+    const eased = t * t * (3 - 2 * t);
+    multiply(layer, base, axisRotation(local, AXES[anim.turn.axis], -anim.turn.dir * eased * (Math.PI / 2)));
+  }
   for (const c of game.state.cubies) {
-    let model = base;
-    if (anim && c.pos[anim.turn.axis] === anim.turn.layer) {
-      const axis: Vec3 = [0, 0, 0];
-      axis[anim.turn.axis] = 1;
-      const t = 1 - anim.frame / ANIM_FRAMES;
-      const eased = t * t * (3 - 2 * t);
-      model = multiply(mat4(), base, axisRotation(mat4(), axis, -anim.turn.dir * eased * (Math.PI / 2)));
-    }
-    const p: Vec3 = [c.pos[0] / 2, c.pos[1] / 2, c.pos[2] / 2];
-    compose(local, p);
-    r.draw(m.core, multiply(out, model, local), { color: '#0B0C10' });
+    const model = anim && c.pos[anim.turn.axis] === anim.turn.layer ? layer : base;
+    const x = c.pos[0] / 2, y = c.pos[1] / 2, z = c.pos[2] / 2;
+    r.draw(m.core, multiply(out, model, place(local, x, y, z)), CORE);
     for (const s of c.stickers) {
       const axis = s.normal[0] !== 0 ? 0 : s.normal[1] !== 0 ? 1 : 2;
-      compose(local, [p[0] + s.normal[0] * 0.49, p[1] + s.normal[1] * 0.49, p[2] + s.normal[2] * 0.49]);
-      r.draw(m.sticker[axis], multiply(out, model, local), { color: COLORS[s.color] });
+      place(local, x + s.normal[0] * 0.49, y + s.normal[1] * 0.49, z + s.normal[2] * 0.49);
+      r.draw(m.sticker[axis], multiply(out, model, local), STICKERS[s.color]!);
     }
   }
 }
@@ -223,9 +222,7 @@ export function mount(el: HTMLElement, ctx: GameContext): GameInstance {
       render() {
         juice.update(1 / 60);
         r.setLight([-0.3, -0.8, -0.5], 1);
-        const spin: Vec3 = finished ? [0, celebrate * 0.03, 0] : [0, 0, 0];
-        r.begin(camera(), view.aspect);
-        drawCube(r, meshes, game, anim, spin);
+        r.renderScene(camera(), view.aspect, {}, () => drawCube(r, meshes, game, anim, finished ? celebrate * 0.03 : 0));
         view.beginHud();
         const c = view.hud;
         c.font = '700 22px Inter, system-ui, sans-serif';
@@ -281,8 +278,7 @@ export function renderAttract(canvas: HTMLCanvasElement, time: number): void {
     r.setBackground(paleta.noc);
     r.setLight([-0.3, -0.8, -0.5], 1);
     r.setFog(60, 120);
-    r.begin({ eye: eyeFrom(time * 0.4 + 0.6, 0.5, 8.5), target: [0, 0, 0], fov: 45 }, aspect);
-    drawCube(r, attractMeshes!, attractCube, null);
+    r.renderScene({ eye: eyeFrom(time * 0.4 + 0.6, 0.5, 8.5), target: [0, 0, 0], fov: 45 }, aspect, {}, () => drawCube(r, attractMeshes!, attractCube!, null));
   });
 }
 

@@ -2,7 +2,7 @@
 
 import {
   axisRotation, box, compose, cone, cylinder, glowDisc, globe, mat4, merge, multiply, rgb, sphere, triangles,
-  type Geometry, type Mat4, type Mesh, type Renderer3D, type Vec3,
+  InstanceList, place, type DrawOptions, type Geometry, type Mat4, type Mesh, type Renderer3D, type Vec3,
 } from '@vevit-games/engine';
 import { BALL_R, type NaklonGame } from '@vevit-games/rules/naklon';
 
@@ -40,29 +40,51 @@ export interface Frame { ball: { x: number; y: number; z: number }; tiltX: numbe
 
 export function cameraEye(game: NaklonGame): Vec3 { const size = Math.max(game.state.width, game.state.height * 1.4); return [0, size * 0.94, size * 0.6]; }
 
+/** Seznamy a matice kreslicí smyčky, používají se každý snímek znovu. */
+const list = { floor: new InstanceList(128), hole: new InstanceList(32), wall: new InstanceList(128) };
+const board = mat4(), local = mat4(), spot = mat4(), rolled = mat4();
+const TABLE = compose(mat4(), [0, -2.4, 0], [0, 0, 0], [60, 0.4, 44]), FOOT = compose(mat4(), [0, -1.75, 0], [0, 0, 0], [1.4, 1.1, 1.4]);
+const SIDES = [-1, 1], PHASES = [0, 0.5], TURNS: Record<string, number> = { '>': -Math.PI / 2, '<': Math.PI / 2, '^': 0, v: Math.PI };
+const arrowLook = { color: '#0EA5B7', emissive: true, alpha: 1 }, sparkLook = { color: '', emissive: true, castShadow: false };
+const LOOK = {
+  table: { color: '#6E4A30', pattern: 'drevo', gloss: 0.25, shininess: 20 }, foot: { color: '#8A6239', pattern: 'drevo' },
+  floor: { color: '#D9AE74', pattern: 'drevo', gloss: 0.35, shininess: 30 }, hole: { color: '#CFA268' }, wall: { color: '#8E5530', pattern: 'drevo', gloss: 0.4, shininess: 30 },
+  under: { color: '#241811' }, frame: { color: '#5C3620', pattern: 'drevo', gloss: 0.5, shininess: 40 },
+  cup: { castShadow: false }, goal: { color: '#1E7A42', additive: true, emissive: true }, flag: {}, belt: { color: '#A9CBD0', pattern: 'kov', castShadow: false },
+  gem: { color: '#FFC83D', gloss: 1, shininess: 60, reflect: 0.35 }, gemGlow: { color: '#6B4A08', additive: true, emissive: true },
+  ball: { gloss: 1, shininess: 70, reflect: 0.45 }, under2: { color: '#000000', alpha: 0.4, emissive: true }, ghost: { color: '#38BDF8', alpha: 0.32, emissive: true, castShadow: false },
+} satisfies Record<string, DrawOptions>;
+
+/** Místo na nakloněné desce; vrací sdílenou matici, platí do dalšího volání. */
+const at = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx): Mat4 => multiply(spot, board, place(local, x, y, z, rx, ry, rz, sx, sy, sz));
+
 export function drawScene(r: Renderer3D, m: Meshes, game: NaklonGame, f: Frame): void {
-  const s = game.state, t = f.time, ox = -s.width / 2, oz = -s.height / 2, board = compose(mat4(), [0, 0, 0], [f.tiltY, 0, -f.tiltX]), local = mat4();
-  const at = (p: Vec3, rot: Vec3 = [0, 0, 0], k: number | Vec3 = 1): Mat4 => multiply(mat4(), board, compose(local, p, rot, k));
-  const list: Record<'floor' | 'hole' | 'wall', number[]> = { floor: [], hole: [], wall: [] };
-  for (let y = 0; y < s.height; y++) for (let x = 0; x < s.width; x++) { const c = s.rows[y]![x]!, p: Vec3 = [ox + x + 0.5, 0, oz + y + 0.5]; if (c === '#') list.wall.push(...at([p[0], 0.175, p[2]])); else if (c === ' ') list.hole.push(...at(p)); else list.floor.push(...at([p[0], -0.1, p[2]])); }
-  const F = (a: number[]): Float32Array => new Float32Array(a), span = Math.max(s.width, s.height);
+  const s = game.state, t = f.time, ox = -s.width / 2, oz = -s.height / 2, span = Math.max(s.width, s.height);
+  place(board, 0, 0, 0, f.tiltY, 0, -f.tiltX);
+  list.floor.clear(); list.hole.clear(); list.wall.clear();
+  for (let y = 0; y < s.height; y++) for (let x = 0; x < s.width; x++) { const c = s.rows[y]![x]!, px = ox + x + 0.5, pz = oz + y + 0.5; if (c === '#') list.wall.addIn(board, px, 0.175, pz); else if (c === ' ') list.hole.addIn(board, px, 0, pz); else list.floor.addIn(board, px, -0.1, pz); }
   r.renderScene({ eye: f.eye, target: [0, 0, 0.5], fov: 50 }, f.aspect, f.lowQuality ? {} : { shadows: { center: [0, 0, 0], radius: span * 0.72, size: 2048 } }, () => {
     // Stůl pod deskou.
-    r.draw(m.cube, compose(local, [0, -2.4, 0], [0, 0, 0], [60, 0.4, 44]), { color: '#6E4A30', pattern: 'drevo', gloss: 0.25, shininess: 20 });
-    r.draw(m.cube, compose(local, [0, -1.75, 0], [0, 0, 0], [1.4, 1.1, 1.4]), { color: '#8A6239', pattern: 'drevo' });
-    r.drawInstanced(m.floor, F(list.floor), { color: '#D9AE74', pattern: 'drevo', gloss: 0.35, shininess: 30 }); r.drawInstanced(m.hole, F(list.hole), { color: '#CFA268' });
-    r.drawInstanced(m.wall, F(list.wall), { color: '#8E5530', pattern: 'drevo', gloss: 0.4, shininess: 30 });
-    r.draw(m.cube, at([0, -0.62, 0], [0, 0, 0], [s.width, 0.3, s.height]), { color: '#241811' });
-    for (const [x, z, w, d] of [[0, s.height / 2 + 0.12, s.width + 0.48, 0.24], [0, -s.height / 2 - 0.12, s.width + 0.48, 0.24], [s.width / 2 + 0.12, 0, 0.24, s.height], [-s.width / 2 - 0.12, 0, 0.24, s.height]] as const) r.draw(m.cube, at([x, -0.12, z], [0, 0, 0], [w, 1.3, d]), { color: '#5C3620', pattern: 'drevo', gloss: 0.5, shininess: 40 });
+    r.draw(m.cube, TABLE, LOOK.table);
+    r.draw(m.cube, FOOT, LOOK.foot);
+    r.drawInstanced(m.floor, list.floor, LOOK.floor); r.drawInstanced(m.hole, list.hole, LOOK.hole);
+    r.drawInstanced(m.wall, list.wall, LOOK.wall);
+    r.draw(m.cube, at(0, -0.62, 0, 0, 0, 0, s.width, 0.3, s.height), LOOK.under);
+    for (const k of SIDES) r.draw(m.cube, at(0, -0.12, -k * (s.height / 2 + 0.12), 0, 0, 0, s.width + 0.48, 1.3, 0.24), LOOK.frame);
+    for (const k of SIDES) r.draw(m.cube, at(-k * (s.width / 2 + 0.12), -0.12, 0, 0, 0, 0, 0.24, 1.3, s.height), LOOK.frame);
     for (let y = 0; y < s.height; y++) for (let x = 0; x < s.width; x++) {
       const c = s.rows[y]![x]!, px = ox + x + 0.5, pz = oz + y + 0.5;
-      if (c === 'o') { r.draw(m.cup, at([px, 0.012, pz]), { castShadow: false }); r.draw(m.glow, at([px, 0.05, pz], [0, 0, 0], 1.7 + 0.15 * Math.sin(t * 3)), { color: '#1E7A42', additive: true, emissive: true }); r.draw(m.flag, at([px + 0.36, 0, pz - 0.36], [0, Math.sin(t * 2) * 0.12, 0]), {}); }
-      else if ('<>^v'.includes(c)) { const turn = { '>': -Math.PI / 2, '<': Math.PI / 2, '^': 0, v: Math.PI }[c as '>' | '<' | '^' | 'v']; r.draw(m.floor, at([px, -0.094, pz]), { color: '#A9CBD0', pattern: 'kov', castShadow: false }); for (const k of [0, 0.5]) { const p = (t * 1.6 + k) % 1, dx = c === '>' ? p - 0.5 : c === '<' ? 0.5 - p : 0, dz = c === 'v' ? p - 0.5 : c === '^' ? 0.5 - p : 0; r.draw(m.arrow, at([px + dx * 0.7, 0.025, pz + dz * 0.7], [0, turn, 0], 0.75), { color: '#0EA5B7', emissive: true, alpha: Math.sin(p * Math.PI) }); } }
-      if (s.gems.has(y * s.width + x)) { r.draw(m.gem, at([px, 0.36 + Math.sin(t * 3 + x) * 0.05, pz], [0, t * 1.8, 0]), { color: '#FFC83D', gloss: 1, shininess: 60, reflect: 0.35 }); r.draw(m.glow, at([px, 0.03, pz], [0, 0, 0], 0.9), { color: '#6B4A08', additive: true, emissive: true }); }
+      if (c === 'o') { r.draw(m.cup, at(px, 0.012, pz), LOOK.cup); r.draw(m.glow, at(px, 0.05, pz, 0, 0, 0, 1.7 + 0.15 * Math.sin(t * 3)), LOOK.goal); r.draw(m.flag, at(px + 0.36, 0, pz - 0.36, 0, Math.sin(t * 2) * 0.12, 0), LOOK.flag); }
+      else if (c in TURNS) {
+        r.draw(m.floor, at(px, -0.094, pz), LOOK.belt);
+        for (const k of PHASES) { const p = (t * 1.6 + k) % 1, dx = c === '>' ? p - 0.5 : c === '<' ? 0.5 - p : 0, dz = c === 'v' ? p - 0.5 : c === '^' ? 0.5 - p : 0; arrowLook.alpha = Math.sin(p * Math.PI); r.draw(m.arrow, at(px + dx * 0.7, 0.025, pz + dz * 0.7, 0, TURNS[c]!, 0, 0.75), arrowLook); }
+      }
+      if (s.gems.has(y * s.width + x)) { r.draw(m.gem, at(px, 0.36 + Math.sin(t * 3 + x) * 0.05, pz, 0, t * 1.8, 0), LOOK.gem); r.draw(m.glow, at(px, 0.03, pz, 0, 0, 0, 0.9), LOOK.gemGlow); }
     }
-    const b = f.ball, ball = at([ox + b.x, BALL_R + b.z, oz + b.y]); r.draw(m.ball, multiply(mat4(), ball, f.turn), { gloss: 1, shininess: 70, reflect: 0.45 });
-    if (b.z > -0.05) r.draw(m.glow, at([ox + b.x, 0.014, oz + b.y], [0, 0, 0], BALL_R * 2.2), { color: '#000000', alpha: 0.4, emissive: true });
-    if (f.ghost) r.draw(m.ball, at([ox + f.ghost.x, BALL_R, oz + f.ghost.y]), { color: '#38BDF8', alpha: 0.32, emissive: true, castShadow: false });
-    for (const q of f.sparks) r.draw(m.spark, at([ox + q.x, q.z, oz + q.y], [0, 0, 0], 0.13 * (1 - q.age)), { color: q.color, emissive: true, castShadow: false });
+    const b = f.ball;
+    r.draw(m.ball, multiply(rolled, at(ox + b.x, BALL_R + b.z, oz + b.y), f.turn), LOOK.ball);
+    if (b.z > -0.05) r.draw(m.glow, at(ox + b.x, 0.014, oz + b.y, 0, 0, 0, BALL_R * 2.2), LOOK.under2);
+    if (f.ghost) r.draw(m.ball, at(ox + f.ghost.x, BALL_R, oz + f.ghost.y), LOOK.ghost);
+    for (const q of f.sparks) { sparkLook.color = q.color; r.draw(m.spark, at(ox + q.x, q.z, oz + q.y, 0, 0, 0, 0.13 * (1 - q.age)), sparkLook); }
   });
 }

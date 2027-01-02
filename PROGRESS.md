@@ -341,3 +341,11 @@ nebo počet tahů podezřele nízký.
 - Nové kreslení, pohyb a zvuky 32 her, Kolik jich je kreslí obrázky na serveru (D-030).
 
 Zbývá: vyzkoušet na skutečném telefonu, hlavně plynulost Minigolfu a Náklonu.
+
+### Grafika 3D her, fáze 0: měření (2. 1. 2027)
+
+- Vývojový přehled draw calls, trojúhelníků, textur a času, měřicí skript a snímky osmi
+  3D her (D-032). Vzhled her se nezměnil.
+- Výsledky a tabulka hra × technika: `docs/GRAFIKA-3D-MERENI.md`.
+
+Zbývá: schválit tabulku, pak fáze 1 (výkon). Na skutečném telefonu se neměřilo.
